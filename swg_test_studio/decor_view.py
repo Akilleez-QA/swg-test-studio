@@ -332,25 +332,26 @@ class Decorator:
             except Exception as exc:  # noqa: BLE001 - release the catalog loader after any worker failure
                 mailbox.put(str(exc))
 
-        def poll():
-            try:
-                result = mailbox.get_nowait()
-            except Empty:
-                self.pending_load = self.root.after(45, poll)
-                return
-            self.pending_load = None
-            self.load_button.state(["!disabled"])
-            if isinstance(result, str) or not result:
-                self.status.set("Import failed. Your previous catalog is still available.")
-                messagebox.showerror("Catalog", result or "No catalog rows found.", parent=self.root)
-                return
-            self.paths = {"catalog": catalog, "bounds": bounds, "profile": profile, "aliases": aliases}
-            self.set_catalog(result)
-            self.status.set(f"{Path(catalog).name}   ·   {len(result):,} entries   ·   "
-                            f"{sum(bool(r['box']) for r in result):,} measured   ·   Profile {profile}")
-
+        paths = {"catalog": catalog, "bounds": bounds, "profile": profile, "aliases": aliases}
         Thread(target=worker, daemon=True).start()
-        self.pending_load = self.root.after(45, poll)
+        self.pending_load = self.root.after(45, self._poll_catalog, mailbox, paths)
+
+    def _poll_catalog(self, mailbox, paths):
+        try:
+            result = mailbox.get_nowait()
+        except Empty:
+            self.pending_load = self.root.after(45, self._poll_catalog, mailbox, paths)
+            return
+        self.pending_load = None
+        self.load_button.state(["!disabled"])
+        if isinstance(result, str) or not result:
+            self.status.set("Import failed. Your previous catalog is still available.")
+            messagebox.showerror("Catalog", result or "No catalog rows found.", parent=self.root)
+            return
+        self.paths = paths
+        self.set_catalog(result)
+        self.status.set(f"{Path(paths['catalog']).name}   ·   {len(result):,} entries   ·   "
+                        f"{sum(bool(r['box']) for r in result):,} measured   ·   Profile {paths['profile']}")
 
     def set_catalog(self, rows):
         self.rows = rows

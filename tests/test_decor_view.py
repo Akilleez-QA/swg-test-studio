@@ -1,5 +1,6 @@
 """Mapped Studio workflows. Run with DECOR_CANVAS_TK=1 on an isolated Xvfb."""
 import os
+import time
 import unittest
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -17,8 +18,8 @@ class DecoratorWindowTests(unittest.TestCase):
         self.addCleanup(temp.cleanup)
         self.folder = Path(temp.name)
         self.root = ui.tk.Tk()
-        self.errors = []
-        self.root.report_callback_exception = lambda kind, value, trace: self.errors.append(value)
+        self.errors = errors = []
+        self.root.report_callback_exception = lambda kind, value, trace: errors.append(value)
         self.addCleanup(self.assertEqual, self.errors, [])
         self.addCleanup(self.root.destroy)
         if "clam" in ui.ttk.Style(self.root).theme_names():
@@ -40,13 +41,14 @@ class DecoratorWindowTests(unittest.TestCase):
         return handle.start()
 
     def click(self, text):
-        def controls(widget):
-            for node in widget.winfo_children():
-                if isinstance(node, (self.ui.ttk.Button, self.ui.ttk.Checkbutton)) and node.cget("text") == text:
-                    yield node
-                yield from controls(node)
-
-        button, = controls(self.root)
+        controls = []
+        todo = [self.root]
+        while todo:
+            node = todo.pop()
+            if isinstance(node, (self.ui.ttk.Button, self.ui.ttk.Checkbutton)) and node.cget("text") == text:
+                controls.append(node)
+            todo.extend(node.winfo_children())
+        button, = controls
         self.assertTrue(button.winfo_ismapped(), text)
         self.assertFalse(button.instate(["disabled"]), text)
         button.invoke()
@@ -59,17 +61,10 @@ class DecoratorWindowTests(unittest.TestCase):
         # Pump real Tk events, including the worker's mailbox poll, with a
         # bounded watchdog. Never block the queue by joining the worker here.
         tick = self.ui.tk.BooleanVar(self.root)
-        timeout = self.root.after(5000, tick.set, True)
-
-        def poll():
-            if getattr(owner, field) is None:
-                tick.set(True)
-            elif not tick.get():
-                self.root.after(10, poll)
-
-        self.root.after_idle(poll)
-        self.root.wait_variable(tick)
-        self.root.after_cancel(timeout)
+        until = time.monotonic() + 5
+        while getattr(owner, field) is not None and time.monotonic() < until:
+            self.root.after(10, tick.set, True)
+            self.root.wait_variable(tick)
         self.root.update()
         self.assertIsNone(getattr(owner, field))
         self.assertEqual(self.errors, [])
@@ -142,6 +137,11 @@ class DecoratorWindowTests(unittest.TestCase):
 
         parent = self.ui.tk.Toplevel(self.root)
         editor = self.ui.Decorator(parent)
+        source = self.folder / "table.tsv"
+        source.write_text("template\tlabel\nobject/demo/table.iff\tDesk\n", encoding="utf-8")
+        editor.load(source)
+        self.wait_for("pending_load", editor)
+        self.assertEqual(editor.rows[0]["label"], "Desk")
         dialog = editor.batch()
         self.root.update()
         query = editor.query
