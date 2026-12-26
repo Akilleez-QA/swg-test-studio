@@ -142,6 +142,13 @@ python swg-tests.py decorate batch gallery.json --designs workshop.json --layout
 python swg-tests.py decorate gui fitted.json
 ```
 
+In **Fit designs…**, choose a library, then **One per site**, **One per room**
+or **Use layout file**. Select **Preview** to check a snapshot of the open
+book. Select a row to see the additions in teal or the reason a destination
+was skipped. Double-click to inspect the height. **Cancel** stops the search.
+**Save book…** creates a separate, editable copy. **Save layout…** saves only
+the choices needed for replay. Open the new book to fine-tune the result.
+
 The example adds 14 study blocks. Its 14 template reminders are expected.
 A saved layout records exact rooms, turns, floors, centres and the fingerprints
 of both input books. Use the same inputs to replay it. The output book contains

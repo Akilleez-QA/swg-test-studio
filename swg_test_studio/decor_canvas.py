@@ -139,6 +139,7 @@ class DecorCanvas(tk.Frame):
         self.selected = None
         self._items = []
         self._supports = set()
+        self._highlights = frozenset()
         self._drag = None
         self._fitted = True
         self._picking = False
@@ -166,7 +167,8 @@ class DecorCanvas(tk.Frame):
         c.bind("<Key-plus>", lambda _: self.zoom(1.25))
         c.bind("<Key-minus>", lambda _: self.zoom(.8))
 
-    def show_plan(self, plan, selected=None, *, fit=False):
+    def show_plan(self, plan, selected=None, *, fit=False, highlights=()):
+        self._highlights = frozenset(highlights)
         self._drag = None
         old = self.plan
         self.plan = plan
@@ -250,7 +252,7 @@ class DecorCanvas(tk.Frame):
                 self._redraw()
                 # A synchronous selection callback can replace the room, or
                 # replace a piece with an equal-valued one. Never drag its twin.
-                if (owner is not self.plan or item["fixed"] or item["key"] != self.selected
+                if (self.on_move is None or owner is not self.plan or item["fixed"] or item["key"] != self.selected
                         or not any(current is item for current in owner["items"])):
                     return
         self._drag = _Drag(event.num, event.x, event.y, self.view.x, self.view.z, item)
@@ -338,7 +340,7 @@ class DecorCanvas(tk.Frame):
             self._pending = None
 
     def _hint(self):
-        hint = "Drag to move    ·    Drag floor to pan    ·    Wheel to zoom    ·    F to fit"
+        hint = ("Drag to move    ·    " if self.on_move else "") + "Drag floor to pan    ·    Wheel to zoom    ·    F to fit"
         selected = next((i for i in self._items if i["key"] == self.selected), None)
         if selected and self._has_envelope(selected):
             hint = "Dotted box checks floor and route clearance    ·    Wheel to zoom    ·    F to fit"
@@ -457,9 +459,10 @@ class DecorCanvas(tk.Frame):
         x, _, z, yaw = item["pose"]
         u, v = self.view.screen(x, z)
         angle = math.radians(yaw)
-        accent = AMBER if item["fixed"] else MINT if selected else "#9ec1da"
+        highlight = selected or item["key"] in self._highlights
+        accent = AMBER if item["fixed"] else MINT if highlight else "#9ec1da"
         tags = ("preview",) if preview else ("prop", "selected" if selected else "ordinary")
-        color = "#694c33" if item["fixed"] else "#20695e" if selected else "#365975"
+        color = "#694c33" if item["fixed"] else "#20695e" if highlight else "#365975"
         c.create_polygon(points, fill="" if preview else color, outline="#ffffff" if preview else accent,
                          width=2 if selected else 1, dash=(5, 3) if preview or item.get("approximate") else (),
                          tags=tags)
