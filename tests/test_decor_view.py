@@ -40,15 +40,18 @@ class DecoratorWindowTests(unittest.TestCase):
         self.addCleanup(handle.stop)
         return handle.start()
 
-    def click(self, text):
-        controls = []
-        todo = [self.root]
+    @staticmethod
+    def widgets(parent, kind):
+        todo = [parent]
         while todo:
             node = todo.pop()
-            if isinstance(node, (self.ui.ttk.Button, self.ui.ttk.Checkbutton)) and node.cget("text") == text:
-                controls.append(node)
+            if isinstance(node, kind):
+                yield node
             todo.extend(node.winfo_children())
-        button, = controls
+
+    def click(self, text):
+        kinds = (self.ui.ttk.Button, self.ui.ttk.Checkbutton)
+        button, = [node for node in self.widgets(self.root, kinds) if node.cget("text") == text]
         self.assertTrue(button.winfo_ismapped(), text)
         self.assertFalse(button.instate(["disabled"]), text)
         button.invoke()
@@ -503,6 +506,64 @@ class DecoratorWindowTests(unittest.TestCase):
         self.files.askopenfilename.assert_called_once()
         self.files.asksaveasfilename.assert_called_once()
 
+    def test_review_filters_keep_room_indices_and_do_not_prune_the_report(self):
+        self.load_kit()
+        self.switch(1)
+        self.click("Add piece")
+        self.switch(0)
+        self.click("Review")
+        box = self.root.grab_current()
+        tree, = self.widgets(box, self.ui.ttk.Treeview)
+        mode, = self.widgets(box, self.ui.ttk.Combobox)
+        search, = [w for w in self.widgets(box, self.ui.ttk.Entry) if w is not mode]
+        search.insert(0, "ANNEX desk table.iff")
+        self.assertEqual(tree.selection(), ("1",))
+        search.insert("end", " absent")
+        self.assertFalse(tree.get_children())
+        self.assertFalse(tree.selection())
+        search.delete(0, "end")
+        mode.current(2)
+        mode.event_generate("<<ComboboxSelected>>")
+        self.assertFalse(tree.get_children())
+        mode.current(1)
+        mode.event_generate("<<ComboboxSelected>>")
+        self.assertEqual(tree.get_children(), ("1",))
+        out = self.folder / "filtered.json"
+        self.files.asksaveasfilename.return_value = str(out)
+        self.click("Save full review…")
+        self.assertEqual(len(plan.read_data(out)["reports"]), 2)
+        self.click("Review")
+        search, = [w for w in self.widgets(self.root.grab_current(), self.ui.ttk.Entry)
+                   if not isinstance(w, self.ui.ttk.Combobox)]
+        search.insert(0, "studio/east")
+        self.click("Open selected room")
+        self.assertEqual(self.app.draft.index, 1)
+        self.assertTrue(self.app.draft.dirty)
+
+    def test_gui_room_opens_at_named_destination_and_keeps_full_book(self):
+        source = self.folder / "both.json"
+        plan.write_data(source, self.app.draft.document())
+        ui = self.ui
+        with patch.object(ui.tk, "Tk") as start:
+            with self.assertRaisesRegex(ValueError, "Unknown building/room"):
+                ui.launch(source, room="studio/unknown")
+            start.assert_not_called()
+        opened = []
+        original = ui.Decorator
+
+        def capture(*args, **kwargs):
+            editor = original(*args, **kwargs)
+            self.addCleanup(editor.root.destroy)
+            opened.append(editor)
+            return editor
+
+        with patch.object(ui, "Decorator", capture), patch.object(ui.tk.Tk, "mainloop"):
+            ui.launch(source, room="studio/east")
+        editor, = opened
+        self.assertEqual(editor.draft.index, 1)
+        self.assertEqual(editor.draft.document(), self.app.draft.document())
+        self.assertFalse(editor.draft.dirty)
+
     def test_review_switches_room_and_saves_report_without_marking_design_saved(self):
         self.load_kit()
         self.click("Add piece")
@@ -511,13 +572,7 @@ class DecoratorWindowTests(unittest.TestCase):
         self.assertIsInstance(box, self.ui.tk.Toplevel)
         self.assertTrue(box.winfo_ismapped())
 
-        def trees(parent):
-            for widget in parent.winfo_children():
-                if isinstance(widget, self.ui.ttk.Treeview):
-                    yield widget
-                yield from trees(widget)
-
-        tree, = trees(box)
+        tree, = self.widgets(box, self.ui.ttk.Treeview)
         self.assertEqual(len(tree.get_children()), 2)
         tree.selection_set(tree.get_children()[1])
         self.click("Open selected room")

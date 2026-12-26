@@ -27,6 +27,7 @@ def commands(root):
     decor_rehearsal.commands(tools)
     gui = tools.add_parser("gui", help="Open the decoration workbench")
     gui.add_argument("path", type=Path, nargs="?")
+    gui.add_argument("--room", help="Open at an exact building/room key, keeping the entire book")
     _catalog(gui, optional=True)
     example = tools.add_parser("example", help="Write an editable blockout workshop")
     _out(example)
@@ -109,7 +110,7 @@ def run(args, emit):
         from .decor_view import launch
         from functools import partial
         from .decor_dialog import operator
-        launch(args.path, args.catalog, args.bounds, args.profile, args.aliases,
+        launch(args.path, args.catalog, args.bounds, args.profile, args.aliases, room=args.room,
                server=partial(operator, workspace=args.workspace))
         return 0
     if args.tool == "search":
@@ -166,9 +167,7 @@ def run(args, emit):
         emit(result)
         return 1 if result["errors"] else 0
     if args.tool == "export" and args.room is not None:
-        plans = [p for p in plans if f"{p['site']}/{p['room']}" == args.room]
-        if not plans:
-            raise ValueError("Unknown building/room. Run review to see all exact keys.")
+        plans = [plans[plan.room_index(plans, args.room)]]
     if args.tool in ("repeat", "lineup", "add"):
         from .decor_brush import arrange, stamp
         if len(plans) != 1:
