@@ -198,11 +198,14 @@ def _nearest_band(survey, p):
 def _level(survey, item):
     if "original" in item:
         return _nearest_band(survey, item["original"])
-    x, y, z, yaw = item["pose"]
-    # A proposal copy is placed on an exact pivot level. A new Studio item
-    # may instead put the bottom of a model with an offset pivot on the floor.
-    exact = next((b for b in survey["bands"] if b["level"] == y), None)
-    return exact or _nearest_band(survey, (x, y + item["box"][1], z, yaw))
+    y = item["pose"][1]
+    if item.get("editorCopy") is True:
+        return next((b for b in survey["bands"] if b["level"] == y), None)
+    # Studio rests the local bottom on the floor. Its pivot may coincide
+    # with a different level. Choose by height before testing coverage.
+    bottom = y + item["box"][1]
+    return min((b for b in survey["bands"] if abs(b["level"] - bottom) < .005),
+               key=lambda b: abs(b["level"] - bottom), default=None)
 
 
 def _covered(band, pose, box):
@@ -263,9 +266,13 @@ def _issue(message, *keys, severity="error"):
 def survey_issues(plan):
     """Check changed destinations only. A saved outlier remains inspectable."""
     if "survey" not in plan:
-        if plan.get("revision"):
-            return [_issue("No measured guide is available for this room.", severity="warning")]
-        return []
+        if not plan.get("revision"):
+            return []
+        findings = [_issue("No measured guide is available for this room.", severity="warning")]
+        changed = [o["key"] for o in plan["items"] if o.get("original") != o["pose"]]
+        if changed:
+            findings.append(_issue("This unmeasured room is for inspection only.", *changed))
+        return findings
     survey = plan["survey"]
     _survey(survey)
     access = survey["access"]
@@ -344,12 +351,17 @@ def _prepare(plan):
     linked = _supports(items)
     survey = plan.get("survey")
     access = survey["access"] if survey else None
+    if not survey:
+        plan["floor"] = next((o["pose"][1] for o in items.values()
+                              if not o["fixed"] and o["key"] not in linked), 0)
     for item in items.values():
         if item["fixed"]:
             item["note"] = "Protected fixture."
         elif item["key"] in linked:
             item.update(fixed=True, note="Protected support and tabletop arrangement.")
-        elif survey:
+        elif not survey:
+            item.update(fixed=True, note="No measured guide. Inspection only.")
+        else:
             band = _level(survey, item)
             if access["mode"] == "hold" or not band or band["level"] in access["locks"]:
                 item.update(fixed=True, note="Protected by the imported room or floor restrictions.")
@@ -362,9 +374,9 @@ def _prepare(plan):
         if access["mode"] == "hold":
             plan["note"] = "Inspection only. " + access["reason"]
     else:
-        plan["floor"] = next((o["pose"][1] for o in items.values() if not o["fixed"]), 0)
+        plan.setdefault("floor", 0)
         plan["note"] = ("No sampled flat tiles. The outline is only a viewing frame." if survey
-                        else "No measured floor guide. The outline is an estimate.")
+                        else "Inspection only. No measured floor guide. The outline is an estimate.")
         boxes = []
         for item in items.values():
             x0, z0, x1, z1 = _bounds(item)
@@ -455,7 +467,7 @@ def _add(plan, row, source, key):
              "An addition needs a measured floor level and quarter-turn yaw")
     _require(len(plan["items"]) < 500, "Too many proposed items for one room")
     plan["items"].append({"key": key, "label": source["label"], "model": source["model"],
-                          "template": "", "box": list(source["box"]), "fixed": False,
+                          "template": "", "box": list(source["box"]), "fixed": False, "editorCopy": True,
                           "pose": [_round6(x), y, _round6(z), _yaw(yaw)],
                           "note": "Proposed copy of local item " + source["key"] + "."})
 
@@ -488,6 +500,7 @@ def import_scene(scene: dict, proposal: dict | None = None) -> list[dict]:
     """
     plans, objects, library = _baseline(scene)
     if proposal is not None:
+        _require("guide" in scene, "A placement proposal needs a measured scene guide")
         _fields(proposal, "format revision changes additions")
         _require(proposal["format"] == "placement-proposal-3" and proposal["revision"] == scene["revision"],
                  "Select the placement proposal for this scene revision")

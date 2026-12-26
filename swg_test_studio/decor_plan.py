@@ -258,8 +258,11 @@ def translated(pose, origin, target):
     dx, dz = x - origin[0], z - origin[2]
     turn = target[3] - origin[3]
     c, s = math.cos(math.radians(turn)), math.sin(math.radians(turn))
-    return [round(target[0] + dx*c + dz*s, 6), round(target[1] + (y - origin[1]), 6),
-            round(target[2] + dz*c - dx*s, 6), angle(heading + turn)]
+    # Survey heights and unchanged axes may have more precision than the editor grid.
+    return [x if not turn and origin[0] == target[0] else round(target[0] + dx*c + dz*s, 6),
+            y if origin[1] == target[1] else round(target[1] + (y - origin[1]), 6),
+            z if not turn and origin[2] == target[2] else round(target[2] + dz*c - dx*s, 6),
+            heading if not turn else angle(heading + turn)]
 
 
 def find(plan, key):
@@ -281,7 +284,10 @@ def insert(plan, items):
     copies = deepcopy(items)
     for p in copies:
         p["key"] = keys[p["key"]]
-        p.pop("original", None)
+        if p.pop("original", None) is not None and not p["template"]:
+            p["editorCopy"] = True
+        if p.get("editorCopy") and (not plan["revision"] or p["template"]):
+            raise ValueError("Editor copies must stay in a surveyed room without an asserted template.")
         if p["fixed"]:
             raise ValueError("Reserved pieces cannot be duplicated.")
         if "support" in p:
@@ -301,6 +307,8 @@ def relocate(plan, key, target, group=False):
                 (group and anchor.get("group") and p.get("group") == anchor["group"])]
     if any(p["fixed"] for p in selected):
         raise ValueError("The selection includes a protected piece.")
+    if origin == target:
+        return key
     for p in selected:
         p["pose"] = list(target) if p is anchor else translated(p["pose"], origin, target)
     return key
@@ -309,7 +317,7 @@ def relocate(plan, key, target, group=False):
 class Draft:
     """Undoable edits never change the source object or a saved snapshot in place."""
     def __init__(self, plans):
-        self.plans = plans
+        self.plans = deepcopy(list(plans))
         self.index = 0
         self.selected = None
         self.past, self.future = [], []

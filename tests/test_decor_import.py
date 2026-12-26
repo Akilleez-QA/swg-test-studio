@@ -6,6 +6,7 @@ import unittest
 from copy import deepcopy
 
 from swg_test_studio.decor_import import import_scene, survey_issues
+from swg_test_studio.decor_plan import piece as studio_piece
 
 
 def piece(key, x, z, **updates):
@@ -201,6 +202,20 @@ class ImportTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             import_scene(self.doc, draft(self.doc, extra=[add(1, 1)]))
 
+    def test_no_guide_is_inspection_only(self):
+        del self.doc["guide"]
+        seal(self.doc)
+        west, east = import_scene(self.doc)
+        self.assertTrue(all(o["fixed"] for o in west["items"]))
+        self.assertEqual([i["severity"] for i in survey_issues(west)], ["warning"])
+        for proposal in (draft(self.doc, [move(self.items[0], [-1, 0, 1, 0])]), draft(self.doc, extra=[add(0, 0)])):
+            with self.subTest(proposal=proposal), self.assertRaisesRegex(ValueError, "guide"):
+                import_scene(self.doc, proposal)
+        west["items"][0]["pose"][2] = 1
+        east["items"].append(piece("new", 0, 0))
+        for room, key in ((west, "one"), (east, "new")):
+            self.assertEqual([i["keys"] for i in survey_issues(room) if i["severity"] == "error"], [[key]])
+
     def test_bad_nested_data(self):
         cases = [
             (self.east, "key", "a"),
@@ -323,6 +338,46 @@ class ImportTest(unittest.TestCase):
         self.assertEqual([x["keys"] for x in survey_issues(room)], [["base"], ["top"]])
         base["support"] = "top"
         self.assertEqual(len(survey_issues(room)), 2)
+
+    def _lock_lower_level(self):
+        self.east["bands"].append(guide("b", 0.5)["bands"][0])
+        self.east["access"].update(
+            mode="routes",
+            locks=[0],
+            areas=[{"name": "Door", "bounds": [-2, -2, -1.9, -1.9], "pad": 0, "clearance": 0}],
+        )
+        seal(self.doc)
+
+    def test_studio_uses_bottom_even_when_pivot_matches_another_level(self):
+        self._lock_lower_level()
+        _, room = import_scene(self.doc)
+        for floor, offset in ((0, -0.5), (0.5, 0.5)):
+            with self.subTest(floor=floor):
+                catalog = {"label": "Block", "box": [-0.2, offset, -0.2, 0.2, 1, 0.2]}
+                item = studio_piece(catalog, 0, 0, floor)
+                self.assertNotIn("editorCopy", item)
+                self.assertEqual(item["pose"][1], 0.5 - floor)
+                room["items"] = [item]
+                if floor == 0:
+                    self.assertIn("reserved", survey_issues(room)[0]["message"])
+                else:
+                    self.assertEqual(survey_issues(room), [])
+
+    def test_proposal_copies_alone_use_exact_editor_pivot_level(self):
+        self.items[0]["box"][1] = -0.5
+        self._lock_lower_level()
+        a, b = import_scene(self.doc, draft(self.doc, extra=[add(0, 0, y=0.5)]))
+        self.assertTrue(all("editorCopy" not in o for o in a["items"]))
+        copy = b["items"][0]
+        self.assertIs(copy["editorCopy"], True)
+        self.assertEqual(copy["template"], "")
+        self.assertEqual(survey_issues(b), [])
+        copy["pose"][1] += 0.000001
+        self.assertIn("floor height", survey_issues(b)[0]["message"])
+        self.items[0]["box"][1] = 0.5
+        seal(self.doc)
+        with self.assertRaisesRegex(ValueError, "reserved"):
+            import_scene(self.doc, draft(self.doc, extra=[add(0, 0)]))
 
     def test_degenerate_corridor_and_decimal_clearance(self):
         self.east["access"].update(

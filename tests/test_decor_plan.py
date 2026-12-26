@@ -26,6 +26,30 @@ class Plans(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "Repeated"):
                 plan.rooms({"format": plan.BOOK, "rooms": [second, second]})
 
+    def test_group_retains_original_precision_and_input_is_detached(self):
+        self.room["items"][4]["pose"][1] = .00016981
+        before = copy.deepcopy(self.room)
+        draft = plan.Draft([self.room])
+        target = list(draft.plan["items"][0]["pose"])
+        draft.edit(lambda p: plan.relocate(p, "p1", target, group=True))
+        self.assertFalse(draft.past)
+        target[0] += .5
+        draft.edit(lambda p: plan.relocate(p, "p1", target, group=True))
+        self.assertEqual(draft.plan["items"][4]["pose"][1:], before["items"][4]["pose"][1:])
+        self.assertEqual(self.room, before)
+        draft.undo()
+        self.assertFalse(draft.dirty)
+        draft.plan["items"][0]["label"] = "New name"
+        self.assertEqual(self.room, before)
+
+    def test_editor_only_copy_needs_source_room(self):
+        item = copy.deepcopy(self.room["items"][0])
+        item["original"] = item["pose"][:]
+        target = plan.blank()
+        with self.assertRaisesRegex(ValueError, "surveyed room"):
+            plan.insert(target, [item])
+        self.assertEqual(target["items"], [])
+
     def test_bad_json(self):
         with TemporaryDirectory() as folder:
             target = Path(folder, "bad")
