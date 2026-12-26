@@ -103,7 +103,7 @@ def _vec(values, size, name):
 def _item(item):
     from .decor_catalog import valid_template
 
-    _fields(item, _ITEM_FIELDS, {"original", "support", "model", "group", "note", "approximate", "variant", "flags", "editorCopy"}, "piece")
+    _fields(item, _ITEM_FIELDS, {"original", "support", "model", "group", "note", "approximate", "variant", "flags", "editorCopy", "profile", "availability"}, "piece")
     _code(item["key"], "piece key")
     _text(item["label"], "piece name")
     for field in ("fixed", "approximate", "editorCopy"):
@@ -115,11 +115,13 @@ def _item(item):
     _vec(item["box"], 6, "local bounds")
     if any(lo >= hi for lo, hi in zip(item["box"], item["box"][3:])):
         raise ValueError(f"Check the three dimensions of {item['label']}.")
-    for field in ("model", "note", "group", "variant", "flags"):
+    for field in ("model", "note", "group", "variant", "flags", "profile", "availability"):
         if field in item:
             _text(item[field], field, 512, empty=True)
     if "support" in item:
         _code(item["support"], "support key")
+    if item.get("editorCopy") and "support" in item:
+        raise ValueError("Editor copies must stay on a measured floor.")
     path = item["template"]
     if path != "" and (not isinstance(path, str) or not valid_template(path)):
         raise ValueError(f"Invalid template for {item['label']}.")
@@ -177,6 +179,7 @@ def check(plan):
         for present, message in (
             (item.get("approximate"), "Local bounds are estimated. Check the size and pivot in game."),
             (not item["template"] and "original" not in item, "Choose a server template before rehearsal."),
+            ("scripted" in item.get("flags", "").lower(), "Scripted template. Check its creation path before use."),
             (item.get("variant"), "This catalog variant needs its own creation path. Do not substitute a base object."),
         ):
             if present:
@@ -237,7 +240,7 @@ def piece(row, x, z, floor, yaw=0):
         box = [-0.25, 0, -0.25, 0.25, 0.5, 0.25]
     result = {"key": "new", "template": row.get("template", ""), "label": row["label"],
               "pose": [x, round(floor - box[1], 6), z, yaw], "box": list(box), "fixed": False}
-    for field in ("model", "flags"):
+    for field in ("model", "flags", "availability", "profile"):
         if row.get(field):
             result[field] = row[field]
     if row.get("key"):
@@ -277,7 +280,9 @@ def insert(plan, items):
     if not items or len(items) + len(plan["items"]) > MAX_ITEMS:
         raise ValueError(f"Choose at least one piece and keep the room within {MAX_ITEMS} pieces.")
     used = {p["key"] for p in plan["items"]}
-    names = (f"d{i}" for i in range(1, MAX_ITEMS + 1) if f"d{i}" not in used)
+    # Do not accidentally fix a broken link by assigning its name to an unrelated item.
+    used.update(p["support"] for p in plan["items"] if "support" in p)
+    names = (f"d{i}" for i in range(1, len(used) + len(items) + 1) if f"d{i}" not in used)
     keys = {p["key"]: next(names) for p in items}
     if len(keys) != len(items):
         raise ValueError("Each assembly piece needs its own key.")
@@ -297,6 +302,51 @@ def insert(plan, items):
         _item(p)
     plan["items"].extend(copies)
     return copies[0]["key"]
+
+
+def rest_on(plan, key, support=None):
+    """Rest a stack on a floor or support without changing horizontal positions."""
+    from .decor_import import floor_at
+
+    item = find(plan, key)
+    if item["fixed"] or "original" in item:
+        raise ValueError("Set down a new draft piece. Imported originals keep their measured height.")
+    parent, seen = support, {key}
+    while parent is not None:
+        if parent in seen:
+            raise ValueError("This choice would create a support cycle.")
+        seen.add(parent)
+        parent = find(plan, parent).get("support")
+
+    x, y, z, yaw = item["pose"]
+    offset = 0 if item.get("editorCopy") else item["box"][1]
+    if support is None:
+        top = floor_at(plan, [x, y + offset, z, yaw])
+    else:
+        if item.get("editorCopy"):
+            raise ValueError("Editor copies need an exact floor tile.")
+        parent = find(plan, support)
+        top = parent["pose"][1] + parent["box"][4]
+    height = number(top - offset)
+    delta = height - y
+    moved = {key: height}
+    for _ in range(len(plan["items"])):
+        before = len(moved)
+        for child in plan["items"]:
+            if child["key"] not in moved and child.get("support") in moved:
+                if child["fixed"] or "original" in child or child.get("editorCopy"):
+                    raise ValueError("This stack includes a piece with a protected height.")
+                moved[child["key"]] = number(child["pose"][1] + delta)
+        if before == len(moved):
+            break
+    for piece in plan["items"]:
+        if piece["key"] in moved:
+            piece["pose"][1] = moved[piece["key"]]
+    if support is None:
+        item.pop("support", None)
+    else:
+        item["support"] = support
+    return key
 
 
 def relocate(plan, key, target, group=False):

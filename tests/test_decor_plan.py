@@ -50,6 +50,38 @@ class Plans(unittest.TestCase):
             plan.insert(target, [item])
         self.assertEqual(target["items"], [])
 
+    def test_set_down_preserves_stacks_and_rejects_cycles(self):
+        stack = self.room["items"]
+        stack[0]["box"][1] = -.25
+        before = [part["pose"][:] for part in stack]
+        plan.rest_on(self.room, "p1")
+        for part, old in zip(stack[:3], before[:3]):
+            self.assertEqual(part["pose"], [old[0], old[1]+.25, old[2], old[3]])
+        plan.rest_on(self.room, "p3", "p2")
+        self.assertAlmostEqual(stack[2]["pose"][1], stack[1]["pose"][1] + stack[1]["box"][4])
+        self.assertEqual(stack[2]["support"], "p2")
+        now = copy.deepcopy(self.room)
+        with self.assertRaisesRegex(ValueError, "cycle"):
+            plan.rest_on(self.room, "p1", "p3")
+        self.assertEqual(self.room, now)
+        plan.rest_on(self.room, "p3")
+        self.assertNotIn("support", stack[2])
+        self.assertEqual(stack[2]["pose"][1], 0)
+
+    def test_set_down_on_exact_survey_level(self):
+        item = self.room["items"][3]
+        item["editorCopy"] = True
+        self.room.update(revision="0"*64, survey={"bands": [
+            {"level": 0.00016981, "runs": [[-3, -9, -1]]}, {"level": 0., "runs": [[-3, -9, -1]]}],
+            "access": {"mode": "open", "locks": [0.]}})
+        plan.rest_on(self.room, "p4")
+        self.assertEqual(item["pose"][1], .00016981)
+        item["pose"][0] = 2
+        with self.assertRaisesRegex(ValueError, "unlocked floor"):
+            plan.rest_on(self.room, "p4")
+        with self.assertRaisesRegex(ValueError, "floor tile"):
+            plan.rest_on(self.room, "p4", "p1")
+
     def test_bad_json(self):
         with TemporaryDirectory() as folder:
             target = Path(folder, "bad")
@@ -110,6 +142,27 @@ class Plans(unittest.TestCase):
         with self.assertRaises(ValueError):
             plan.insert(p, self.room["items"][1:3])
         self.assertEqual(len(p["items"]), 3)
+
+    def test_keep_dangling_support_unresolved_on_insert(self):
+        self.room["items"][1]["support"] = "d1"
+        key = plan.insert(self.room, [self.room["items"][0]])
+        self.assertEqual(key, "d2")
+        self.assertTrue(any("missing" in f["message"] for f in plan.check(self.room)))
+
+    def test_editor_copy_no_support(self):
+        self.room["revision"] = "0"*64
+        self.room["items"][1]["editorCopy"] = True
+        with self.assertRaisesRegex(ValueError, "measured floor"):
+            plan.validate(self.room)
+
+    def test_placement_keeps_profile_and_source_cautions(self):
+        target = plan.blank()
+        row = {"label": "Item", "template": "object/demo/base.iff", "box": [0, 0, 0, 1, 1, 1],
+               "flags": "scripted", "availability": "draft", "profile": "alpha"}
+        plan.insert(target, [plan.piece(row, 0, 0, 0)])
+        self.assertEqual(target["items"][0]["profile"], "alpha")
+        self.assertEqual(target["items"][0]["availability"], "draft")
+        self.assertTrue(any("Scripted" in f["message"] for f in plan.check(target)))
 
     def test_multiple_rooms_undo(self):
         draft = plan.Draft([self.room, plan.blank(room="r2")])

@@ -104,6 +104,7 @@ class Decorator:
         self.redo_button = self.button(row, "Redo", lambda: self.undo(True), side="right", padx=2)
         self.undo_button = self.button(row, "Undo", self.undo, side="right", padx=2)
         row = _bar(self.root, padx=12, pady=(10, 9))
+        self.button(row, "Add design…", self.bring, padx=(0, 6))
         self.location = ttk.Combobox(row, state="readonly", width=27)
         self.location.pack(side="left", fill="x", expand=True)
         self.location.bind("<<ComboboxSelected>>", lambda _: self.switch(self.location.current()))
@@ -186,7 +187,8 @@ class Decorator:
         self.edit_button = self.button(row, "Details…", self.properties, padx=3)
         self.remove_button = self.button(row, "Remove", self.remove)
         row = _bar(parent, pady=2)
-        self.bind_button = self.button(row, "Use selected catalog item", self.replace, fill="x", expand=True)
+        self.bind_button = self.button(row, "Use catalog item", self.replace, fill="x", expand=True)
+        self.rest_button = self.button(row, "Set down…", self.set_down, padx=(3, 0))
         row = _bar(parent, pady=(10, 5))
         ttk.Label(row, text="ROOM CHECKS", style="RoomCap.TLabel").pack(side="left")
         self.score = tk.StringVar(self.root)
@@ -387,7 +389,8 @@ class Decorator:
         row = self.current_row()
         messagebox.showinfo(row["label"], "\n\n".join(x for x in (
             row["template"], row.get("key"), row.get("model"), _size(row["box"]),
-            row.get("tags"), row.get("flags")) if x), parent=self.root)
+            row.get("tags"), row.get("flags"), row.get("availability"),
+            f"Profile {row['profile']} · unit scale" if row.get("profile") else "") if x), parent=self.root)
 
     def redraw(self, fit=False):
         p = self.draft.plan
@@ -457,7 +460,7 @@ class Decorator:
         self.dimension.set(_size(item["box"]) if item else "Select on the plan or in the room list.")
         for w in [*self.entries, self.apply_button, self.copy_button, self.turn_button]:
             w.state(["!disabled" if editable else "disabled"])
-        for w in [self.remove_button, self.bind_button]:
+        for w in [self.remove_button, self.bind_button, self.rest_button]:
             w.state(["!disabled" if added else "disabled"])
         self.edit_button.state(["!disabled" if item else "disabled"])
         state = {}
@@ -531,6 +534,8 @@ class Decorator:
         old = model.find(self.draft.plan, self.draft.selected)
         info = "\n".join(str(v) for v in [old["key"], old["label"], old.get("variant"),
                                           old.get("template"), old.get("model"), old.get("flags"),
+                                          old.get("availability"),
+                                          f"Profile {old['profile']} · unit scale" if old.get("profile") else "",
                                           old.get("note")] if v)
         if old["fixed"] or "original" in old:
             messagebox.showinfo("Original piece", info, parent=self.root)
@@ -594,6 +599,60 @@ class Decorator:
             self.edit(lambda p: brush.stamp(p, self.draft.selected, group=self.grouped.get(),
                                             count=int(data["count"]), columns=int(data["columns"]),
                                             dx=float(data["dx"]), dz=float(data["dz"]), turn=float(data["turn"])))
+
+    def set_down(self):
+        if not self.ready():
+            return
+        key = self.draft.selected
+        item = model.find(self.draft.plan, key)
+        options = {"Floor": None}
+        if not item.get("editorCopy"):
+            x, _, z, _ = item["pose"]
+            nearby = sorted(self.draft.plan["items"],
+                            key=lambda p: (p["pose"][0] - x)**2 + (p["pose"][2] - z)**2)
+            for piece in nearby:
+                if piece is not item:
+                    options[f"{piece['key']}  ·  {piece['label'][:40].rstrip()}"] = piece["key"]
+        default = next((name for name, ref in options.items() if ref == item.get("support")), "Floor")
+        answer = dialog(self.root, "Set down", "Keep X and Z and move this stack vertically. "
+                        "Surfaces are listed nearest first. Check for overhangs after placing.",
+                        [("base", "Rest on", default, tuple(options))], "Set down")
+        if answer:
+            self.edit(lambda p: model.rest_on(p, key, options[answer["base"]]))
+
+    def bring(self):
+        from .decor_transfer import transfer
+
+        if not self.ready():
+            return
+        path = filedialog.askopenfilename(parent=self.root, title="Add a room or assembly",
+                                          filetypes=[("Design or book", "*.json"), ("All files", "*")])
+        if not path:
+            return
+        designs = model.rooms(model.read_data(path))
+        source = designs[0]
+        if len(designs) > 1:
+            options = {f"{i+1}  ·  {p['title'][:40].rstrip()}": p for i, p in enumerate(designs)}
+            chosen = dialog(self.root, "Choose design", "Choose one room from the saved book.",
+                            [("room", "Source", next(iter(options)), tuple(options))], "Continue")
+            if not chosen:
+                return
+            source = options[chosen["room"]]
+        groups = sorted({p["group"] for p in source["items"] if p.get("group")})
+        options = {"Entire design": None}
+        for i, group in enumerate(groups):
+            options[f"{i+1}  ·  {group[:48].rstrip()}"] = group
+        view = self.map.view
+        x, z = view.local(view.width / 2, view.height / 2)
+        answer = dialog(self.root, "Add design", f"{source['title']}  ·  {len(source['items'])} pieces. "
+                        "Centre on these coordinates and keep the heights relative to the room floor.",
+                        [("group", "Copy", "Entire design", tuple(options)),
+                         ("x", "Centre X (m)", round(x, 3)), ("z", "Centre Z (m)", round(z, 3)),
+                         ("angle", "Turn (°)", 0)], "Add design")
+        if answer:
+            self.edit(lambda p: transfer(p, source, x=float(answer["x"]), z=float(answer["z"]),
+                                         turn=float(answer["angle"]), group=options[answer["group"]]))
+            self.grouped.set(True)
 
     def lineup(self):
         if not self.ready():

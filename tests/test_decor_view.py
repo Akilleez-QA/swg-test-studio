@@ -293,10 +293,10 @@ class DecoratorWindowTests(unittest.TestCase):
         app.query.set("storage")
         self.wait_for("search_job")
         self.messages.askokcancel.return_value = False
-        self.click("Use selected catalog item")
+        self.click("Use catalog item")
         self.assertEqual(app.draft.document(), before)
         self.messages.askokcancel.return_value = True
-        self.click("Use selected catalog item")
+        self.click("Use catalog item")
         desk, crate = app.draft.plan["items"]
         self.assertEqual((crate["support"], crate["group"]), (desk["key"], "Field"))
         self.assertEqual(crate["template"], "object/demo/store.iff")

@@ -46,6 +46,15 @@ def commands(root):
     _inputs(export)
     export.add_argument("--room", help="Exact building/room key")
     _out(export)
+    add = tools.add_parser("add", help="Bring a saved design or assembly into a room")
+    add.add_argument("path", type=Path, help="Destination room JSON")
+    add.add_argument("source", type=Path, help="Source room or book JSON")
+    add.add_argument("--room", help="Source building/room key (required for a book)")
+    add.add_argument("--group", help="Exact assembly name, otherwise copy the whole design")
+    add.add_argument("--x", type=float, default=0, help="Centre X in metres")
+    add.add_argument("--z", type=float, default=0, help="Centre Z in metres")
+    add.add_argument("--turn", type=float, default=0, help="Clockwise degrees")
+    _out(add)
     array = tools.add_parser("repeat", help="Duplicate a piece or assembly in a single-room design")
     array.add_argument("path", type=Path)
     array.add_argument("key")
@@ -112,11 +121,19 @@ def run(args, emit):
         plans = [p for p in plans if f"{p['site']}/{p['room']}" == args.room]
         if not plans:
             raise ValueError("Unknown building/room. Run review to see all exact keys.")
-    if args.tool in ("repeat", "lineup"):
+    if args.tool in ("repeat", "lineup", "add"):
         from .decor_brush import arrange, stamp
         if len(plans) != 1:
             raise ValueError("Export a single room first.")
-        if args.tool == "repeat":
+        if args.tool == "add":
+            from .decor_transfer import transfer
+            sources = plan.rooms(plan.read_data(args.source))
+            if args.room is not None:
+                sources = [s for s in sources if f"{s['site']}/{s['room']}" == args.room]
+            if len(sources) != 1:
+                raise ValueError("Choose one source with --room building/room. Run review to list keys.")
+            transfer(plans[0], sources[0], x=args.x, z=args.z, turn=args.turn, group=args.group)
+        elif args.tool == "repeat":
             stamp(plans[0], args.key, group=args.group, count=args.count, columns=args.columns,
                   dx=args.dx, dz=args.dz, turn=args.turn)
         else:

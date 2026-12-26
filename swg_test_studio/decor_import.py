@@ -195,6 +195,20 @@ def _nearest_band(survey, p):
                key=lambda b: (not _inside(b, p), abs(b["level"] - p[1])), default=None)
 
 
+def floor_at(plan, pose):
+    """Choose the closest unlocked, measured floor directly below or above the pivot."""
+    if not plan.get("revision") and "survey" not in plan:
+        return plan["floor"]
+    survey = plan.get("survey")
+    if not survey or survey["access"]["mode"] == "hold":
+        raise ValueError("This room has no editable floor.")
+    levels = [b["level"] for b in survey["bands"] if _inside(b, pose)
+              and b["level"] not in survey["access"]["locks"]]
+    if not levels:
+        raise ValueError("Move the piece onto an unlocked floor tile first.")
+    return min(levels, key=lambda y: (abs(y - pose[1]), y))
+
+
 def _level(survey, item):
     if "original" in item:
         return _nearest_band(survey, item["original"])

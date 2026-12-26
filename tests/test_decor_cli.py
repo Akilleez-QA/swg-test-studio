@@ -28,6 +28,21 @@ class DecoratingCommands(unittest.TestCase):
         self.assertEqual(exitcode, 0 if success else 1, stream.getvalue())
         return json.loads(stream.getvalue())
 
+    def test_bring_assembly_from_book(self):
+        from swg_test_studio.decor_examples import example
+        source = self.root / "source.json"
+        plan.write_data(source, {"format": plan.BOOK, "rooms": [example(), plan.blank(room="next")]})
+        plan.write_data(self.room, plan.blank(floor=1.5))
+        self.cmd("add", self.room, source, "--out", self.out, success=False)
+        self.assertFalse(self.out.exists())
+        response = self.cmd("add", self.room, source, "--room", "studio/room1", "--group", "Work table",
+                            "--x", 1, "--turn", 90, "--out", self.out)
+        self.assertEqual((response["pieces"], response["errors"]), (5, 0))
+        mapped = plan.read_data(self.out)["items"]
+        self.assertEqual(len({p["group"] for p in mapped}), 1)
+        self.assertAlmostEqual(min(p["pose"][1] for p in mapped), 1.5)
+        self.assertEqual(plan.read_data(self.room)["items"], [])
+
     def test_example_and_review(self):
         data = self.cmd("example", "--out", self.room)
         self.assertEqual(data["pieces"], 14)
