@@ -126,6 +126,8 @@ class RehearsalTests(unittest.TestCase):
         self.assertTrue(panel.go.instate(["disabled"]))
         self.assertIsNone(panel.review)
         panel.close()
+        for variable in panel.fields.values():
+            self.assertFalse(variable.trace_info())
         self.calls.assert_not_called()
 
     def test_offline_preview_is_stable_and_sorted_without_rpc(self):

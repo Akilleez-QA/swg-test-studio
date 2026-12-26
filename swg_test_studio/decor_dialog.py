@@ -13,7 +13,7 @@ from threading import Thread
 from tkinter import filedialog, messagebox, ttk
 
 from . import decor_plan
-from .decor_forms import table
+from .decor_forms import table, watch
 from .store import DEFAULT_WORKSPACE
 
 
@@ -70,7 +70,7 @@ class RoomRehearsal:
                 ("profile", "Profile", paths.get("profile", "35")), ("catalog", "Approved TSV", ""),
                 ("bounds", "Bounds TSV", paths.get("bounds", "")), ("environment", "Fixture JSON", ""))):
             variable = self.fields[name] = tk.StringVar(w, str(default or ""))
-            variable.trace_add("write", self.invalidate)
+            watch(w, variable, self.invalidate)
             row = index // 2 if index < 4 else index - 2
             col = 2 * (index % 2) if index < 4 else 0
             ttk.Label(fields, text=label).grid(row=row, column=col, sticky="w", padx=(0, 8), pady=3)
@@ -154,10 +154,11 @@ class RoomRehearsal:
             control.state(["disabled"])
         self.message.set("Checking local files…" if token is None else "Rehearsing and restoring. Keep Studio open.")
         results = Queue()
+        room, workspace = self.room, self.workspace
 
         def work():
             try:
-                results.put(invoke(self.room, self.workspace, values, token, receipt))
+                results.put(invoke(room, workspace, values, token, receipt))
             except Exception as exc:  # noqa: BLE001 - always release the UI after a failed worker
                 results.put(str(exc))
 
