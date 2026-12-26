@@ -103,10 +103,10 @@ def _vec(values, size, name):
 def _item(item):
     from .decor_catalog import valid_template
 
-    _fields(item, _ITEM_FIELDS, {"original", "support", "model", "group", "note", "approximate", "variant", "flags"}, "piece")
+    _fields(item, _ITEM_FIELDS, {"original", "support", "model", "group", "note", "approximate", "variant", "flags", "editorCopy"}, "piece")
     _code(item["key"], "piece key")
     _text(item["label"], "piece name")
-    for field in ("fixed", "approximate"):
+    for field in ("fixed", "approximate", "editorCopy"):
         if field in item and type(item[field]) is not bool:
             raise ValueError(f"{field} must be true or false.")
     for field in ("pose", "original"):
@@ -150,6 +150,10 @@ def validate(plan):
     seen = set()
     for item in plan["items"]:
         _item(item)
+        if ("original" in item or item.get("editorCopy")) and not plan["revision"]:
+            raise ValueError("Original poses and editor copies need a source revision.")
+        if item.get("editorCopy") and (item["template"] or "original" in item):
+            raise ValueError("An editor copy cannot assert a template or an original pose.")
         if item["key"] in seen:
             raise ValueError(f"Duplicate piece key {item['key']}.")
         seen.add(item["key"])
@@ -316,7 +320,7 @@ class Draft:
         return self.plans[self.index]
 
     def document(self):
-        return self.plan if len(self.plans) == 1 else {"format": BOOK, "rooms": self.plans}
+        return deepcopy(self.plan if len(self.plans) == 1 else {"format": BOOK, "rooms": self.plans})
 
     def mark_saved(self):
         self.saved = [digest(plan) for plan in self.plans]
@@ -334,6 +338,9 @@ class Draft:
         check(updated)
         if selected is not None:
             find(updated, selected)
+        if updated == self.plan:
+            self.selected = selected
+            return
         self.past.append(self._snapshot(self.index))
         del self.past[:-100]
         self.future.clear()

@@ -13,6 +13,7 @@ def part(key, x, y, z, yaw=0, **extra):
 
 def workshop():
     room = model.blank(width=40, depth=40)
+    room['revision'] = 'a' * 64
     room["items"] = [
         part("stand", 1, 0, 1, 15),
         part("board", 1, 1, 1, 15, support="stand"),
@@ -74,6 +75,7 @@ class StampTests(unittest.TestCase):
 
     def test_unnamed_group_does_not_collect_unrelated_pieces(self):
         plan = model.blank()
+        plan["revision"] = "b" * 64
         plan["items"] = [part("anchor", 0, 0.123456789, 0), part("neighbor", 3, 0, 2)]
         key = brush.stamp(plan, "anchor", group=True)
         self.assertEqual(len(plan["items"]), 3)
@@ -81,6 +83,7 @@ class StampTests(unittest.TestCase):
 
     def test_turn_preserves_off_center_anchor_and_box(self):
         plan = model.blank()
+        plan["revision"] = "c" * 64
         fixture = part("fixture", 0.12345678, -0.0075012, 1.02345678)
         fixture["box"] = [-0.06, 0.0075, 0.1, 1, 0.33, 0.2]
         plan["items"].append(fixture)

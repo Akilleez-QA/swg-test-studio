@@ -1,0 +1,77 @@
+import contextlib
+from io import StringIO
+import json
+from pathlib import Path
+from tempfile import TemporaryDirectory
+import unittest
+
+from swg_test_studio import cli
+from swg_test_studio import decor_plan as plan
+
+
+class DecoratingCommands(unittest.TestCase):
+    def setUp(self):
+        temp = TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.root = Path(temp.name)
+        self.room = self.root / "first.json"
+        self.book = self.root / "book.json"
+        self.out = self.root / "out.json"
+        self.kit = self.root / "kit.tsv"
+        self.kit.write_text("template\tlabel\tquantity\nobject/demo/stand.iff\tDisplay stand\t2\n", encoding="utf-8")
+        plan.write_data(self.book, {"format": plan.BOOK, "rooms": [plan.blank(), plan.blank(room="room2")]})
+
+    def cmd(self, *args, success=True):
+        stream = StringIO()
+        with contextlib.redirect_stdout(stream):
+            exitcode = cli.main(["decorate", *map(str, args)])
+        self.assertEqual(exitcode, 0 if success else 1, stream.getvalue())
+        return json.loads(stream.getvalue())
+
+    def test_example_and_review(self):
+        data = self.cmd("example", "--out", self.room)
+        self.assertEqual(data["pieces"], 14)
+        self.assertEqual(data["canonical_sha256"], plan.digest(plan.read_data(self.room)))
+        self.cmd("new", "--out", self.room, success=False)
+        data = self.cmd("review", self.room, "--out", self.out)
+        self.assertEqual(data["errors"], 0)
+        self.assertEqual(data["warnings"], 14)
+        self.assertEqual(plan.read_data(self.out)["reports"][0]["sha256"], plan.digest(plan.read_data(self.room)))
+
+    def test_search_and_lineup(self):
+        result = self.cmd("search", "stand", "--catalog", self.kit)
+        self.assertEqual(result["matches"], 1)
+        self.assertEqual(result["items"][0]["quantity"], 2)
+        self.cmd("new", "--out", self.room)
+        data = self.cmd("lineup", self.room, "--catalog", self.kit, "--out", self.out)
+        self.assertEqual(data["pieces"], 2)
+        self.assertEqual(data["warnings"], 2)
+        self.cmd("repeat", self.out, "d1", "--dx", "14", "--out", self.root / "more.json")
+        review = self.cmd("review", self.root / "more.json", success=False)
+        self.assertGreaterEqual(review["errors"], 1)
+        self.assertEqual(review["pieces"], 3)
+
+    def test_export_single_and_bad_inputs(self):
+        self.cmd("export", self.book, "--room", "", "--out", self.out, success=False)
+        self.assertFalse(self.out.exists())
+        plan.write_data(self.room, None)
+        self.cmd("export", self.book, "--proposal", self.room, "--out", self.out, success=False)
+        self.assertFalse(self.out.exists())
+        result = self.cmd("export", self.book, "--room", "studio/room2", "--out", self.out)
+        self.assertEqual(result["rooms"], 1)
+        self.assertEqual(plan.read_data(self.out)["room"], "room2")
+        self.cmd("repeat", self.book, "p1", "--out", self.out, success=False)
+
+    def test_origin_requires_revision_and_redo_survives_noop(self):
+        draft = plan.Draft([plan.blank()])
+        p = plan.piece({"label": "Holder", "box": [-1, 0, -1, 1, 1, 1]}, 0, 0, 0)
+        draft.edit(lambda data: plan.insert(data, [p]))
+        saved = draft.document()
+        draft.undo()
+        draft.edit(lambda data: None)
+        draft.undo(redo=True)
+        self.assertEqual(draft.document(), saved)
+        saved["items"][0]["original"] = p["pose"]
+        with self.assertRaisesRegex(ValueError, "revision"):
+            plan.rooms(saved)
+        self.assertNotEqual(draft.document(), saved)
