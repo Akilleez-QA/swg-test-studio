@@ -101,7 +101,7 @@ class _Rehearsal:
         self.call, self.role, self.scenario = call, role, scenario
         self.building, self.cell, self.ordered = building, cell, ordered
         self.created = {}
-        self.attempted = 0
+        self.membership_uncertain = False
         self.fresh = False
         self.stage = "preflight"
         self.cleanup = {"attempted": False, "ok": False, "status": "not-opened", "destroyed": None}
@@ -199,6 +199,9 @@ class _Rehearsal:
                test_vars="false", snapshots="false")
 
     def tagged(self, opened, expected):
+        # An inconsistent or incomplete list must block destructive cleanup
+        # even if a subsequent read could appear clean.
+        self.membership_uncertain = True
         fields, rows = self.request("scenarioList", self.scenario)
         n = str(len(expected))
         _match(fields, scenario=self.scenario, open=opened, scene=self.scene, count=n, created=n, live=n, rows=n)
@@ -211,10 +214,10 @@ class _Rehearsal:
                      "invalid-tag")
             found[oid] = template
         _require(found == expected, "tag-mismatch")
+        self.membership_uncertain = False
 
     def place(self, args):
-        template, building, cell, *coords = args
-        self.attempted += 1
+        template, building, cell = args[:3]
         created, _ = self.request("createInCell", *args)
         _match(created, scenario=self.scenario, template=template, building=building, cell=cell)
         oid = created["object"]
@@ -222,6 +225,10 @@ class _Rehearsal:
                  and oid not in self.created, "invalid-object")
         self.created[oid] = template
         self.result["created"] += 1
+        self.check_pose(oid, args)
+
+    def check_pose(self, oid, args):
+        template, building, cell, *coords = args
         pose, _ = self.request("scenarioPose", self.scenario, oid)
         _match(pose, version="1", scenario=self.scenario, object=oid, building=building,
                cell=cell, template=template)
@@ -239,7 +246,6 @@ class _Rehearsal:
                 _require(difference <= Fraction(1, 1000), "pose-" + axis)
                 squared += difference ** 2
         _require(squared <= Fraction(1, 1_000_000), "pose-distance")
-        self.result["checked"] += 1
 
     def apply(self):
         self.owner(first=True)
@@ -259,24 +265,30 @@ class _Rehearsal:
         self.tagged(self.scenario, {})
         for args in self.ordered:
             self.place(args)
-        self.result["pose_verified"] = True
         self.tagged(self.scenario, self.created)
         expected = {oid: (self.cell, template) for oid, template in self.created.items()}
         _require(self.contents() == self.original | expected, "applied-contents")
+        # Later placements can displace earlier ones. Count each piece only
+        # after its second read, in the same order as the acknowledged creates.
+        for oid, args in zip(self.created, self.ordered, strict=True):
+            self.check_pose(oid, args)
+            self.result["checked"] += 1
+        self.result["pose_verified"] = True
         self.result["applied"] = True
 
     def finish(self):
-        # scenarioEnd also clears *all* test vars and snapshots on the bot.
-        # Never send it on ambiguous ownership, scope drift, or unrelated work.
+        # scenarioEnd clears bot-wide vars and snapshots and destroys every
+        # reachable tag for this name. Never adopt an unacknowledged ID, even
+        # if the last create may have landed before a disconnect.
+        _require(not self.membership_uncertain, "unconfirmed-membership")
         self.baseline(self.scenario)
+        self.tagged(self.scenario, self.created)
         self.cleanup["attempted"] = True
         ended, _ = self.request("scenarioEnd", self.scenario)
         _match(ended, scenario=self.scenario, scene=self.scene, was_open="true", open=_NONE,
                failed="0", leaked="0", leaked_ids=_NONE, with_container="0",
                test_vars_cleared="false", snapshots_cleared="false")
-        # At most the last request may have landed without confirmation.
-        _require(ended["destroyed"] in (str(len(self.created)), str(self.attempted)),
-                 "destroyed-count")
+        _require(ended["destroyed"] == str(len(self.created)), "destroyed-count")
         self.cleanup["destroyed"] = int(ended["destroyed"])
         self.baseline(_NONE)
         self.tagged(_NONE, {})
@@ -314,8 +326,9 @@ def rehearse(call, *, role, scenario, building, cell, placements):
     Restoration compares direct room membership, the full owner inspection
     and bot fixture state. It cannot prove poses of pre-existing props,
     visual quality or durability.
-    Cleanup details remain independent of a placement failure, including cases
-    where an unacknowledged create may already have affected the fixture.
+    checked counts poses reverified after all creates. Reads are sequential.
+    Cleanup requires complete matching membership immediately before ending.
+    An unacknowledged addition requires inspection on the dedicated fixture.
     """
     if not callable(call):
         raise ValueError("Invalid fixture callback")  # noqa: TRY004 - public validation contract.
