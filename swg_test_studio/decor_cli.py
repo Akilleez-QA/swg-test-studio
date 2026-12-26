@@ -98,7 +98,10 @@ def run(args, emit):
         return decor_rehearsal.run(args, emit)
     if args.tool == "gui":
         from .decor_view import launch
-        launch(args.path, args.catalog, args.bounds, args.profile, args.aliases)
+        from functools import partial
+        from .decor_dialog import operator
+        launch(args.path, args.catalog, args.bounds, args.profile, args.aliases,
+               server=partial(operator, workspace=args.workspace))
         return 0
     if args.tool == "search":
         from .decor_catalog import search

@@ -1,20 +1,38 @@
 """Studio operator workflow using temporary documents and synthetic fixture replies."""
 import contextlib
-from io import StringIO
 import json
 import os
-from pathlib import Path
 import tempfile
 import unittest
+from io import StringIO
+from pathlib import Path
 from unittest.mock import patch
 
 from swg_test_studio import backend, cli, decor_catalog, decor_plan
 from swg_test_studio import decor_rehearsal as operator
 
 if __package__:
-    from .test_decor_runner import BUILDING, CHAIR, Fixture, ROLE, ROOM, SCENARIO, TABLE, edit
+    from .test_decor_runner import (
+        BUILDING,
+        CHAIR,
+        ROLE,
+        ROOM,
+        SCENARIO,
+        TABLE,
+        Fixture,
+        edit,
+    )
 else:
-    from test_decor_runner import BUILDING, CHAIR, Fixture, ROLE, ROOM, SCENARIO, TABLE, edit
+    from test_decor_runner import (
+        BUILDING,
+        CHAIR,
+        ROLE,
+        ROOM,
+        SCENARIO,
+        TABLE,
+        Fixture,
+        edit,
+    )
 
 
 class RehearsalTests(unittest.TestCase):
@@ -67,6 +85,48 @@ class RehearsalTests(unittest.TestCase):
 
     def apply(self, token, ok=True):
         return self.command(*self.bound, "--apply", token, "--receipt", self.receipt, ok=ok)
+
+    @unittest.skipUnless(os.environ.get("DECOR_CANVAS_TK") == "1", "Requires the isolated Tk display")
+    def test_operator_window_reviews_and_invalidates_target(self):
+        from swg_test_studio import decor_dialog as ui
+        root = ui.tk.Tk()
+        self.addCleanup(root.destroy)
+        root.update()
+        ui.ttk.Style(root).theme_use("clam")
+        panel = ui.operator(root, self.room, {"bounds": self.bounds}, workspace=self.home)
+        root.update()
+        self.assertTrue(panel.go.instate(["disabled"]))
+        for name, value in (("role", ROLE), ("cell", ROOM), ("building", BUILDING),
+                            ("catalog", self.catalog), ("environment", self.path), ("scenario", SCENARIO)):
+            panel.fields[name].set(str(value))
+        panel.preview.invoke()
+        self.assertTrue(panel.busy)
+        panel.close()
+        self.assertTrue(panel.window.winfo_exists())
+        done = ui.tk.BooleanVar(root)
+        def check():
+            if not panel.busy:
+                done.set(True)
+            else:
+                root.after(30, check)
+        root.after(30, check)
+        watchdog = root.after(8000, done.set, False)
+        root.wait_variable(done)
+        root.after_cancel(watchdog)
+        self.assertTrue(done.get())
+        self.assertTrue(panel.review, panel.message.get())
+        self.assertEqual(len(panel.rows.get_children()), 2)
+        if os.name != "nt":
+            self.assertFalse(panel.go.instate(["disabled"]))
+            with patch.object(ui.filedialog, "asksaveasfilename", return_value=str(self.receipt)), \
+                    patch.object(ui.messagebox, "askyesno", return_value=False):
+                panel.go.invoke()
+            self.assertFalse(self.receipt.exists())
+        panel.fields["cell"].set("elsewhere")
+        self.assertTrue(panel.go.instate(["disabled"]))
+        self.assertIsNone(panel.review)
+        panel.close()
+        self.calls.assert_not_called()
 
     def test_offline_preview_is_stable_and_sorted_without_rpc(self):
         unbound = self.command()
@@ -139,8 +199,8 @@ class RehearsalTests(unittest.TestCase):
         self.command("--profile", "28", ok=False)
         self.command("--role", "other", *self.bound, ok=False)
         self.command("--building", "x", ok=False)
-        for change in (dict(fixed=True), dict(model="mismatch"), dict(approximate=True), dict(flags="scripted"),
-                       dict(profile="28"), dict(variant="unavailable"), dict(template=""), dict(support="absent")):
+        for change in ({"fixed": True}, {"model": "mismatch"}, {"approximate": True}, {"flags": "scripted"},
+                       {"profile": "28"}, {"variant": "unavailable"}, {"template": ""}, {"support": "absent"}):
             self.room["items"][0].update(change)
             self.file.write_text(json.dumps(self.room))
             self.command(ok=False)

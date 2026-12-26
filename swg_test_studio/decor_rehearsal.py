@@ -5,8 +5,8 @@ A preview needs no driver or connection. Execution rereads all inputs while
 holding the Studio lock and requires a matching target-bound preview.
 """
 import contextlib
-from pathlib import Path
 import os
+from pathlib import Path
 
 from . import agent_fixture, backend, decor_catalog, decor_plan, decor_runner
 from .fixture_ops.scenario import SCENARIO_CREATE_MAX
@@ -96,7 +96,7 @@ def review(room, *, role, building, cell, scenario, catalog, bounds, profile, en
         if role not in env["bindings"]:
             raise ValueError("Bind the selected role to a dedicated owner in the isolated environment.")
     keys, placements = _resolve(room, catalog, bounds, profile)
-    request = dict(role=role, building=building, cell=cell, scenario=scenario, placements=placements)
+    request = {"role": role, "building": building, "cell": cell, "scenario": scenario, "placements": placements}
     decor_runner.validate_request(**request)
     payload = {"format": "room-rehearsal-1", "request": request, "keys": keys, "profile": profile,
                "room_sha256": decor_plan.digest(room), "environment_sha256": decor_plan.digest(env) if env else None}
@@ -155,7 +155,7 @@ def run(args, emit):
             _save(stream, {**header, "event": "started"})
             try:
                 result = _exercise(payload["request"], env)
-            except (Exception, KeyboardInterrupt):
+            except (Exception, KeyboardInterrupt):  # noqa: BLE001 - record any incomplete rehearsal
                 _save(stream, {**header, "event": "interrupted", "ok": False, "restored": False})
                 raise RuntimeError("Interrupted. Inspect the dedicated fixture and receipt before retrying.") from None
             report = {**header, **result, "event": "result"}

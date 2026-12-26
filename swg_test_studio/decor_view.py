@@ -33,6 +33,7 @@ def _bar(parent, **pack):
 class Decorator:
     def __init__(self, root, *, plans=None, server=None):
         self.root, self.server = root, server
+        self.rehearsal = None
         self.pending_load = None
         self.search_job = None
         self.rows = examples.blocks()
@@ -225,6 +226,9 @@ class Decorator:
         return True
 
     def replace_document(self):
+        if self.rehearsal and self.rehearsal.window.winfo_exists():
+            self.rehearsal.window.lift()
+            return False
         return self.ready() and (not self.draft.dirty or messagebox.askyesno(
             "Unsaved changes", "Discard the unsaved changes to this design?", parent=self.root, default="no"))
 
@@ -755,7 +759,10 @@ class Decorator:
 
     def rehearse(self):
         if self.server and self.ready():
-            self.server(self.root, self.draft.plan)
+            if self.rehearsal and self.rehearsal.window.winfo_exists():
+                self.rehearsal.window.lift()
+                return
+            self.rehearsal = self.server(self.root, self.draft.plan, dict(self.paths))
 
 
 def launch(path=None, catalog=None, bounds=None, profile="35", aliases=None, *, server=None):

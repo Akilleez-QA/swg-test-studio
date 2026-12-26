@@ -1211,7 +1211,9 @@ class Studio:
             return
         window = tk.Toplevel(self.root)
         try:
-            self.designer = Decorator(window)
+            from functools import partial
+            from .decor_dialog import operator
+            self.designer = Decorator(window, server=partial(operator, workspace=self.library.workspace))
         except Exception:
             window.destroy()
             raise
