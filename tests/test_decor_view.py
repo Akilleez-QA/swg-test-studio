@@ -240,6 +240,27 @@ class DecoratorWindowTests(unittest.TestCase):
         self.assertEqual(app.draft.document(), before)
         self.assertFalse(app.load_button.instate(["disabled"]))
 
+    def test_design_library_and_support_action(self):
+        from swg_test_studio.decor_examples import example
+        path = self.folder / "library.json"
+        plan.write_data(path, {"format": plan.BOOK, "rooms": [plan.blank(room="r2"), example()]})
+        self.files.askopenfilename.return_value = str(path)
+        self.dialog.side_effect = [{"room": "2  ·  Market workshop"},
+                                   {"group": "4  ·  Work table", "x": "0", "z": "0", "angle": "90"},
+                                   {"base": "Floor"}]
+        self.click("Add design…")
+        self.assertTrue(self.app.grouped.get())
+        items = self.app.draft.plan["items"]
+        self.assertEqual(len(items), 5)
+        self.assertIn("support", items[1])
+        self.app.select(items[1]["key"])
+        self.click("Set down…")
+        self.assertNotIn("support", self.app.draft.plan["items"][1])
+        self.click("Undo")
+        self.assertIn("support", self.app.draft.plan["items"][1])
+        self.click("Undo")
+        self.assertFalse(self.app.draft.dirty)
+
     def test_single_piece_brush_uses_dragged_position_turn_and_independent_rows(self):
         app = self.app
         self.load_kit()
