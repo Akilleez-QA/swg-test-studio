@@ -1,11 +1,11 @@
 """Portable room plans. A plan describes a design, never a server operation."""
-from collections import Counter
-from copy import deepcopy
 import hashlib
 import json
 import math
-from pathlib import Path
 import re
+from collections import Counter
+from copy import deepcopy
+from pathlib import Path
 
 PLAN = "decoration-1"
 BOOK = "decoration-book-1"

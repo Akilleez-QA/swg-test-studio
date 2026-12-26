@@ -1,4 +1,6 @@
 """Repeat a room assembly or stage a catalog basket in an editable local plan."""
+from itertools import pairwise
+
 from . import decor_plan as model
 
 
@@ -112,7 +114,7 @@ def stamp(plan, key, *, group=False, count=1, columns=1, dx=1.0, dz=1.0, turn=0.
 
 def _centers(start, sizes, gap):
     out = [start]
-    for a, b in zip(sizes, sizes[1:]):
+    for a, b in pairwise(sizes):
         out.append(out[-1] + (a + b) / 2 + gap)
     return out
 

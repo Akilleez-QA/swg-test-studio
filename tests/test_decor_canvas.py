@@ -1,9 +1,9 @@
 """Synthetic geometry and input tests. No server, application start or player data."""
-from copy import deepcopy
 import math
 import os
-from types import SimpleNamespace
 import unittest
+from copy import deepcopy
+from types import SimpleNamespace
 from unittest.mock import Mock
 
 try:
@@ -15,15 +15,15 @@ from swg_test_studio.decor_canvas import DecorCanvas, View, _route_outline, hit_
 
 
 def prop(key, pose, fixed=False):
-    return dict(key=key, label=key.title(), pose=pose, box=[-.6, 0, -.2, .6, .9, .2],
-                template="", fixed=fixed)
+    return {"key": key, "label": key.title(), "pose": pose, "box": [-.6, 0, -.2, .6, .9, .2],
+                "template": "", "fixed": fixed}
 
 
 def room():
-    return dict(format="decoration-1", title="Study", site="house", room="study", floor=0,
-                revision="", outline=[[-5, -3], [5, -3], [5, 3], [-5, 3]],
-                keepouts=[[[-5, -3], [-4, -3], [-4, -1], [-5, -1]]],
-                items=[prop("desk", [.013, 0, .027, 45]), prop("panel", [3, 0, 2, 90], True)])
+    return {"format": "decoration-1", "title": "Study", "site": "house", "room": "study", "floor": 0,
+                "revision": "", "outline": [[-5, -3], [5, -3], [5, 3], [-5, 3]],
+                "keepouts": [[[-5, -3], [-4, -3], [-4, -1], [-5, -1]]],
+                "items": [prop("desk", [.013, 0, .027, 45]), prop("panel", [3, 0, 2, 90], True)]}
 
 
 class PlanMathTests(unittest.TestCase):
@@ -43,7 +43,7 @@ class PlanMathTests(unittest.TestCase):
                 view.zoom(factor, 0, 0)
 
     def test_reserved_area_includes_pad_then_radial_clearance(self):
-        rect = dict(bounds=[-.5, -.5, .5, .5], pad=.25, clearance=.1)
+        rect = {"bounds": [-.5, -.5, .5, .5], "pad": .25, "clearance": .1}
         points = _route_outline(rect, 120)
         self.assertAlmostEqual(max(x for x, z in points), .85)
         self.assertAlmostEqual(min(z for x, z in points), -.85)
@@ -51,7 +51,7 @@ class PlanMathTests(unittest.TestCase):
         self.assertAlmostEqual(max(x + z for x, z in points), 1.5 + math.sqrt(2) * .1, delta=.004)
 
     def test_diagonal_corridor_keeps_square_pad_and_endcaps(self):
-        path = dict(a=[-2, -1], b=[2, 1], pad=.25, clearance=.1)
+        path = {"a": [-2, -1], "b": [2, 1], "pad": .25, "clearance": .1}
         for radius in (0, .1):
             points = _route_outline(dict(path, clearance=radius), 80)
             self.assertAlmostEqual(max(x - 2*z for x, z in points), .75 + math.sqrt(5) * radius)
@@ -136,7 +136,7 @@ class CanvasInputTests(unittest.TestCase):
         for change in ("room", "plan", "item"):
             original = deepcopy(self.plan)
             w.show_plan(original, fit=True)
-            def swap(key):
+            def swap(key, original=original, change=change):
                 if change == "item":
                     original["items"] = deepcopy(original["items"])
                     replacement = original
@@ -230,7 +230,7 @@ class CanvasInputTests(unittest.TestCase):
         w.show_plan(self.plan, "desk")
         w._draw()
         self.assertFalse(boxes())
-        self.plan["survey"] = dict(bands=[], access=dict(mode="floor"))
+        self.plan["survey"] = {"bands": [], "access": {"mode": "floor"}}
         w.show_plan(self.plan, "panel")
         w._draw()
         self.assertFalse(boxes())  # An exact quarter turn already shows the same box.
@@ -251,9 +251,9 @@ class CanvasInputTests(unittest.TestCase):
 
     def test_survey_uses_quarter_metre_runs_and_draws_routes(self):
         w = self.widget
-        access = dict(mode="routes", locks=[], areas=[dict(bounds=[-2, -1, 0, 1], pad=.25, clearance=.1)],
-                      corridors=[dict(a=[-1, -2], b=[3, 2], pad=.1, clearance=.4)])
-        plan = dict(self.plan, survey=dict(access=access, bands=[dict(level=0, runs=[[1, 0, 4]])]))
+        access = {"mode": "routes", "locks": [], "areas": [{"bounds": [-2, -1, 0, 1], "pad": .25, "clearance": .1}],
+                      "corridors": [{"a": [-1, -2], "b": [3, 2], "pad": .1, "clearance": .4}]}
+        plan = dict(self.plan, survey={"access": access, "bands": [{"level": 0, "runs": [[1, 0, 4]]}]})
         w.show_plan(plan, "desk")
         w._draw()
         polygons = w.canvas.create_polygon.call_args_list

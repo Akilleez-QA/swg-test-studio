@@ -1,7 +1,7 @@
 import copy
+import unittest
 from pathlib import Path
 from tempfile import TemporaryDirectory
-import unittest
 
 from swg_test_studio import decor_examples as examples
 from swg_test_studio import decor_plan as plan

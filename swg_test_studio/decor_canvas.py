@@ -1,11 +1,10 @@
 """Orthographic local X/Z plan. The owner alone commits edits on release."""
-from dataclasses import dataclass
 import math
 import tkinter as tk
+from dataclasses import dataclass
 from tkinter import font
 
 from . import decor_geometry
-
 
 INK = "#101a23"
 FLOOR = "#1b3541"

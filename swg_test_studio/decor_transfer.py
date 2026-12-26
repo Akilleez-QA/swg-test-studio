@@ -9,7 +9,8 @@ def _check_supports(parts):
     """Keep each support chain inside its own assembly, including forward references."""
     by_key = {part["key"]: part for part in parts}
     done = set()
-    for key in by_key:
+    for start in by_key:
+        key = start
         chain = set()
         while key is not None and key not in done:
             if key in chain:

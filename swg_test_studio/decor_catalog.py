@@ -2,10 +2,9 @@
 
 import csv
 import math
-from pathlib import Path
 import re
 import unicodedata
-
+from pathlib import Path
 
 _TEMPLATE = re.compile(r"object/(?:[a-z0-9_-]+/)*[a-z0-9_-]+\.iff")
 _SEPARATORS = re.compile(r"[\W_]+")
@@ -150,6 +149,8 @@ def load_catalog(path, bounds=None, profile="35", *, aliases=None):
     if type(profile) not in (str, int) or not str(profile).strip():
         raise ValueError("Specify a measurement profile")
     profile = str(profile).strip()
+    if not profile.isprintable() or len(profile) > 64:
+        raise ValueError("Use a short measurement profile name")
     measured = _measurements(bounds, profile) if bounds is not None else {}
     variants = _aliases(aliases) if aliases is not None else {}
     targets = {raw["template"] for raw, _ in variants.values()}
@@ -173,6 +174,11 @@ def load_catalog(path, bounds=None, profile="35", *, aliases=None):
         mode, caution, box = measured.get(model, ("unmeasured", "", None))
         flags = [raw.get("flags"), raw.get("modelreview"), raw.get("review"), caution]
         label = _label(raw, template, flags)
+        source_profile = raw.get("profile", "").strip()
+        if source_profile and (not source_profile.isprintable() or len(source_profile) > 64):
+            raise ValueError(f"Invalid source profile at line {line}")
+        if bounds is not None and source_profile and source_profile != profile:
+            flags.append(f"remeasured-from-{source_profile}")
         if box is None:
             flags.append(mode if mode != "rigid" else "unmeasured")
         if raw.get("scripts") or raw.get("staticscripts"):
@@ -182,7 +188,8 @@ def load_catalog(path, bounds=None, profile="35", *, aliases=None):
             "box": list(box) if box is not None else None, "model": model,
             "tags": raw.get("tags", ""), "flags": "|".join(filter(None, flags)),
             "key": raw.get("key", ""), "quantity": _quantity(raw, line),
-            "availability": raw.get("availability", ""), "profile": profile, "mode": mode,
+            "availability": raw.get("availability", ""), "mode": mode,
+            "profile": (source_profile or profile) if bounds is None else profile,
         }
         row["_search"] = _search_text({**raw, **row})
         result.append(row)

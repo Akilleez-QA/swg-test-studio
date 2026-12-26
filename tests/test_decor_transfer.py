@@ -1,7 +1,7 @@
 """Synthetic plans only. Cross-room transfers never require a running Studio."""
-from copy import deepcopy
 import math
 import unittest
+from copy import deepcopy
 
 from swg_test_studio import decor_plan as model
 from swg_test_studio.decor_geometry import footprint
@@ -9,8 +9,8 @@ from swg_test_studio.decor_transfer import transfer
 
 
 def piece(key, pose, **extra):
-    return dict(key=key, label=key, template="object/demo.iff", fixed=False,
-                pose=pose, box=[-.1, 0, -.1, .1, .2, .1]) | extra
+    return {"key": key, "label": key, "template": "object/demo.iff", "fixed": False,
+                "pose": pose, "box": [-.1, 0, -.1, .1, .2, .1]} | extra
 
 
 def workshop():
@@ -132,9 +132,9 @@ class TransferTests(unittest.TestCase):
     def test_existing_survey_reference_and_guide_survive_draft_edit(self):
         dest = model.blank(width=10, depth=10)
         dest["revision"] = "b" * 64
-        dest["survey"] = dict(bands=[dict(level=0, bounds=[-20, -20, 20, 20],
-                                          runs=[[z, -20, 20] for z in range(-20, 20)])],
-                              access=dict(mode="floor", reason="Sample", locks=[], areas=[]))
+        dest["survey"] = {"bands": [{"level": 0, "bounds": [-20, -20, 20, 20],
+                                          "runs": [[z, -20, 20] for z in range(-20, 20)]}],
+                              "access": {"mode": "floor", "reason": "Sample", "locks": [], "areas": []}}
         dest["items"] = [piece("d1", [-4, 0, -4, 0], original=[-4, 0, -4, 0], fixed=True)]
         draft = model.Draft([dest])
         draft.edit(lambda p: transfer(p, workshop(), x=0, z=0))

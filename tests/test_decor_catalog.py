@@ -2,12 +2,11 @@
 
 import csv
 import json
-from pathlib import Path
 import tempfile
 import unittest
+from pathlib import Path
 
 from swg_test_studio.decor_catalog import load_catalog, search, valid_template
-
 
 ITEM = "object/sample/kit_02.iff"
 OTHER = "object/tools/measuring-stick.iff"
@@ -33,6 +32,14 @@ class CatalogTests(unittest.TestCase):
     def bounds(self, rows):
         return self.table(["appearance", "profile", "mode", "flags", *EXTENTS],
                           rows, "bounds.tsv")
+
+    def test_preserve_kit_profile_or_report_new_measurement(self):
+        kit = self.table(["template", "model", "profile"], [[ITEM, MODEL, "28"]])
+        self.assertEqual(load_catalog(kit)[0]["profile"], "28")
+        row, = load_catalog(kit, self.bounds([[MODEL, "35", "rigid", "", *BOX]]), profile="35")
+        self.assertEqual(row["profile"], "35")
+        self.assertEqual(row["box"], BOX)
+        self.assertIn("remeasured-from-28", row["flags"])
 
     def test_template_is_a_key_not_a_filesystem_path_or_command(self):
         for name in (ITEM, OTHER, "object/kit/2d/4_test-set.iff"):
