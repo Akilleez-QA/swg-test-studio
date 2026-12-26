@@ -335,6 +335,7 @@ class DecorCanvas(tk.Frame):
         self._footer.configure(text=hint)
 
     def _destroy(self, event):
+        self.on_move = self.on_select = None
         if self._pending is not None:
             self.after_cancel(self._pending)
             self._pending = None

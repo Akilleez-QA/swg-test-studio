@@ -3,6 +3,17 @@ import tkinter as tk
 from tkinter import filedialog, ttk
 
 
+def watch(owner, variable, callback):
+    """Drop Tcl's reference to the callback with the window, even on parent teardown."""
+    token = variable.trace_add("write", callback)
+
+    def release(event):
+        if event.widget is owner:
+            variable.trace_remove("write", token)
+
+    owner.bind("<Destroy>", release, add=True)
+
+
 def counted(value, noun):
     return f"{value:,} {noun}" + ("" if value == 1 else "s")
 

@@ -9,7 +9,7 @@ from tkinter import filedialog, ttk
 from . import decor_batch as batch
 from . import decor_plan as model
 from .decor_canvas import DecorCanvas
-from .decor_forms import counted, table
+from .decor_forms import counted, table, watch
 
 _SCOPE = ("One per site", "One per room", "Use layout file")
 
@@ -51,7 +51,7 @@ class FitDesigns(tk.Toplevel):
         self.bind("<Escape>", lambda _: self.destroy())
         self.scope.bind("<<ComboboxSelected>>", self.reset)
         for var in (self.designs, self.layout):
-            var.trace_add("write", self.reset)
+            watch(self, var, self.reset)
         self.reset()
         self.grab_set()
 
@@ -144,7 +144,12 @@ class FitDesigns(tk.Toplevel):
         self.pending = self.after(35, self._poll)
 
     def _stop(self, event):
-        if event.widget is self and self.stop is not None:
+        if event.widget is not self:
+            return
+        # Toplevel children refer back to this window. Release the Tcl
+        # variables on this thread even if a worker triggers cyclic GC.
+        self.designs = self.layout = self.summary = self.detail = self.status = None
+        if self.stop is not None:
             self.stop.set()
             if self.pending is not None:
                 self.after_cancel(self.pending)
