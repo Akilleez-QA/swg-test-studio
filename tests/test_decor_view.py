@@ -1,8 +1,8 @@
 """Mapped Studio workflows. Run with DECOR_CANVAS_TK=1 on an isolated Xvfb."""
 import os
+import unittest
 from pathlib import Path
 from tempfile import TemporaryDirectory
-import unittest
 from unittest.mock import patch
 
 from swg_test_studio import decor_plan as plan
@@ -83,7 +83,7 @@ class DecoratorWindowTests(unittest.TestCase):
                           "bench.apt\t35\trigid\t-1\t-.1\t-.5\t1\t.9\t.5\n"
                           "lamp.apt\t35\trigid\t0\t-.05\t-.1\t.2\t.35\t.1\n"
                           "crate.apt\t35\trigid\t-.3\t0\t-.3\t.3\t.5\t.3\n", encoding="utf-8")
-        self.dialog.return_value = dict(catalog=str(catalog), bounds=str(bounds), profile="35", aliases="")
+        self.dialog.return_value = {"catalog": str(catalog), "bounds": str(bounds), "profile": "35", "aliases": ""}
         self.click("Import TSV…")
         self.wait_for("pending_load")
         self.messages.showerror.assert_not_called()
@@ -108,13 +108,49 @@ class DecoratorWindowTests(unittest.TestCase):
             self.app.values[name].set(str(value))
         self.click("Apply")
 
+    def test_height_and_whole_book_materials_follow_the_current_room(self):
+        app = self.app
+        self.load_kit()
+        self.dialog.return_value = {"x": "-3", "z": "-1", "gap": ".4", "columns": "2"}
+        self.click("Line up…")
+        self.click("Height view")
+        inspector = app.height_window
+        self.assertTrue(inspector.winfo_ismapped())
+        self.click("Height view")
+        self.assertIs(inspector, app.height_window)
+        app.tabs.select(2)
+        self.root.update()
+        self.assertEqual(len(app.parts.rows), 3)
+        self.assertIn("4 additions", app.parts.summary.get())
+        self.switch(1)
+        self.assertFalse(inspector.winfo_exists())
+        self.assertTrue(app.parts.kit.instate(["disabled"]))
+        self.assertEqual(app.parts.rows, [])
+        app.parts.scope.current(1)
+        app.parts.scope.event_generate("<<ComboboxSelected>>")
+        self.root.update()
+        self.assertIn("2 rooms", app.parts.summary.get())
+        kit = self.folder / "exported.tsv"
+        output = self.folder / "parts.json"
+        # This separate view imports filedialog directly.
+        with patch("swg_test_studio.decor_parts_view.filedialog.asksaveasfilename",
+                   side_effect=[str(kit), str(output)]):
+            self.click("Save kit…")
+            self.click("Parts JSON…")
+        rows = self.ui.catalog.load_catalog(kit, self.folder / "bounds.tsv")
+        self.assertEqual({r["label"]: r["quantity"] for r in rows}, {"Desk": 1, "Crate": 2, "Lamp": 1})
+        self.assertTrue(all(r["profile"] == "35" and r["box"] for r in rows))
+        self.assertEqual(plan.read_data(output)["added"], 4)
+        self.assertTrue(app.draft.dirty)
+        self.messages.showerror.assert_not_called()
+
     def test_measured_lineup_group_position_repeat_undo_save_and_open(self):
         app = self.app
         self.load_kit()
         app.query.set("workshop")
         self.wait_for("search_job")
         self.assertEqual(len(app.results.get_children()), 2)
-        self.dialog.return_value = dict(x="-3", z="-1", gap=".4", columns="2")
+        self.dialog.return_value = {"x": "-3", "z": "-1", "gap": ".4", "columns": "2"}
         self.click("Line up…")
         table, lamp = app.draft.plan["items"]
         self.assertEqual([table["label"], lamp["label"]], ["Desk", "Lamp"])
@@ -133,7 +169,7 @@ class DecoratorWindowTests(unittest.TestCase):
         self.assertEqual(top["pose"], [-2, 1.05, .8, 90])
         self.assertEqual(app.findings, [])
         original = app.draft.document()
-        self.dialog.return_value = dict(count="1", columns="1", dx="4", dz="1", turn="-90")
+        self.dialog.return_value = {"count": "1", "columns": "1", "dx": "4", "dz": "1", "turn": "-90"}
         self.click("Repeat…")
         self.assertEqual(app.findings, [])
         copied, child = app.draft.plan["items"][2:]
@@ -223,13 +259,13 @@ class DecoratorWindowTests(unittest.TestCase):
         self.load_kit()
         app.query.set("storage")
         self.wait_for("search_job")
-        self.dialog.return_value = dict(x="-1", z="1", columns="2", gap=".1")
+        self.dialog.return_value = {"x": "-1", "z": "1", "columns": "2", "gap": ".1"}
         self.click("Line up…")
         self.assertEqual(len(app.draft.plan["items"]), 2)
         before, paths = app.draft.document(), dict(app.paths)
         broken = self.folder / "bad.tsv"
         broken.write_text("template\n../../invalid.iff\n", encoding="utf-8")
-        self.dialog.return_value = dict(catalog=str(broken), bounds="", profile="35", aliases="")
+        self.dialog.return_value = {"catalog": str(broken), "bounds": "", "profile": "35", "aliases": ""}
         self.click("Import TSV…")
         self.wait_for("pending_load")
         self.messages.showerror.assert_called_once()
@@ -284,7 +320,7 @@ class DecoratorWindowTests(unittest.TestCase):
         self.root.update()
         self.assertFalse(canvas.find_withtag("preview"))
         self.assertEqual(app.draft.plan["items"][0]["pose"], [-2, .05, -1, 0])
-        self.dialog.return_value = dict(count="3", columns="2", dx="2", dz="1.5", turn="90")
+        self.dialog.return_value = {"count": "3", "columns": "2", "dx": "2", "dz": "1.5", "turn": "90"}
         self.click("Repeat…")
         self.assertEqual([p["pose"] for p in app.draft.plan["items"]],
                          [[-2, .05, -1, 0], [0, .05, -1, 90], [2, .05, -1, -180], [0, .05, .5, -90]])
@@ -302,7 +338,7 @@ class DecoratorWindowTests(unittest.TestCase):
         app.query.set("bench")
         self.wait_for("search_job")
         self.assertEqual(len(app.shown), 1)
-        self.dialog.return_value = dict(x="-1", z="1", columns="1", gap=".2")
+        self.dialog.return_value = {"x": "-1", "z": "1", "columns": "1", "gap": ".2"}
         self.click("Line up…")
         desk, = app.draft.plan["items"]
         self.assertEqual(desk["pose"], [-1, .1, 1, 0])

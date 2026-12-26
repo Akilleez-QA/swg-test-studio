@@ -1,8 +1,8 @@
 """The developer-only Studio room editor. No client hooks or background grants."""
+import tkinter as tk
 from pathlib import Path
 from queue import Empty, Queue
 from threading import Thread
-import tkinter as tk
 from tkinter import filedialog, messagebox, ttk
 
 from . import decor_brush as brush
@@ -58,6 +58,9 @@ class Decorator:
         left.pack_propagate(False)
         right.pack_propagate(False)
         self._palette(left)
+        from .decor_parts_view import Parts
+        self.parts = Parts(self)
+        self.height_window = self.height_plan = None
         self.map = DecorCanvas(main, on_select=self.select, on_move=self.move)
         self.map.grid(row=0, column=1, sticky="nsew")
         self._inspector(right)
@@ -81,13 +84,14 @@ class Decorator:
             return None
 
     def button(self, parent, title, action, *, accent=False, **pack):
+        kind = "RoomTop.TButton" if parent is getattr(self, "banner", None) else "Room.TButton"
         b = ttk.Button(parent, text=title, width=0, command=lambda: self.run(action),
-                       style="RoomAccent.TButton" if accent else "Room.TButton")
+                       style="RoomAccent.TButton" if accent else kind)
         b.pack(side=pack.pop("side", "left"), **pack)
         return b
 
     def _toolbar(self):
-        row = tk.Frame(self.root, background="#142733")
+        self.banner = row = tk.Frame(self.root, background="#142733")
         row.pack(fill="x")
         tk.Label(row, text="STUDIO", bg="#142733", fg="#7be3ce", padx=14, pady=12,
                  font=("Segoe UI", 10, "bold")).pack(side="left")
@@ -104,7 +108,8 @@ class Decorator:
         self.redo_button = self.button(row, "Redo", lambda: self.undo(True), side="right", padx=2)
         self.undo_button = self.button(row, "Undo", self.undo, side="right", padx=2)
         row = _bar(self.root, padx=12, pady=(10, 9))
-        self.button(row, "Add design…", self.bring, padx=(0, 6))
+        self.button(row, "Add design…", self.bring, padx=(0, 4))
+        self.button(row, "Height view", self.height, padx=(0, 6))
         self.location = ttk.Combobox(row, state="readonly", width=27)
         self.location.pack(side="left", fill="x", expand=True)
         self.location.bind("<<ComboboxSelected>>", lambda _: self.switch(self.location.current()))
@@ -132,9 +137,11 @@ class Decorator:
         row = _bar(lookup)
         self.load_button = self.button(row, "Import TSV…", self.import_dialog, fill="x", expand=True)
         self.button(row, "Study blocks", self.reset_blocks, padx=(4, 0))
+        ttk.Label(lookup, text="Find by name, tag or template", style="RoomHint.TLabel").pack(
+            anchor="w", pady=(8, 0))
         self.query = tk.StringVar(self.root)
         entry = ttk.Entry(lookup, textvariable=self.query)
-        entry.pack(fill="x", pady=(8, 4))
+        entry.pack(fill="x", pady=(3, 4))
         entry.bind("<Return>", lambda _: self.filter())
         self.query.trace_add("write", self.schedule)
         self.family = ttk.Combobox(lookup, state="readonly", width=12)
@@ -190,7 +197,8 @@ class Decorator:
         self.bind_button = self.button(row, "Use catalog item", self.replace, fill="x", expand=True)
         self.rest_button = self.button(row, "Set down…", self.set_down, padx=(3, 0))
         row = _bar(parent, pady=(10, 5))
-        ttk.Label(row, text="ROOM CHECKS", style="RoomCap.TLabel").pack(side="left")
+        self.check_title = tk.StringVar(self.root, "ROOM CHECKS")
+        ttk.Label(row, textvariable=self.check_title, style="RoomCap.TLabel").pack(side="left")
         self.score = tk.StringVar(self.root)
         ttk.Label(row, textvariable=self.score).pack(side="right")
         self.issues = table(parent, (("Select to locate", 170), ("Key", 57)), height=3)
@@ -317,7 +325,7 @@ class Decorator:
         def worker():
             try:
                 mailbox.put(load_catalog(catalog, bounds or None, profile, aliases=aliases or None))
-            except Exception as exc:
+            except Exception as exc:  # noqa: BLE001 - release the catalog loader after any worker failure
                 mailbox.put(str(exc))
 
         def poll():
@@ -392,8 +400,26 @@ class Decorator:
             row.get("tags"), row.get("flags"), row.get("availability"),
             f"Profile {row['profile']} · unit scale" if row.get("profile") else "") if x), parent=self.root)
 
+    def height(self):
+        from .decor_height import open_height
+
+        if not self.ready():
+            return
+        if self.height_window is not None and self.height_window.winfo_exists():
+            self.height_window.lift()
+            return
+        plan = self.height_plan = self.draft.plan
+        def select(key):
+            if plan is self.draft.plan:
+                self.select(key)
+
+        self.height_window = open_height(self.root, plan, self.draft.selected, select)
+
     def redraw(self, fit=False):
         p = self.draft.plan
+        if self.height_plan is not p and self.height_window is not None and self.height_window.winfo_exists():
+            self.height_window.destroy()
+        self.parts.refresh()
         self.location.configure(values=[_room(p) for p in self.draft.plans])
         self.location.current(self.draft.index)
         self.quantity.set(f"{len(p['items'])} pieces   ·   Floor {p['floor']:.3f} m")
@@ -408,6 +434,12 @@ class Decorator:
         self.findings = model.check(p)
         self.findings.sort(key=lambda issue: issue["severity"])
         self.issues.delete(*self.issues.get_children())
+        self.check_title.set("ROOM CHECKS" if self.findings else "ROOM CONTENTS")
+        self.issues.heading("c0", text="Select to locate" if self.findings else "Piece")
+        if not self.findings:
+            for item in p["items"]:
+                self.issues.insert("", "end", iid="part:" + item["key"], values=(item["label"], item["key"]),
+                                   tags=("quiet",) if item["fixed"] else ())
         for i, problem in enumerate(self.findings):
             mark = "× " if problem["severity"] == "error" else "· "
             self.issues.insert("", "end", iid=str(i), values=(mark + problem["message"],
@@ -446,7 +478,11 @@ class Decorator:
 
     def pick_issue(self, _event):
         if self.issues.selection():
-            issue = self.findings[int(self.issues.selection()[0])]
+            index = self.issues.selection()[0]
+            if index.startswith("part:"):
+                self.select(index[5:])
+                return
+            issue = self.findings[int(index)]
             self.message.set(issue["message"])
             if issue["keys"]:
                 self.select(issue["keys"][0])

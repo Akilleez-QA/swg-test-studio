@@ -82,6 +82,18 @@ def table(parent, headings, *, height=8):
 
 def style(root):
     theme = ttk.Style(root)
+    # A Toplevel shares the host Studio's theme, so default styles belong
+    # exclusively to the standalone designer.
+    if isinstance(root, tk.Tk) and theme.theme_use() == "clam":
+        root.configure(background="#eef3f5")
+        theme.configure(".", background="#eef3f5", foreground="#172f3c", bordercolor="#c0d1d7",
+                        darkcolor="#eef3f5", lightcolor="#eef3f5", focuscolor="#1f7c72")
+        theme.configure("TEntry", padding=3)
+        theme.configure("TCombobox", padding=3)
+        theme.configure("TNotebook", background="#eef3f5", borderwidth=0)
+        theme.configure("TNotebook.Tab", padding=(8, 5), background="#dce7eb", foreground="#435b68")
+        theme.map("TNotebook.Tab", background=[("selected", "#ffffff")],
+                  foreground=[("selected", "#0c615d")])
     theme.configure("Room.Treeview", rowheight=26, borderwidth=0, fieldbackground="#ffffff",
                     background="#ffffff", foreground="#192c3a")
     theme.configure("Room.Treeview.Heading", font=("Segoe UI", 9, "bold"), padding=(6, 4))
@@ -89,6 +101,14 @@ def style(root):
     theme.configure("RoomAccent.TButton", background="#10645c", foreground="white",
                     font=("Segoe UI", 10, "bold"), borderwidth=0, padding=(9, 6))
     theme.map("RoomAccent.TButton", background=[("active", "#128274"), ("disabled", "#6e8f8a")])
-    theme.configure("Room.TButton", padding=(7, 5))
+    theme.configure("Room.TButton", padding=(7, 5), borderwidth=1, relief="flat",
+                    background="#dce8eb", foreground="#183846", bordercolor="#b4cbd2",
+                    darkcolor="#dce8eb", lightcolor="#dce8eb")
+    theme.map("Room.TButton", background=[("pressed", "#adc7ca"), ("active", "#c4dddd")],
+              foreground=[("disabled", "#69808c")])
+    theme.configure("RoomTop.TButton", padding=(8, 5), background="#253e4d", foreground="#f6fbfc",
+                    borderwidth=0, relief="flat")
+    theme.map("RoomTop.TButton", background=[("pressed", "#355f6b"), ("active", "#325667")],
+              foreground=[("disabled", "#819ba6")])
     theme.configure("RoomHint.TLabel", foreground="#445866")
     theme.configure("RoomCap.TLabel", foreground="#155f59", font=("Segoe UI", 9, "bold"))
