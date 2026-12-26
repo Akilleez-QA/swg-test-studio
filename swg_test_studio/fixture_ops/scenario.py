@@ -73,6 +73,8 @@ OPS = {
     "scenarioBegin": (("scenario",), True),
     "scenarioEnd": (("scenario",), True),
     "scenarioList": (("scenario",), False),
+    "scenarioBaseline": ((), False),
+    "scenarioPose": (("scenario", "oid"), False),
     "createAt": (("objtemplate", "worldxz", "worldxz", "yaw"), True),
     "createInCell": (("objtemplate", "oid", "cell", "celllocal", "celllocal", "celllocal", "yaw"), True),
     "createInInventory": (("objtemplate", "spawncount?"), True),

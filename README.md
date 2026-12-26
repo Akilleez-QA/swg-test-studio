@@ -536,6 +536,8 @@ hashes of every `agent_*.java` (`--check` only reports what is stale).
 | `scenarioBegin` | `agent_scenario` | scenario | yes | - |
 | `scenarioEnd` | `agent_scenario` | scenario | yes | - |
 | `scenarioList` | `agent_scenario` | scenario | no | - |
+| `scenarioBaseline` | `agent_scenario` | - | no | - |
+| `scenarioPose` | `agent_scenario` | scenario, oid | no | - |
 | `createAt` | `agent_scenario` | objtemplate, worldxz, worldxz, yaw | yes | required |
 | `createInCell` | `agent_scenario` | objtemplate, oid, cell, celllocal, celllocal, celllocal, yaw | yes | required |
 | `createInInventory` | `agent_scenario` | objtemplate, spawncount (optional) | yes | required |

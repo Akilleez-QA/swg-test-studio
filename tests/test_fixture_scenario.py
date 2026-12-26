@@ -433,6 +433,38 @@ class JavaParityTests(unittest.TestCase):
         self.assertNotEqual(helper(guard, "request"), helper(REFERENCE, "request"))
 
 
+class RoomFixtureTests(unittest.TestCase):
+    def test_read_only_baseline_and_tagged_pose(self):
+        baseline = method(JAVA, "scenarioBaseline")
+        for key in ("test_vars", "snapshots", "scene", "player", "open"):
+            self.assertIn('"' + key + '"', baseline)
+        pose = method(JAVA, "scenarioPose")
+        for gate in ("openScenario(bot)", "created(bot,o,false)", "taggedFor(bot,o)",
+                     "liveIds(bot).contains(o)", "getCellId(building,cell)",
+                     "getTopMostContainer(o)", "getContainedBy(o)", "getYaw(o)"):
+            self.assertIn(gate, pose)
+        for call in ("destroyObject(", "setYaw(", "setObjVar(", "removeObjVar(", "createObject("):
+            self.assertNotIn(call, pose + baseline)
+
+    def test_real_cells_and_owner_without_admin_repair(self):
+        contents = method(REFERENCE, "contents")
+        self.assertIn("getCellIds(building)", contents)
+        self.assertIn("inside==null", contents)
+        self.assertIn("getContainedBy(x)", contents)
+        self.assertNotIn("getContents(building)", contents)
+        owner = method(REFERENCE, "structure")
+        self.assertNotIn("player_structure.isAdmin(", owner)
+        self.assertIn("isPlayerObjIdOnRawList(player_structure.getAdminListRaw(x),bot)", owner)
+
+    def test_tag_before_orientation_and_recovery_search(self):
+        create = method(JAVA, "createInCell")
+        self.assertLess(create.index("!tag(bot,o,id)"), create.index("!setYaw(o,yaw)"))
+        self.assertIn("orientation-failed", create)
+        recovery = helper(JAVA, "reachableTagged")
+        for call in ("getCellIds(building)", "getContents(cell)", "taggedFor(bot,"):
+            self.assertIn(call, recovery)
+
+
 class SafetyTests(unittest.TestCase):
     def test_no_free_form_or_privileged_calls(self):
         self.assertEqual(forbidden(JAVA), [])

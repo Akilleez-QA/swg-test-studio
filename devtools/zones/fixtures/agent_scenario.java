@@ -318,6 +318,45 @@ public class agent_scenario extends base_script {
     // Scenario lifecycle
     // ------------------------------------------------------------------
 
+    /** Read-only preflight for rehearsals. scenarioEnd also clears these two bot-wide roots. */
+    public String scenarioBaseline(String value) throws InterruptedException {
+        Object[] q=request(value,"scenarioBaseline",0,0);
+        if(q[0]!=null) return fail((String)q[0]);
+        obj_id bot=(obj_id)q[1];
+        String open=openScenario(bot);
+        StringBuilder sb=start("ok");
+        kv(sb,"version",1);kv(sb,"player",bot);kv(sb,"scene",getCurrentSceneName());
+        kv(sb,"open",open==null?"none":open);
+        kv(sb,"test_vars",hasObjVar(bot,TEST_VAR_ROOT));
+        kv(sb,"snapshots",hasObjVar(bot,SNAPSHOT_ROOT));
+        return sb.toString();
+    }
+
+    /** Report the engine's local transform, never the requested coordinates. */
+    public String scenarioPose(String value) throws InterruptedException {
+        Object[] q=request(value,"scenarioPose",2,2);
+        if(q[0]!=null) return fail((String)q[0]);
+        obj_id bot=(obj_id)q[1];String[] args=(String[])q[2];
+        String id=match(args[0],SCENARIO_RE);
+        obj_id o=oid(args[1]);
+        if(id==null || o==null) return invalidArgs("scenarioPose");
+        if(!id.equals(openScenario(bot))) return fail("refused reason=scenario-not-open");
+        String s=created(bot,o,false);
+        if(s!=null) return fail(s);
+        if(!id.equals(taggedFor(bot,o)) || !liveIds(bot).contains(o)) return fail("refused reason=different-scenario");
+        location l=getLocation(o);
+        obj_id building=botBuilding(bot);
+        if(l==null || !isIdValid(l.cell) || building==null || !building.equals(getTopMostContainer(o))
+                || !l.cell.equals(getContainedBy(o))) return fail("refused reason=not-in-building-cell");
+        String cell=match(getCellName(l.cell),CELL_RE);
+        if(cell==null || !l.cell.equals(getCellId(building,cell))) return fail("refused reason=unknown-cell");
+        StringBuilder sb=start("ok");
+        kv(sb,"version",1);kv(sb,"scenario",id);kv(sb,"object",o);kv(sb,"template",getTemplateName(o));
+        kv(sb,"building",building);kv(sb,"cell",cell);
+        kv(sb,"x",l.x);kv(sb,"y",l.y);kv(sb,"z",l.z);kv(sb,"yaw",getYaw(o));
+        return sb.toString();
+    }
+
     /** scenarioBegin <id>: records the open scenario on the bot. Re-opening the same id is a no-op. */
     public String scenarioBegin(String value) throws InterruptedException {
         Object[] q=request(value,"scenarioBegin",1,1);
@@ -342,7 +381,11 @@ public class agent_scenario extends base_script {
         java.util.List<obj_id[]> sources=new java.util.ArrayList<obj_id[]>();
         sources.add(utils.getContents(bot,true));
         obj_id building=botBuilding(bot);
-        if(building!=null) sources.add(utils.getContents(building,true));
+        if(building!=null) {
+            sources.add(utils.getContents(building,true));
+            obj_id[] cells=getCellIds(building);
+            if(cells!=null) for(obj_id cell:cells) if(isIdValid(cell)) sources.add(getContents(cell));
+        }
         sources.add(getObjectsInRange(bot,SCOPE_RANGE));
         for(obj_id[] batch:sources) {
             if(batch==null) continue;
@@ -485,7 +528,7 @@ public class agent_scenario extends base_script {
         if(!isIdValid(c) || b==null) return fail("refused reason=no-such-cell");
         obj_id o=createObject(t,new location(x,y,z,b.area,c));
         if(!tag(bot,o,id)) return fail("refused reason=create-failed template="+enc(t));
-        setYaw(o,yaw);
+        if(!setYaw(o,yaw)) return fail("refused reason=orientation-failed");
         StringBuilder sb=start("ok");
         kv(sb,"object",o);kv(sb,"template",t);kv(sb,"scenario",id);kv(sb,"building",building);kv(sb,"cell",cell);
         return sb.toString();

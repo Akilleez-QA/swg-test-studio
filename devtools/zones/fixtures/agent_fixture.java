@@ -280,12 +280,25 @@ public class agent_fixture extends base_script {
         if(s!=null) return fail(s);
         StringBuilder sb=kv(start("ok"),"building",building);
         int[] rc=new int[2];
-        obj_id[] cells=getContents(building);
-        if(cells!=null) for(obj_id cell:cells) {
-            if(!isIdValid(cell)) continue;
+        // Portal cells need not appear in the building's direct container.
+        obj_id[] cells=getCellIds(building);
+        String[] names=getCellNames(building);
+        if(cells==null || cells.length==0 || names==null || cells.length!=names.length)
+            return fail("refused reason=incomplete-cell-list");
+        java.util.Set<String> seen=new java.util.HashSet<String>();
+        for(obj_id cell:cells) {
+            if(!isIdValid(cell)) return fail("refused reason=unknown-cell");
+            String name=cellName(getCellName(cell));
+            if(name==null || !seen.add(name) || !cell.equals(getCellId(building,name)))
+                return fail("refused reason=invalid-cell-name");
             obj_id[] inside=getContents(cell);
-            if(inside!=null) for(obj_id x:inside) if(isIdValid(x)) row(sb,rc,getCellName(cell),x,getTemplateName(x));
+            if(inside==null) return fail("refused reason=unreadable-cell");
+            for(obj_id x:inside) {
+                if(!isIdValid(x) || !cell.equals(getContainedBy(x))) return fail("refused reason=unreadable-object");
+                row(sb,rc,name,x,getTemplateName(x));
+            }
         }
+        for(String name:names) if(!seen.contains(name)) return fail("refused reason=incomplete-cell-list");
         return end(sb,rc);
     }
 
@@ -334,7 +347,9 @@ public class agent_fixture extends base_script {
         if(s!=null) return fail(s);
         StringBuilder sb=start("ok");
         kv(sb,"structure",x);kv(sb,"template",getTemplateName(x));kv(sb,"owner",getOwner(x));
-        kv(sb,"bot_is_owner",player_structure.isOwner(x,bot));kv(sb,"bot_is_admin",player_structure.isAdmin(x,bot));
+        // isAdmin can repair the admin list. This observation must leave it intact.
+        kv(sb,"bot_is_owner",player_structure.isOwner(x,bot));
+        kv(sb,"bot_is_admin",player_structure.isPlayerObjIdOnRawList(player_structure.getAdminListRaw(x),bot));
         return sb.toString();
     }
 
