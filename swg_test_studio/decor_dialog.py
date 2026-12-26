@@ -19,18 +19,22 @@ from .store import DEFAULT_WORKSPACE
 
 def invoke(room, workspace, values, token=None, receipt=None):
     """Run the same review and execution path in a separate Studio process."""
-    entry = Path(__file__).resolve().parents[1] / "swg-tests.py"
+    # Both the standalone ZIP and a wheel include the package entry point.
+    package_root = Path(__file__).resolve().parents[1]
     with tempfile.TemporaryDirectory(prefix="studio-review-") as folder:
         path = Path(folder) / "room.json"
         decor_plan.write_data(path, room)
-        argv = [sys.executable, "-B", str(entry), "--workspace", str(workspace),
+        argv = [sys.executable, "-B", "-m", "swg_test_studio", "--workspace", os.path.abspath(workspace),
                 "decorate", "rehearse", str(path)]
         for name in ("building", "cell", "role", "scenario", "profile", "catalog", "bounds", "environment"):
             if name != "environment" or values[name]:
-                argv.append(f"--{name}={values[name]}")
+                value = values[name]
+                if name in ("catalog", "bounds", "environment"):
+                    value = os.path.abspath(value)
+                argv.append(f"--{name}={value}")
         if token is not None:
-            argv.extend(["--apply", token, "--receipt", str(receipt)])
-        result = subprocess.run(argv, stdin=subprocess.DEVNULL, capture_output=True, check=False)
+            argv.extend(["--apply", token, "--receipt", os.path.abspath(receipt)])
+        result = subprocess.run(argv, cwd=package_root, stdin=subprocess.DEVNULL, capture_output=True, check=False)
     try:
         reply = json.loads(result.stdout)
     except (ValueError, UnicodeError) as exc:

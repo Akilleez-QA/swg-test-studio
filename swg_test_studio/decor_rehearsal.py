@@ -147,6 +147,8 @@ def run(args, emit):
         payload, env = _load(args)
         if payload["review_sha256"] != args.apply:
             raise ValueError("Review mismatch. Preview this room in the selected environment again.")
+        if any(Path(env["folder"]).joinpath("fixture/teststudio").glob("*.control")):
+            raise ValueError("Stop the active fixture recording before rehearsing a room.")
         # Reserve the receipt before the first call. If interrupted, a lone
         # first line records an unfinished attempt, never a successful cleanup.
         with open(args.receipt, "xb", opener=lambda p, flags: os.open(p, flags, 0o600)) as stream:

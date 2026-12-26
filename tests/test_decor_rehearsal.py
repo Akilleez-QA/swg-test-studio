@@ -184,6 +184,23 @@ class RehearsalTests(unittest.TestCase):
         self.assertEqual(json.loads(self.receipt.read_text().splitlines()[-1]), result)
 
     @unittest.skipIf(os.name == "nt", "Fixture execution uses the WSL workspace lock")
+    def test_recording_in_another_workspace_blocks_apply_before_any_calls(self):
+        token = self.command(*self.bound)["review_sha256"]
+        original = Path.glob
+        control = Path(self.env["folder"]) / "fixture/teststudio"
+
+        def pending(folder, pattern):
+            if folder == control and pattern == "*.control":
+                return iter([folder / "active.control"])
+            return original(folder, pattern)
+
+        with patch.object(Path, "glob", pending):
+            result = self.apply(token, ok=False)
+        self.assertIn("active fixture recording", result["error"])
+        self.assertFalse(self.receipt.exists())
+        self.calls.assert_not_called()
+
+    @unittest.skipIf(os.name == "nt", "Fixture execution uses the WSL workspace lock")
     def test_an_occupied_workspace_never_starts_a_rehearsal(self):
         token = self.command(*self.bound)["review_sha256"]
         with backend.studio_lock(self.home):
