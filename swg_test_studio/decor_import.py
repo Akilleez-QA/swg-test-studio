@@ -10,7 +10,6 @@ import math
 import re
 from decimal import Decimal
 
-
 _CODE = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,63}")
 _SHA = re.compile(r"[0-9a-f]{64}")
 _INVALID_TEXT = re.compile(r"[\x00-\x1f\x7f\ud800-\udfff]")
@@ -190,13 +189,20 @@ def _inside(band, pose):
     return any(row == z and left <= x < right for row, left, right in band["runs"])
 
 
-def _level(survey, item):
-    # A stored item keeps its original measured tread, even after a horizontal move.
-    if "original" not in item:
-        return next((b for b in survey["bands"] if b["level"] == item["pose"][1]), None)
-    p = item["original"]
+def _nearest_band(survey, p):
+    """Prefer a tile under the pivot, then the closest height, then the lower level."""
     return min((b for b in survey["bands"] if abs(b["level"] - p[1]) < .005),
                key=lambda b: (not _inside(b, p), abs(b["level"] - p[1])), default=None)
+
+
+def _level(survey, item):
+    if "original" in item:
+        return _nearest_band(survey, item["original"])
+    x, y, z, yaw = item["pose"]
+    # A proposal copy is placed on an exact pivot level. A new Studio item
+    # may instead put the bottom of a model with an offset pivot on the floor.
+    exact = next((b for b in survey["bands"] if b["level"] == y), None)
+    return exact or _nearest_band(survey, (x, y + item["box"][1], z, yaw))
 
 
 def _covered(band, pose, box):
@@ -284,17 +290,15 @@ def survey_issues(plan):
             findings.append(_issue("Cannot resolve the support to a floor item.", key))
             continue
         band = _level(survey, base)
-        if "original" not in base and not band:
-            # Studio can place a model's bottom on the floor with an offset pivot.
-            y = base["pose"][1] + base["box"][1]
-            band = min((b for b in survey["bands"] if abs(b["level"] - y) < .005),
-                       key=lambda b: abs(b["level"] - y), default=None)
+        # The destination may be covered by a different reserved tread a few
+        # millimetres away. Check both locks but never borrow its footprint.
+        destination = _nearest_band(survey, base["pose"]) if "original" in base else band
         box = _bounds(item)
         if access["mode"] == "hold":
             findings.append(_issue("This room is held for inspection.", key))
         elif not band or ("original" in base and base["pose"][1] != base["original"][1]):
             findings.append(_issue("Use the measured floor height or select a support.", key))
-        elif band["level"] in access["locks"]:
+        elif band["level"] in access["locks"] or (destination and destination["level"] in access["locks"]):
             findings.append(_issue("This measured floor level is reserved.", key))
         elif any(_blocked(box, p) for p in obstacles):
             findings.append(_issue("Keep the footprint clear of reserved areas and routes.", key))
@@ -364,7 +368,9 @@ def _prepare(plan):
         boxes = []
         for item in items.values():
             x0, z0, x1, z1 = _bounds(item)
-            boxes.append([x0 - 1, z0 - 1, x1 + 1, z1 + 1])
+            x, _, z, _ = item["pose"]
+            boxes.append([max(-100, min(x, x0) - 1), max(-100, min(z, z0) - 1),
+                          min(100, max(x, x1) + 1), min(100, max(z, z1) + 1)])
         if not boxes:
             boxes.append([-5, -5, 5, 5])
     xs, zs, xx, zz = zip(*boxes)

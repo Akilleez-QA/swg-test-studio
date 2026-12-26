@@ -32,6 +32,12 @@ class FootprintTests(unittest.TestCase):
                     self.assertAlmostEqual(point[0], expected[0])
                     self.assertAlmostEqual(point[1], expected[1])
 
+    def test_tiny_negative_yaw_near_a_full_turn(self):
+        item = box("frame", yaw=-1e-16)
+        result = footprint(item)
+        self.assertEqual(len(result), 4)
+        self.assertAlmostEqual(result[0][0], -0.5)
+
     def test_bad_geometry_rejected(self):
         for bounds in ([1, 0, -1, 0, 1, 1], [0, 3, 0, 1, 2, 1], [0, 0, 2, 1, 1, 2],
                        [0, 0, 0, 1], [0, 0, 0, math.inf, 1, 1]):
@@ -61,6 +67,11 @@ class RegionTests(unittest.TestCase):
         self.assertEqual(concerns(room(box("a"), keepouts=[inside, edge])), [("error", ["a"])])
         self.assertFalse(issues(room(box("a"), keepouts=[edge])))
         self.assertEqual(concerns(room(box("a", yaw=45), keepouts=[edge])), [("error", ["a"])])
+
+    def test_exact_cardinal_edges_do_not_enter_neighboring_cells(self):
+        a = box("corner", yaw=90, bounds=(-1, 0, 0, 0, 1, 2))
+        self.assertEqual(footprint(a), [[0, 1], [0, 0], [2, 0], [2, 1]])
+        self.assertEqual(issues(room(a, outline=[[0, 0], [2, 0], [2, 1], [0, 1]])), [])
 
     def test_large_and_concave_keepouts(self):
         l_shape = [[-2, -2], [2, -2], [2, 0], [0, 0], [0, 2], [-2, 2]]
@@ -136,12 +147,20 @@ class SupportTests(unittest.TestCase):
         top = box("light", y=1, fixed=True, support="stand", original=[0, 1, 0, 0])
         self.assertEqual(concerns(room(base, top)), [("warning", ["light", "stand"])])
 
+    def test_missing_support_does_not_hide_a_boundary_error(self):
+        a = box("a", x=6, support="missing")
+        problems = issues(room(a))
+        self.assertEqual(len(problems), 2)
+        self.assertTrue(any("outside" in row["message"] for row in problems))
+        self.assertTrue(any("missing" in row["message"] for row in problems))
+
     def test_missing_and_cyclic_support(self):
         a, b = box("a", support="b"), box("b", support="a")
         self.assertEqual(concerns(room(a)), [("error", ["a"])])
         first = issues(room(a, b))[0]
         self.assertEqual((first["severity"], first["keys"]), ("error", ["a", "b"]))
         self.assertIn("cycle", first["message"])
+        self.assertEqual(concerns(room(box("s", support="s"))), [("error", ["s"])])
         with self.assertRaises(ValueError):
             issues(room(a, a))
 

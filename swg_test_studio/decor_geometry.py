@@ -91,7 +91,7 @@ def footprint(item):
     """Return the four box corners in cell X/Z, winding counterclockwise.
 
     SWG yaw is clockwise from +Z. The pose is the model origin, so a pivot
-    offset must rotate with the box instead of being added in cell axes.
+    offset rotates with the box before its translation to cell coordinates.
     """
     if not isinstance(item, dict):
         raise ValueError("Expected an item")
@@ -99,9 +99,9 @@ def footprint(item):
     left, bottom, back, right, top, front = _numbers(item.get("box"), 6, "Item box")
     if right - left <= 2 * _EPS or front - back <= 2 * _EPS or top < bottom:
         raise ValueError("Item box needs positive width and depth and ordered heights")
-    yaw %= 360
+    yaw = math.remainder(yaw, 360)
     if yaw % 90 == 0:
-        c, s = ((1, 0), (0, 1), (-1, 0), (0, -1))[int(yaw // 90)]
+        c, s = ((1, 0), (0, 1), (-1, 0), (0, -1))[int(yaw // 90) % 4]
     else:
         c, s = math.cos(math.radians(yaw)), math.sin(math.radians(yaw))
     return [[x + c * u + s * v, z - s * u + c * v]
@@ -163,9 +163,9 @@ def _cycles(supports):
 def issues(plan):
     """Report geometry concerns in plan order, without changing the design.
 
-    Coordinates describe envelopes, not detailed meshes. A design may combine
-    overlapping parts. Report those intersections for review, but reject
-    invalid support links and edits that breach the room or reserved regions.
+    The boxes are bounding envelopes. A design may combine overlapping
+    parts. Report intersections for review and flag invalid support links
+    or edits that breach the room or reserved regions as errors.
     """
     if not isinstance(plan, dict) or not isinstance(plan.get("items"), list):
         raise ValueError("Expected a decorating plan with an item list")
@@ -202,7 +202,9 @@ def issues(plan):
             if item.get("fixed"):
                 report("error", "A fixed item cannot be moved.", key)
 
+    cyclic = set()
     for cycle in _cycles(supports):
+        cyclic.update(cycle)
         report("error", "The support references form a cycle.", *cycle)
 
     for key, rect in boxes.items():
@@ -216,8 +218,8 @@ def issues(plan):
         if base is not None and base not in boxes:
             report("error", "The supporting item is missing from this room.", key)
             continue
-        if key not in changed and base not in changed:
-            continue  # Leave unchanged survey outliers alone.
+        if key in cyclic or (key not in changed and base not in changed):
+            continue  # Cycles already reported. Leave unchanged survey outliers alone.
         bottom = heights[key][0]
         if base is not None:
             if not all(_inside(corner, boxes[base]) for corner in rect):
