@@ -23,6 +23,8 @@ def _out(command):
 def commands(root):
     child = root.add_parser("decorate", help="Design and review local rooms")
     tools = child.add_subparsers(dest="tool", required=True)
+    from . import decor_rehearsal
+    decor_rehearsal.commands(tools)
     gui = tools.add_parser("gui", help="Open the decoration workbench")
     gui.add_argument("path", type=Path, nargs="?")
     _catalog(gui, optional=True)
@@ -91,6 +93,9 @@ def _rows(args):
 
 
 def run(args, emit):
+    if args.tool == "rehearse":
+        from . import decor_rehearsal
+        return decor_rehearsal.run(args, emit)
     if args.tool == "gui":
         from .decor_view import launch
         launch(args.path, args.catalog, args.bounds, args.profile, args.aliases)
