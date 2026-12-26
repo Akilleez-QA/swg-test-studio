@@ -42,6 +42,10 @@ def commands(root):
     review = tools.add_parser("review", help="Check all rooms, exit 1 on geometric errors")
     _inputs(review)
     review.add_argument("--out", type=Path, help="Optional full review JSON")
+    materials = tools.add_parser("materials", help="Count new pieces or save an importable kit TSV")
+    _inputs(materials)
+    materials.add_argument("--kit", type=Path, help="New kit TSV. All new pieces need a template.")
+    materials.add_argument("--out", type=Path, help="New JSON parts list instead of console output")
     export = tools.add_parser("export", help="Save a matching room or all rooms")
     _inputs(export)
     export.add_argument("--room", help="Exact building/room key")
@@ -106,6 +110,20 @@ def run(args, emit):
         plans = [plan.blank(args.title, args.width, args.depth, floor=args.floor)]
     else:
         plans = _load(args)
+    if args.tool == "materials":
+        from .decor_materials import materials, write_kit
+        if args.out and args.kit:
+            raise ValueError("Choose either --kit or --out.")
+        if args.kit:
+            report = write_kit(args.kit, plans)
+            emit({"kit": str(args.kit), "pieces": report["added"], "warnings": report["warnings"]})
+        elif args.out:
+            report = materials(plans)
+            plan.write_data(args.out, report)
+            emit({"out": str(args.out), "pieces": report["added"], "unresolved": report["unresolved"]})
+        else:
+            emit(materials(plans))
+        return 0
     if args.tool == "review":
         reports = [plan.report(p) for p in plans]
         result = {"rooms": len(reports), "reports": reports, "scope": "local-design"}

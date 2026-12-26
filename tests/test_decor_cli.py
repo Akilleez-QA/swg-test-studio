@@ -1,9 +1,9 @@
 import contextlib
-from io import StringIO
 import json
+import unittest
+from io import StringIO
 from pathlib import Path
 from tempfile import TemporaryDirectory
-import unittest
 
 from swg_test_studio import cli
 from swg_test_studio import decor_plan as plan
@@ -65,6 +65,21 @@ class DecoratingCommands(unittest.TestCase):
         review = self.cmd("review", self.root / "more.json", success=False)
         self.assertGreaterEqual(review["errors"], 1)
         self.assertEqual(review["pieces"], 3)
+
+    def test_materials_cli_and_round_trip(self):
+        design = plan.blank()
+        for i in range(2):
+            item = plan.piece({"label": "Display", "template": "object/demo/display.iff",
+                               "model": "display.apt", "profile": "kit"}, i, 0, 0)
+            plan.insert(design, [item])
+        plan.write_data(self.room, design)
+        output = self.root / "additions.tsv"
+        self.assertEqual(self.cmd("materials", self.room)["added"], 2)
+        self.assertEqual(self.cmd("materials", self.room, "--kit", output)["pieces"], 2)
+        self.assertEqual(self.cmd("search", "--catalog", output)["items"][0]["quantity"], 2)
+        self.cmd("materials", self.room, "--kit", output, success=False)
+        self.cmd("materials", self.room, "--out", self.out)
+        self.assertEqual(plan.read_data(self.out)["rows"][0]["profile"], "kit")
 
     def test_export_single_and_bad_inputs(self):
         self.cmd("export", self.book, "--room", "", "--out", self.out, success=False)
