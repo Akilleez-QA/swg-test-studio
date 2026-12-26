@@ -10,7 +10,7 @@ from . import decor_catalog as catalog
 from . import decor_examples as examples
 from . import decor_plan as model
 from .decor_canvas import DecorCanvas
-from .decor_forms import counted, dialog, style, table
+from .decor_forms import counted, dialog, style, table, watch
 
 
 def _size(box):
@@ -144,7 +144,7 @@ class Decorator:
         entry = ttk.Entry(lookup, textvariable=self.query)
         entry.pack(fill="x", pady=(3, 4))
         entry.bind("<Return>", lambda _: self.filter())
-        self.query.trace_add("write", self.schedule)
+        watch(self.root, self.query, self.schedule)
         self.family = ttk.Combobox(lookup, state="readonly", width=12)
         self.family.pack(fill="x")
         self.family.bind("<<ComboboxSelected>>", lambda _: self.filter())
@@ -211,6 +211,9 @@ class Decorator:
 
     def _destroy(self, event):
         if event.widget is self.root:
+            # Break callbacks into the editor here. A later catalog worker can
+            # otherwise collect its Tk variables on a non-UI thread.
+            self.parts.editor = None
             for token in (self.pending_load, self.search_job):
                 if token is not None:
                     self.root.after_cancel(token)

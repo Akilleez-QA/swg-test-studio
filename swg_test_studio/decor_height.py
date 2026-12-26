@@ -360,7 +360,10 @@ class _Inspector(tk.Toplevel):
             self.pending = self.after_idle(self._paint)
 
     def _stop(self, event):
-        if event.widget is self and self.pending is not None:
+        if event.widget is not self:
+            return
+        self.on_select = None
+        if self.pending is not None:
             self.after_cancel(self.pending)
             self.pending = None
 

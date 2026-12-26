@@ -110,6 +110,50 @@ class DecoratorWindowTests(unittest.TestCase):
             self.app.values[name].set(str(value))
         self.click("Apply")
 
+    def test_close_during_fit_unhooks_tcl_callbacks_and_cancels_poll(self):
+        from threading import Event
+
+        from swg_test_studio import decor_batch_view
+
+        ended = Event()
+
+        def waiting(_messages, stop, *_):
+            if stop.wait(3):
+                ended.set()
+
+        box = self.app.batch()
+        box.designs.set("some-library.json")
+        variables = (box.designs, box.layout)
+        self.assertTrue(all(var.trace_info() for var in variables))
+        with patch.object(decor_batch_view, "_fit", waiting):
+            box.preview.invoke()
+            poll = box.pending
+            self.assertIsNotNone(poll)
+            box.destroy()
+            self.assertTrue(ended.wait(3))
+        self.assertNotIn(poll, self.root.tk.call("after", "info"))
+        self.assertTrue(all(not var.trace_info() for var in variables))
+        self.root.update()
+        self.assertEqual(self.errors, [])
+
+    def test_parent_teardown_releases_editor_callbacks(self):
+        import gc
+        import weakref
+
+        parent = self.ui.tk.Toplevel(self.root)
+        editor = self.ui.Decorator(parent)
+        dialog = editor.batch()
+        self.root.update()
+        query = editor.query
+        path = dialog.designs
+        refs = [weakref.ref(obj) for obj in (editor, editor.parts, dialog)]
+        parent.destroy()
+        self.assertFalse(query.trace_info())
+        self.assertFalse(path.trace_info())
+        del editor, dialog
+        gc.collect()
+        self.assertTrue(all(ref() is None for ref in refs))
+
     def test_fit_designs_previews_and_saves_both_rooms_then_replays(self):
         from swg_test_studio import decor_batch_view as preview
         from swg_test_studio.decor_examples import example
