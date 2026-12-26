@@ -48,6 +48,8 @@ def main(argv=None):
     parser.add_argument("--run-workspace", type=Path, help="Separate output folder for an independent run")
     parser.add_argument("--collection", type=Path, help="Use an editable Studio collection JSON")
     commands = parser.add_subparsers(dest="command")
+    from . import decor_cli
+    decor_cli.commands(commands)
     commands.add_parser("gui", help="Open the local graphical application")
     commands.add_parser("list", help="List bundled examples and your saved tests")
     for action in ("show", "validate"):
@@ -115,6 +117,12 @@ def main(argv=None):
             child.add_argument("--title", required=True)
             child.add_argument("--range", dest="capture_ranges", action="append", help="Explicit FIRST:LAST clip; repeat for separate cases")
     args = parser.parse_args(argv)
+    if args.command == "decorate":
+        try:
+            return decor_cli.run(args, emit)
+        except (ValueError, OSError, RuntimeError) as exc:
+            emit({"event": "error", "error": str(exc)})
+            return 1
     if args.command is None or args.command == "gui":
         from .gui import launch
         launch(args.workspace, args.collection)

@@ -124,6 +124,8 @@ class Studio:
         ttk.Label(bar, text="SWG source").pack(side="left")
         ttk.Entry(bar, textvariable=self.source, state="readonly").pack(side="left", fill="x", expand=True, padx=8)
         ttk.Button(bar, text="Choose source folder…", command=self.configure_environment).pack(side="left", padx=5)
+        self.designer = None
+        ttk.Button(bar, text="Decorate…", command=lambda: self.guarded(self.decorate)).pack(side="left", padx=4)
         ttk.Button(bar, text="Help", command=self.help).pack(side="left")
         bar = ttk.Frame(shell)
         bar.pack(fill="x", pady=(0, 12))
@@ -1201,11 +1203,27 @@ class Studio:
             self.update_result_icons(running_only=not changed)
         self.root.after(100, self.poll)
 
+    def decorate(self):
+        from .decor_view import Decorator
+        if self.designer is not None and self.designer.root.winfo_exists():
+            self.designer.root.deiconify()
+            self.designer.root.lift()
+            return
+        window = tk.Toplevel(self.root)
+        try:
+            self.designer = Decorator(window)
+        except Exception:
+            window.destroy()
+            raise
+
     def close(self):
         if any(job.exit_code is None for job in self.jobs.values()):
             messagebox.showinfo("Operations running", "Wait for the active and queued operations before closing Studio.", parent=self.root)
             return
         if self.recording.get() and not messagebox.askyesno("Close Studio?", "Stop any active recording before closing. Controls also expire automatically. Close now?", parent=self.root):
+            return
+        designer = getattr(self, "designer", None)
+        if designer is not None and designer.root.winfo_exists() and not designer.replace_document():
             return
         self.root.destroy()
 

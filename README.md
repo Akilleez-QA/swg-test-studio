@@ -4,6 +4,11 @@ A standalone local desktop application and CLI for SWG test authoring, existing
 ELF64 protocol-driver execution and opt-in server-side gameplay observations.
 The Windows game client is unchanged.
 
+Choose **Decorate…** in the desktop app or run `python swg-tests.py decorate gui`
+to open the sample workshop. [Design rooms and reuse assemblies](docs/decorating.md)
+covers measured catalogs, floor plans, height inspection, grouped copies, material
+lists and checks for room boundaries and reserved areas. These tools work offline.
+
 Version 0.2 adds a focused record-to-test compiler and connected-session replay
 for Tansaari/Gamma shuttle confirmations and cancellations. Recorded terminal
 requests, offered dialogs, matching callbacks and authored arrivals become a
