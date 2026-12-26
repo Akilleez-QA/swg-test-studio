@@ -53,14 +53,16 @@ class DecoratorWindowTests(unittest.TestCase):
         self.root.update()
         self.assertEqual(self.errors, [])
 
-    def wait_for(self, field):
+    def wait_for(self, field, owner=None):
+        if owner is None:
+            owner = self.app
         # Pump real Tk events, including the worker's mailbox poll, with a
         # bounded watchdog. Never block the queue by joining the worker here.
         tick = self.ui.tk.BooleanVar(self.root)
         timeout = self.root.after(5000, tick.set, True)
 
         def poll():
-            if getattr(self.app, field) is None:
+            if getattr(owner, field) is None:
                 tick.set(True)
             elif not tick.get():
                 self.root.after(10, poll)
@@ -69,7 +71,7 @@ class DecoratorWindowTests(unittest.TestCase):
         self.root.wait_variable(tick)
         self.root.after_cancel(timeout)
         self.root.update()
-        self.assertIsNone(getattr(self.app, field))
+        self.assertIsNone(getattr(owner, field))
         self.assertEqual(self.errors, [])
 
     def load_kit(self):
@@ -107,6 +109,78 @@ class DecoratorWindowTests(unittest.TestCase):
         for name, value in values.items():
             self.app.values[name].set(str(value))
         self.click("Apply")
+
+    def test_fit_designs_previews_and_saves_both_rooms_then_replays(self):
+        from swg_test_studio import decor_batch_view as preview
+        from swg_test_studio.decor_examples import example
+
+        source, layout, out = [self.folder / name for name in ("library", "layout", "fitted")]
+        plan.write_data(source, example())
+        original = plan.digest(self.app.draft.plans)
+        files = self.mock(preview, "filedialog")
+        self.click("Fit designs…")
+        box, = [w for w in self.root.winfo_children() if isinstance(w, preview.FitDesigns)]
+        self.assertTrue(box.preview.instate(["disabled"]))
+        box.designs.set(str(source))
+        box.scope.current(1)
+        box.scope.event_generate("<<ComboboxSelected>>")
+        box.preview.invoke()
+        self.wait_for("pending", box)
+        self.assertEqual(box.report["added"], 28, box.status.get())
+        self.assertEqual(len(box.tree.get_children()), 2)
+        box.tree.selection_set("1")
+        self.root.update()
+        self.assertEqual(box.map.plan["floor"], -2)
+        self.assertEqual(len(box.map._highlights), 14)
+        self.assertIsNone(box.map.on_move)
+        inspector = box.inspect()
+        self.root.update()
+        self.assertTrue(inspector.winfo_ismapped())
+        inspector.destroy()
+
+        files.asksaveasfilename.side_effect = [str(layout), str(out), str(source)]
+        box.save_layout.invoke()
+        box.save_book.invoke()
+        box.save_book.invoke()
+        self.assertIn("Could not save", box.status.get())
+        self.assertEqual(plan.read_data(source), example())
+        self.assertEqual(plan.read_data(out), box.result)
+        box.scope.current(2)
+        box.scope.event_generate("<<ComboboxSelected>>")
+        self.assertTrue(box.save_book.instate(["disabled"]))
+        box.layout.set(str(layout))
+        box.preview.invoke()
+        self.wait_for("pending", box)
+        self.assertEqual(plan.read_data(out), box.result)
+        self.assertEqual(plan.digest(self.app.draft.plans), original)
+        box.destroy()
+
+    def test_batch_cancellation_failure_and_no_fit_do_not_enable_save(self):
+        from swg_test_studio.decor_examples import example
+
+        source = self.folder / "library"
+        box = self.app.batch()
+        box.designs.set(str(source))
+        box.preview.invoke()
+        self.wait_for("pending", box)
+        self.assertIn("regular file", box.status.get())
+        plan.write_data(source, example())
+        box.preview.invoke()
+        box.preview.invoke()
+        self.wait_for("pending", box)
+        self.assertIn("cancelled", box.status.get())
+        self.assertTrue(box.save_book.instate(["disabled"]))
+        box.destroy()
+
+        self.app.install([plan.blank(width=1, depth=1)])
+        box = self.app.batch()
+        box.designs.set(str(source))
+        box.preview.invoke()
+        self.wait_for("pending", box)
+        self.assertIn("No clear space", box.detail.get())
+        self.assertTrue(box.save_layout.instate(["disabled"]))
+        self.assertTrue(box.save_book.instate(["disabled"]))
+        box.destroy()
 
     def test_height_and_whole_book_materials_follow_the_current_room(self):
         app = self.app

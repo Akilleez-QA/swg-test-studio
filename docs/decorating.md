@@ -127,3 +127,74 @@ python swg-tests.py decorate materials display.json --kit kit.tsv
 
 Expect one desk and two lamps. Check variant identity, availability and
 placement permissions separately before using any parts in game.
+
+## Fit a library of designs across a book
+
+Use a room of free pieces as a reusable design. Put several such rooms in a
+book to rotate styles between destinations. The input can be a new room, a
+book or a measured scene. Omit both output options for a preview.
+
+```text
+python swg-tests.py decorate example --out workshop.json
+python swg-tests.py decorate new --title Gallery --width 12 --depth 10 --out gallery.json
+python swg-tests.py decorate batch gallery.json --designs workshop.json --save-layout layout.json
+python swg-tests.py decorate batch gallery.json --designs workshop.json --layout layout.json --out fitted.json
+python swg-tests.py decorate gui fitted.json
+```
+
+In **Fit designs…**, choose a library, then **One per site**, **One per room**
+or **Use layout file**. Select **Preview** to check a snapshot of the open
+book. Select a row to see the additions in teal or the reason a destination
+was skipped. Double-click to inspect the height. **Cancel** stops the search.
+**Save book…** creates a separate, editable copy. **Save layout…** saves only
+the choices needed for replay. Open the new book to fine-tune the result.
+
+The example adds 14 study blocks. Its 14 template reminders are expected.
+A saved layout records exact rooms, turns, floors, centres and the fingerprints
+of both input books. Use the same inputs to replay it. The output book contains
+all destination rooms, including rooms left as they were. The report gives a
+canonical SHA-256 for comparing results. Each save requires a new file name.
+
+By default Studio tries one whole design per site, in room order. Use
+`--per-room` for one per room. It tries four orientations and tests the full
+footprint envelope against the room outline, keepouts, protected paths, floor
+samples and existing pieces with 12 cm of separation. Surveyed rooms require
+an editable measured level. Holds and locks are respected. A design needs
+complete support chains, bases resting on its own floor and no protected or
+surveyed originals. Studio preserves offsets, item variants and supports.
+
+Automatic placement is conservative. A skipped site can have space for a
+smaller design or a different angle. Studio lists the skips and leaves those
+destinations alone. An empty result exits with code 1 and writes nothing.
+Review the plan from above and in **Height view** before using it. Footprints
+cannot establish headroom, true mesh clearance, room mood or server permissions.
+
+### Choose a particular design for each room
+
+For art direction, provide a JSON file to `--layout` instead of `--per-room`.
+This example places just the five-piece work table from the sample workshop.
+
+```json
+{
+  "format": "decoration-layout-1",
+  "placements": [
+    {
+      "target": "studio/room1",
+      "design": "studio/room1",
+      "group": "Work table",
+      "x": 0,
+      "z": 1,
+      "turn": 90,
+      "floor": 0
+    }
+  ]
+}
+```
+
+Use an exact `site/room` for the design. Omit `group` for a whole room.
+`target` accepts either a destination site or an exact `site/room`. With an
+exact room you can specify `x` and `z` together for the centre of the original
+footprint, and `floor` for a particular level, all in metres. Positive `turn`
+rotates clockwise in degrees. Omit coordinates to search. Studio tries rows
+in order, including earlier additions as obstacles. A failed row cancels
+the entire explicit layout. Each layout accepts up to 1,000 requests.

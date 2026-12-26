@@ -3,6 +3,10 @@ import tkinter as tk
 from tkinter import filedialog, ttk
 
 
+def counted(value, noun):
+    return f"{value:,} {noun}" + ("" if value == 1 else "s")
+
+
 def dialog(parent, title, description, fields, accept="Apply"):
     """Return field strings after explicit acceptance, or None if dismissed."""
     box = tk.Toplevel(parent)

@@ -10,7 +10,7 @@ from . import decor_catalog as catalog
 from . import decor_examples as examples
 from . import decor_plan as model
 from .decor_canvas import DecorCanvas
-from .decor_forms import dialog, style, table
+from .decor_forms import counted, dialog, style, table
 
 
 def _size(box):
@@ -110,6 +110,7 @@ class Decorator:
         self.undo_button = self.button(row, "Undo", self.undo, side="right", padx=2)
         row = _bar(self.root, padx=12, pady=(10, 9))
         self.button(row, "Add design…", self.bring, padx=(0, 4))
+        self.button(row, "Fit designs…", self.batch, padx=(0, 4))
         self.button(row, "Height view", self.height, padx=(0, 6))
         self.location = ttk.Combobox(row, state="readonly", width=27)
         self.location.pack(side="left", fill="x", expand=True)
@@ -240,7 +241,7 @@ class Decorator:
         self.draft = model.Draft(plans)
         self.grouped.set(False)
         self.redraw(fit=True)
-        self.status.set(f"Opened {len(plans):,} room(s). Files on disk are unchanged.")
+        self.status.set(f"Opened {counted(len(plans), 'room')}. Files on disk are unchanged.")
 
     def new(self):
         if not self.ready():
@@ -426,7 +427,7 @@ class Decorator:
         self.parts.refresh()
         self.location.configure(values=[_room(p) for p in self.draft.plans])
         self.location.current(self.draft.index)
-        self.quantity.set(f"{len(p['items'])} pieces   ·   Floor {p['floor']:.3f} m")
+        self.quantity.set(f"{counted(len(p['items']), 'piece')}   ·   Floor {p['floor']:.3f} m")
         self.undo_button.state(["!disabled" if self.draft.past else "disabled"])
         self.redo_button.state(["!disabled" if self.draft.future else "disabled"])
         self.contents.delete(*self.contents.get_children())
@@ -449,7 +450,7 @@ class Decorator:
             self.issues.insert("", "end", iid=str(i), values=(mark + problem["message"],
                                                               ", ".join(problem["keys"])))
         errors = sum(f["severity"] == "error" for f in self.findings)
-        self.score.set(f"{errors} errors  ·  {len(self.findings)-errors} notes")
+        self.score.set(f"{counted(errors, 'error')}  ·  {counted(len(self.findings)-errors, 'note')}")
         self.message.set(self.findings[0]["message"] if self.findings else
                          "Local geometry checks passed. Verify the final appearance in game.")
         self.selected_changed(fit)
@@ -694,6 +695,11 @@ class Decorator:
                                          turn=float(answer["angle"]), group=options[answer["group"]]))
             self.grouped.set(True)
 
+    def batch(self):
+        if self.ready():
+            from .decor_batch_view import FitDesigns
+            return FitDesigns(self)
+
     def lineup(self):
         if not self.ready():
             return
@@ -723,8 +729,9 @@ class Decorator:
         n = sum(r["pieces"] for r in reports)
         err = sum(r["errors"] for r in reports)
         notes = sum(r["warnings"] for r in reports)
-        ttk.Label(shell, text=f"{len(reports)} rooms   ·   {n:,} pieces   ·   {err} errors   ·   {notes} notes",
-                  font=("Segoe UI", 14, "bold")).pack(anchor="w")
+        summary = "   ·   ".join(counted(count, noun) for count, noun in
+                                ((len(reports), "room"), (n, "piece"), (err, "error"), (notes, "note")))
+        ttk.Label(shell, text=summary, font=("Segoe UI", 14, "bold")).pack(anchor="w")
         ttk.Label(shell, text="Local checks only. Verify the selected templates, floor and clearance on the test server.",
                   style="RoomHint.TLabel").pack(anchor="w", pady=(4, 12))
         tree = table(shell, [("Room", 320), ("Total", 64), ("Moved", 68), ("Added", 68), ("Errors", 68), ("Notes", 66)])

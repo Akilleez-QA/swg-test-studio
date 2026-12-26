@@ -4,7 +4,7 @@ from pathlib import Path
 from tkinter import filedialog, ttk
 
 from . import decor_materials, decor_plan
-from .decor_forms import table
+from .decor_forms import counted, table
 
 
 class Parts:
@@ -41,8 +41,8 @@ class Parts:
             return
         report = decor_materials.materials(self.plans())
         self.rows = report["rows"]
-        self.summary.set(f"{report['added']:,} additions  ·  {report['existing']:,} existing\n"
-                         f"{report['rooms']:,} rooms  ·  {report['unresolved']:,} without templates")
+        self.summary.set(f"{counted(report['added'], 'addition')}  ·  {report['existing']:,} existing\n"
+                         f"{counted(report['rooms'], 'room')}  ·  {report['unresolved']:,} without templates")
         self.parts.delete(*self.parts.get_children())
         for index, row in enumerate(self.rows):
             self.parts.insert("", "end", iid=str(index), values=(row["label"], row["quantity"]))
