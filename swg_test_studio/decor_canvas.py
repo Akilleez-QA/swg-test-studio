@@ -171,8 +171,8 @@ class DecorCanvas(tk.Frame):
         self._drag = None
         old = self.plan
         self.plan = plan
-        # Draw elevated props last so a lamp is selectable above its supporting table.
-        self._items = sorted(plan["items"], key=lambda i: i["pose"][1])
+        # Draw by the visible top surface. A lamp's origin can lie below its table.
+        self._items = sorted(plan["items"], key=lambda i: i["pose"][1] + i["box"][4])
         self._supports = {i["support"] for i in self._items if "support" in i}
         self.selected = selected
         if fit or old is None or (old["site"], old["room"]) != (plan["site"], plan["room"]):
@@ -339,7 +339,23 @@ class DecorCanvas(tk.Frame):
             self._pending = None
 
     def _hint(self):
-        self._footer.configure(text="Drag to move    ·    Drag floor to pan    ·    Wheel to zoom    ·    F to fit")
+        hint = "Drag to move    ·    Drag floor to pan    ·    Wheel to zoom    ·    F to fit"
+        selected = next((i for i in self._items if i["key"] == self.selected), None)
+        if selected and self._has_envelope(selected):
+            hint = "Dotted box checks floor and route clearance    ·    Wheel to zoom    ·    F to fit"
+        self._footer.configure(text=hint)
+
+    def _has_envelope(self, item):
+        return self.plan.get("survey") and not math.isclose(
+            math.remainder(item["pose"][3], 90), 0, abs_tol=1e-8)
+
+    def _envelope(self, points, preview=False):
+        # Survey checks use the axis-aligned bounds of the rotated footprint.
+        # Freehand room and prop tests use the actual quadrilateral instead.
+        x, y = zip(*points)
+        tags = ("survey-box", "preview") if preview else ("survey-box",)
+        self.canvas.create_rectangle(min(x), min(y), max(x), max(y),
+                                     outline=ICE, dash=(2, 4), tags=tags)
 
     def _redraw(self):
         if self._pending is None:
@@ -448,6 +464,8 @@ class DecorCanvas(tk.Frame):
         c.create_polygon(points, fill="" if preview else color, outline="#ffffff" if preview else accent,
                          width=2 if selected else 1, dash=(5, 3) if preview or item.get("approximate") else (),
                          tags=tags)
+        if preview and self._has_envelope(item):
+            self._envelope(points, preview=True)
         width, depth = (math.dist(points[i], points[i + 1]) for i in (0, 1))
         # Only write a name inside the footprint if the whole text rectangle
         # fits after rotation. Keep occupied surfaces clear for the props on top.
@@ -473,6 +491,8 @@ class DecorCanvas(tk.Frame):
             return
         c.create_polygon(points, fill="", outline=AMBER if item["fixed"] else MINT,
                          width=2, dash=(5, 3) if item.get("approximate") else (), tags="selection")
+        if self._has_envelope(item):
+            self._envelope(points)
         label = ("Fixed  ·  " if item["fixed"] else "") + item["label"]
         width = self._font.measure(label)
         available = view.width - 38

@@ -150,6 +150,18 @@ class CanvasInputTests(unittest.TestCase):
             w._release(self.event(475, 251))
             self.assertEqual(self.actions, [])
 
+    def test_stacked_prop_with_low_pivot_is_on_top_and_selectable(self):
+        # The lamp begins at the tabletop and its pivot is below the room floor.
+        desk = self.plan["items"][0]
+        lamp = dict(prop("lamp", [0, -.1, 0, 0]), support="desk",
+                    box=[-.1, 1, -.1, .1, 1.3, .1])
+        self.plan["items"] = [lamp, desk]
+        w = self.widget
+        w.show_plan(self.plan)
+        w._press(self.event(400, 250))
+        w._release(self.event(400, 250))
+        self.assertEqual(self.actions, ["lamp"])
+
     def test_pan_zoom_and_empty_click(self):
         w = self.widget
         w._press(self.event(400, 250, 2))
@@ -207,6 +219,35 @@ class CanvasInputTests(unittest.TestCase):
             w._press(self.event(400, 250))
             w._release(self.event(384, 268))
         self.assertEqual(self.actions, ["desk", ("desk", -.147, -.153), "desk", ("desk", -.237, -.223)])
+
+    def test_only_rotated_surveyed_selection_and_drag_show_the_solver_box(self):
+        w = self.widget
+
+        def boxes():
+            return [c for c in w.canvas.create_rectangle.call_args_list
+                    if "survey-box" in c.kwargs.get("tags", ())]
+
+        w.show_plan(self.plan, "desk")
+        w._draw()
+        self.assertFalse(boxes())
+        self.plan["survey"] = dict(bands=[], access=dict(mode="floor"))
+        w.show_plan(self.plan, "panel")
+        w._draw()
+        self.assertFalse(boxes())  # An exact quarter turn already shows the same box.
+        w.show_plan(self.plan, fit=True)
+        w.view.scale = 100
+        w._press(self.event(400, 250))
+        w._draw()
+        selected, = boxes()
+        radius = (.6 + .2) / math.sqrt(2) * w.view.scale
+        u, v = w.view.screen(.013, .027)
+        self.assertLess(math.dist(selected.args, (u-radius, v-radius, u+radius, v+radius)), 1e-7)
+        w._motion(self.event(431, 270))
+        preview = boxes()[-1]
+        self.assertIn("preview", preview.kwargs["tags"])
+        self.assertLess(math.dist(preview.args, (u+30-radius, v+20-radius, u+30+radius, v+20+radius)), 1e-7)
+        w._cancel()
+        self.assertEqual(self.actions, ["desk"])
 
     def test_survey_uses_quarter_metre_runs_and_draws_routes(self):
         w = self.widget
