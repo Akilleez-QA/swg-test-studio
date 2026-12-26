@@ -1,0 +1,209 @@
+"""Synthetic imports only. No game data, filenames or editor runtime required."""
+from copy import deepcopy
+import hashlib
+import json
+import unittest
+
+from swg_test_studio.decor_import import import_scene, survey_issues
+
+
+def piece(key, x, z, **updates):
+    row = dict(key=key, label=key, model="block", theme="Test", fixed=False,
+               pose=[x, 0, z, 0], box=[-.2, 0, -.2, .2, .6, .2])
+    row.update(updates)
+    return row
+
+
+def guide(key, level=0):
+    return dict(key=key, bands=[dict(level=level, bounds=[-8, -8, 8, 8],
+                                     runs=[[z, -8, 8] for z in range(-8, 8)])],
+                access=dict(mode="floor", reason="Measured", locks=[], areas=[]))
+
+
+def seal(doc):
+    body = {k: v for k, v in doc.items() if k != "revision"}
+    # Browser exponent and decimal spelling for our two explicit test values.
+    text = json.dumps(body, ensure_ascii=False, separators=(",", ":"))
+    text = text.replace("1e-07", "1e-7").replace("1e-06", "0.000001")
+    doc["revision"] = hashlib.sha256(text.encode("utf-8")).hexdigest()
+    return doc
+
+
+def example():
+    furniture = [
+        piece("one", -1, 0), piece("two", 1, 0),
+        piece("solid", 0, 1, fixed=True, model="fixture"),
+        piece("desk", 0, -1, model="table"),
+        piece("accent", 0, -1, model="cup", pose=[0, .6, -1, 0], support="desk"),
+    ]
+    rooms = [dict(key="a", title="West", items=furniture), dict(key="b", title="East", items=[])]
+    access = dict(format="scene-support-1", axes="XZ", unit="m", step=.25, origin=[0, 0],
+                  sourceSha256="a" * 64, pending=[],
+                  sites=[dict(key="home", rooms=[guide("b"), guide("a")])])
+    stops = [dict(site="home", title="Inspect", targets=[
+        dict(item="accent", room="a", name="Cup", why="Check contact.")])]
+    return seal(dict(format="scene-3", title="A house · 測試", sites=[
+        dict(key="home", title="House", rooms=rooms)], guide=access, stops=stops))
+
+
+def draft(doc, moves=None, extra=None):
+    return dict(format="placement-proposal-3", revision=doc["revision"], changes=moves or [],
+                additions=extra or [])
+
+
+def move(item, after):
+    return dict(building="home", room="a", key=item["key"], before=item["pose"][:], after=after)
+
+
+def add(x, z, *, y=0, template="one"):
+    return dict(building="home", room="b", template=template, after=[x, y, z, 90])
+
+
+class ImportTest(unittest.TestCase):
+    def setUp(self):
+        self.doc = example()
+        self.items = self.doc["sites"][0]["rooms"][0]["items"]
+        self.east, self.west = self.doc["guide"]["sites"][0]["rooms"]
+
+    def test_rooms_guards_and_independence(self):
+        old = deepcopy(self.doc)
+        a, b = import_scene(self.doc)
+        self.assertEqual([(p["site"], p["room"]) for p in (a, b)], [("home", "a"), ("home", "b")])
+        self.assertEqual(b["outline"], [[-2, -2], [2, -2], [2, 2], [-2, 2]])
+        self.assertEqual(b["items"], [])
+        self.assertEqual([o["fixed"] for o in a["items"]], [False, False, True, True, True])
+        self.assertEqual(a["items"][-1]["support"], "desk")
+        self.assertTrue(all(i["pose"] == i["original"] and not i["template"] for i in a["items"]))
+        self.assertEqual(survey_issues(a), [])
+        a["items"][0]["pose"][0] = 22
+        a["items"][1]["box"][0] = -9
+        a["survey"]["bands"][0]["runs"].pop()
+        self.assertEqual(a["items"][0]["original"][0], -1)
+        self.assertEqual(self.doc, old)
+
+    def test_compact_revision_and_heading_seam(self):
+        self.items[0]["pose"] = [-1, 0, 1e-6, 180.000005]
+        self.east["access"].update(mode="routes", areas=[
+            dict(name="Walkway", bounds=[-1, -1, 1, 1], pad=0, clearance=0, epsilon=1e-7)])
+        seal(self.doc)
+        self.assertEqual(import_scene(self.doc)[0]["items"][0]["original"][3], -179.999995)
+        self.doc["title"] = "Edited"
+        with self.assertRaisesRegex(ValueError, "revision"):
+            import_scene(self.doc)
+
+    def test_swap_then_copy_preserves_source_key_semantics(self):
+        a, b = self.items[:2]
+        prop = draft(self.doc, [move(b, [-1, 0, 0, -90]), move(a, [1, 0, 0, 270])],
+                     [add(1, 1), add(-1, -1, template="desk")])
+        baseline = deepcopy((self.doc, prop))
+        west, east = import_scene(self.doc, prop)
+        self.assertEqual(west["items"][0]["pose"], [1, 0, 0, -90])
+        self.assertEqual(west["items"][0]["original"], [-1, 0, 0, 0])
+        self.assertEqual([o["model"] for o in east["items"]], ["block", "table"])
+        self.assertEqual(len({o["key"] for o in east["items"]}), 2)
+        self.assertTrue(all(o["template"] == "" and "original" not in o and not o["fixed"]
+                            for o in east["items"]))
+        self.assertEqual((self.doc, prop), baseline)
+
+    def test_duplicate_models_held_objects_and_missing_library_entries(self):
+        for key in ("two", "solid", "accent", "missing"):
+            with self.subTest(source=key), self.assertRaises(ValueError):
+                import_scene(self.doc, draft(self.doc, extra=[add(1, 1, template=key)]))
+        for obj in self.items[2:]:
+            with self.subTest(item=obj["key"]), self.assertRaisesRegex(ValueError, "protected"):
+                import_scene(self.doc, draft(self.doc, [move(obj, [1, obj["pose"][1], 1, 0])]))
+
+    def test_stale_redundant_misplaced_or_impossible_edits(self):
+        first = self.items[0]
+        valid = move(first, [-1, 0, 1, 0])
+        invalid = [draft(self.doc), draft(self.doc, [valid, valid]),
+                   dict(draft(self.doc, [valid]), revision="f" * 64),
+                   draft(self.doc, [dict(valid, before=[0]*4)]),
+                   draft(self.doc, [dict(valid, room="b")]),
+                   draft(self.doc, [dict(valid, building="elsewhere")]),
+                   draft(self.doc, extra=[add(0, 0), add(0, 0)]),
+                   draft(self.doc, extra=[add(0, 0, y=.001)]),
+                   draft(self.doc, extra=[dict(add(0, 0), after=[0, 0, 0, 45])])]
+        for pose in ([-1, 0, 0, 0], [-1, 0, 0, 360], [1, 0, 0, 0], [0, 0, 1, 0],
+                     [-2, 0, 0, 0], [-1, .1, 0, 0], [-1, 0, 0, 45], [True, 0, 0, 0]):
+            invalid.append(draft(self.doc, [move(first, pose)]))
+        for index, proposal in enumerate(invalid):
+            with self.subTest(case=index), self.assertRaises(ValueError):
+                import_scene(self.doc, proposal)
+
+    def test_no_guide_no_tiles_and_restricted_levels(self):
+        plain = deepcopy(self.doc)
+        plain.pop("guide")
+        a, b = import_scene(seal(plain))
+        self.assertNotIn("survey", a)
+        self.assertEqual(b["outline"], [[-5, -5], [5, -5], [5, 5], [-5, 5]])
+        self.assertIn("estimate", a["note"])
+        self.assertEqual(survey_issues(a)[0]["severity"], "warning")
+        self.assertEqual(survey_issues({"revision": ""}), [])
+        self.east.update(status="no-flat-tiles", bands=[])
+        self.east["access"]["mode"] = "hold"
+        self.west["access"].update(mode="hold", locks=[0])
+        a, b = import_scene(seal(self.doc))
+        self.assertTrue(all(o["fixed"] for o in a["items"]))
+        self.assertEqual(b["survey"]["bands"], [])
+        self.assertEqual([survey_issues(p)[0]["severity"] for p in (a, b)], ["warning", "warning"])
+        with self.assertRaises(ValueError):
+            import_scene(self.doc, draft(self.doc, extra=[add(1, 1)]))
+
+    def test_bad_nested_data(self):
+        cases = [
+            (self.east, "key", "a"), (self.east["bands"][0], "bounds", [-9, -8, 8, 8]),
+            (self.east["bands"][0], "runs", [[0, -8, 1], [0, 0, 8]]),
+            (self.east["access"], "locks", [1]), (self.east["access"], "mode", "other"),
+            (self.doc["guide"], "origin", [True, 0]), (self.doc["guide"], "unit", "cm"),
+            (self.items[-1], "support", "missing"), (self.items[-1], "support", "solid"),
+            (self.items[-1], "pose", [0, 1, -1, 0]), (self.items[-1], "pose", [1, .6, -1, 0]),
+            (self.items[1], "key", "one"), (self.items[0], "model", "bad\0model"),
+            (self.items[0], "fixed", 0), (self.items[0], "pose", [float("nan"), 0, 0, 0]),
+            (self.items[0], "box", [0]*6), (self.doc["stops"][0]["targets"][0], "room", "b")]
+        for i, (obj, key, value) in enumerate(cases):
+            old = obj[key]
+            obj[key] = value
+            with self.subTest(case=i), self.assertRaises(ValueError):
+                import_scene(seal(self.doc))
+            obj[key] = old
+
+    def test_survey_only_looks_at_changed_destinations(self):
+        self.west["access"].update(mode="routes", areas=[
+            dict(name="Door", bounds=[-.8, -.2, .8, .2], pad=.2, clearance=0)])
+        west, _ = import_scene(seal(self.doc))
+        self.assertEqual(survey_issues(west), [])
+        obj = west["items"][0]
+        obj["pose"][0] = -1.2
+        self.assertEqual(survey_issues(west), [])  # Touching the padded boundary.
+        obj["pose"][0] = -1.19
+        self.assertEqual(survey_issues(west)[0]["keys"], ["one"])
+        obj["pose"][0] = -1.25
+        west["survey"]["access"]["areas"][0]["clearance"] = .05
+        self.assertEqual(survey_issues(west)[0]["severity"], "error")
+
+    def test_coverage_tread_and_route(self):
+        band = self.east["bands"][0]
+        band["bounds"][2] = 0
+        for run in band["runs"]:
+            run[2] = 0
+        self.east["bands"].append(guide("b", .002)["bands"][0])
+        seal(self.doc)
+        with self.assertRaisesRegex(ValueError, "floor patch"):
+            import_scene(self.doc, draft(self.doc, extra=[add(-.1, 0)]))
+        import_scene(self.doc, draft(self.doc, extra=[add(-.1, 0, y=.002)]))
+        self.east["access"].update(mode="routes", locks=[0], corridors=[
+            dict(name="Walk", a=[-2, -1], b=[2, 1], pad=.1, clearance=.3)])
+        seal(self.doc)
+        with self.assertRaisesRegex(ValueError, "reserved"):
+            import_scene(self.doc, draft(self.doc, extra=[add(-1, 1)]))
+        with self.assertRaisesRegex(ValueError, "routes"):
+            import_scene(self.doc, draft(self.doc, extra=[add(0, 0, y=.002)]))
+        import_scene(self.doc, draft(self.doc, extra=[add(-1, 1, y=.002)]))
+
+    def test_invalid_saved_surveys(self):
+        a = import_scene(self.doc)[0]
+        for value in (False, 1e308, -401, float("inf"), float("nan"), None, {}, [], 0.1):
+            a["survey"]["bands"][0]["bounds"][0] = value
+            with self.subTest(value=value), self.assertRaises(ValueError):
+                survey_issues(a)
