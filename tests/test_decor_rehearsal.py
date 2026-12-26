@@ -3,6 +3,7 @@ import contextlib
 import json
 import os
 import tempfile
+import time
 import unittest
 from io import StringIO
 from pathlib import Path
@@ -103,17 +104,12 @@ class RehearsalTests(unittest.TestCase):
         self.assertTrue(panel.busy)
         panel.close()
         self.assertTrue(panel.window.winfo_exists())
-        done = ui.tk.BooleanVar(root)
-        def check():
-            if not panel.busy:
-                done.set(True)
-            else:
-                root.after(30, check)
-        root.after(30, check)
-        watchdog = root.after(8000, done.set, False)
-        root.wait_variable(done)
-        root.after_cancel(watchdog)
-        self.assertTrue(done.get())
+        tick = ui.tk.BooleanVar(root)
+        until = time.monotonic() + 8
+        while panel.busy and time.monotonic() < until:
+            root.after(30, tick.set, True)
+            root.wait_variable(tick)
+        self.assertFalse(panel.busy)
         self.assertTrue(panel.review, panel.message.get())
         self.assertEqual(len(panel.rows.get_children()), 2)
         if os.name != "nt":

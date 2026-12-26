@@ -162,39 +162,39 @@ class RoomRehearsal:
             except Exception as exc:  # noqa: BLE001 - always release the UI after a failed worker
                 results.put(str(exc))
 
-        def poll():
-            try:
-                answer = results.get_nowait()
-            except Empty:
-                self.window.after(80, poll)
-                return
-            self.busy = False
-            for control in self.controls:
-                control.state(["!disabled"])
-            if isinstance(answer, str):
-                self.message.set(answer)
-            elif token is not None:
-                self.fields["scenario"].set("room_" + secrets.token_hex(6))
-                if answer.get("ok"):
-                    self.message.set(f"{answer['checked']} poses verified. Original contents restored. "
-                                     f"Receipt saved as {Path(receipt).name}.")
-                else:
-                    self.message.set(f"Stopped during {answer['stage']} ({answer['status']}). "
-                                     f"Cleanup result is {answer['cleanup']['status']}. Check the receipt.")
-            else:
-                self.review = answer
-                for row in answer["request"]["placements"]:
-                    self.rows.insert("", "end", values=row)
-                state = "Choose a fixture JSON to bind this review."
-                if answer["bound"] and os.name != "nt":
-                    self.go.state(["!disabled"])
-                    state = "Ready for a local fixture rehearsal."
-                elif answer["bound"]:
-                    state = "Run this rehearsal from Linux or WSL."
-                self.message.set(f"{len(answer['keys'])} pieces   ·   {answer['review_sha256'][:16]}   ·   {state}")
-
         Thread(target=work, daemon=False).start()
-        self.window.after(80, poll)
+        self.window.after(80, self._poll, results, token, receipt)
+
+    def _poll(self, results, token, receipt):
+        try:
+            answer = results.get_nowait()
+        except Empty:
+            self.window.after(80, self._poll, results, token, receipt)
+            return
+        self.busy = False
+        for control in self.controls:
+            control.state(["!disabled"])
+        if isinstance(answer, str):
+            self.message.set(answer)
+        elif token is not None:
+            self.fields["scenario"].set("room_" + secrets.token_hex(6))
+            if answer.get("ok"):
+                self.message.set(f"{answer['checked']} poses verified. Original contents restored. "
+                                 f"Receipt saved as {Path(receipt).name}.")
+            else:
+                self.message.set(f"Stopped during {answer['stage']} ({answer['status']}). "
+                                 f"Cleanup result is {answer['cleanup']['status']}. Check the receipt.")
+        else:
+            self.review = answer
+            for row in answer["request"]["placements"]:
+                self.rows.insert("", "end", values=row)
+            state = "Choose a fixture JSON to bind this review."
+            if answer["bound"] and os.name != "nt":
+                self.go.state(["!disabled"])
+                state = "Ready for a local fixture rehearsal."
+            elif answer["bound"]:
+                state = "Run this rehearsal from Linux or WSL."
+            self.message.set(f"{len(answer['keys'])} pieces   ·   {answer['review_sha256'][:16]}   ·   {state}")
 
 
 def operator(root, room, paths, *, workspace=DEFAULT_WORKSPACE):
