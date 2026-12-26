@@ -16,6 +16,7 @@
 !swg_test_studio/collections/*.json
 !docs/
 !docs/decorating.md
+!docs/decor-rehearsal.md
 !docs/fixture-*.md
 !docs/restoration-profile.md
 !devtools/

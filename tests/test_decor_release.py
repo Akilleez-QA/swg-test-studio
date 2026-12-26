@@ -64,6 +64,7 @@ class DecorationReleaseTests(unittest.TestCase):
             with zipfile.ZipFile(archive) as z:
                 self.assertEqual(len(z.namelist()), len(set(z.namelist())))
                 self.assertIn("docs/fixture-scenario.md", z.namelist())
+                self.assertIn("docs/decor-rehearsal.md", z.namelist())
                 self.assertIn("docs/restoration-profile.md", z.namelist())
                 self.assertIn("swg_test_studio/decor_rehearsal.py", z.namelist())
                 z.extractall(clean)

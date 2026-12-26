@@ -27,7 +27,8 @@ def main():
     args = parser.parse_args()
     root = Path(__file__).resolve().parent
     sources = [root / name for name in ("README.md", "pyproject.toml", "swg-tests.py", "swg-tests.ps1",
-                                        "build_release.py", "Dockerfile", ".dockerignore", "docs/decorating.md")]
+                                        "build_release.py", "Dockerfile", ".dockerignore", "docs/decorating.md",
+                                        "docs/decor-rehearsal.md")]
     sources += sorted((root / "swg_test_studio").glob("*.py"))
     sources += [root / "swg_test_studio/examples" / f"{name}.json" for name in EXAMPLES]
     sources += sorted((root / "tests").glob("*.py"))

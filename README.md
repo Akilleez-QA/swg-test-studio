@@ -9,6 +9,10 @@ to open the sample workshop. [Design rooms and reuse assemblies](docs/decorating
 covers measured catalogs, floor plans, height inspection, grouped copies, material
 lists and checks for room boundaries and reserved areas. These tools work offline.
 
+Operators can [rehearse one reviewed design](docs/decor-rehearsal.md) on a
+dedicated WhiteNGold fixture. Studio checks the placed objects and verifies
+cleanup. A local review is available without connecting to the server.
+
 Version 0.2 adds a focused record-to-test compiler and connected-session replay
 for Tansaari/Gamma shuttle confirmations and cancellations. Recorded terminal
 requests, offered dialogs, matching callbacks and authored arrivals become a
