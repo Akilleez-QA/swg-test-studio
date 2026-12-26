@@ -50,6 +50,15 @@ def commands(root):
     _inputs(export)
     export.add_argument("--room", help="Exact building/room key")
     _out(export)
+    batch = tools.add_parser("batch", help="Fit complete designs to a book of local rooms")
+    _inputs(batch)
+    batch.add_argument("--designs", type=Path, required=True, help="Room or book of reusable parts")
+    mode = batch.add_mutually_exclusive_group()
+    mode.add_argument("--per-room", action="store_true", help="Try one assembly in every room instead of every site")
+    mode.add_argument("--layout", type=Path, help="Exact assignments or a previously resolved layout")
+    output = batch.add_mutually_exclusive_group()
+    output.add_argument("--out", type=Path, help="Save a new design book. Without an output this is a preview.")
+    output.add_argument("--save-layout", type=Path, help="Save only the resolved placements and input fingerprints")
     add = tools.add_parser("add", help="Bring a saved design or assembly into a room")
     add.add_argument("path", type=Path, help="Destination room JSON")
     add.add_argument("source", type=Path, help="Source room or book JSON")
@@ -110,6 +119,19 @@ def run(args, emit):
         plans = [plan.blank(args.title, args.width, args.depth, floor=args.floor)]
     else:
         plans = _load(args)
+    if args.tool == "batch":
+        from .decor_batch import propose
+        designs = plan.rooms(plan.read_data(args.designs))
+        layout = plan.read_data(args.layout) if args.layout else None
+        if args.layout and layout is None:
+            raise ValueError("Expected a layout object.")
+        result, report = propose(plans, designs, layout, per_room=args.per_room)
+        if report["added"] and (args.out or args.save_layout):
+            target = args.out or args.save_layout
+            plan.write_data(target, result if args.out else report["layout"])
+            report["out"] = str(target)
+        emit(report)
+        return 0 if report["added"] else 1
     if args.tool == "materials":
         from .decor_materials import materials, write_kit
         if args.out and args.kit:
