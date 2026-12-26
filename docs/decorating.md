@@ -32,6 +32,23 @@ To open the designer directly, run `python swg-tests.py decorate gui`.
 | Inspector | Enter or **Apply** commits typed values. **Cancel** restores the selection. Finish pending edits before switching rooms or saving |
 | Height view | Drag to pan, wheel to zoom, ←/→ to turn 30°, F to fit, Esc to close |
 
+## Find a room in a large book
+
+Open **Review** or press **Ctrl+G**. Type a room name, a building/room key,
+an item name, a group or part of a template path. Words can appear in any
+order. Filter to **Added or moved** to inspect new work, or **Errors or notes**
+to check flagged rooms. Press Enter to open the selected room.
+**Save full review…** always includes every room in the book.
+
+To start at a particular room, use its exact key from the review.
+
+```sh
+python swg-tests.py decorate gui book.json --room studio/room2
+```
+
+The rest of the book stays open in its original order. A mistyped key stops
+the command before it opens a window.
+
 ## Place a lamp and copy its table
 
 Choose **New…**. In **Catalog**, use **Add piece** to add a square table,

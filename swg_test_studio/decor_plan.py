@@ -223,6 +223,14 @@ def rooms(data, proposal=None):
     return result
 
 
+def room_index(plans, address):
+    """Resolve an exact site/room without removing the rest of the book."""
+    for index, room in enumerate(plans):
+        if f"{room['site']}/{room['room']}" == address:
+            return index
+    raise ValueError("Unknown building/room. Run review to see all exact keys.")
+
+
 def blank(title="New room", width=10, depth=8, *, floor=0, site="studio", room="room1"):
     x, z = number(width, 200) / 2, number(depth, 200) / 2
     if min(x, z) < 0.1:

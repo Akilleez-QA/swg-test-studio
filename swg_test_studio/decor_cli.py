@@ -25,6 +25,7 @@ def commands(root):
     tools = child.add_subparsers(dest="tool", required=True)
     gui = tools.add_parser("gui", help="Open the decoration workbench")
     gui.add_argument("path", type=Path, nargs="?")
+    gui.add_argument("--room", help="Open at an exact building/room key, keeping the entire book")
     _catalog(gui, optional=True)
     example = tools.add_parser("example", help="Write an editable blockout workshop")
     _out(example)
@@ -102,7 +103,7 @@ def _rows(args):
 def run(args, emit):
     if args.tool == "gui":
         from .decor_view import launch
-        launch(args.path, args.catalog, args.bounds, args.profile, args.aliases)
+        launch(args.path, args.catalog, args.bounds, args.profile, args.aliases, room=args.room)
         return 0
     if args.tool == "search":
         from .decor_catalog import search
@@ -158,9 +159,7 @@ def run(args, emit):
         emit(result)
         return 1 if result["errors"] else 0
     if args.tool == "export" and args.room is not None:
-        plans = [p for p in plans if f"{p['site']}/{p['room']}" == args.room]
-        if not plans:
-            raise ValueError("Unknown building/room. Run review to see all exact keys.")
+        plans = [plans[plan.room_index(plans, args.room)]]
     if args.tool in ("repeat", "lineup", "add"):
         from .decor_brush import arrange, stamp
         if len(plans) != 1:

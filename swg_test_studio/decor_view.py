@@ -69,6 +69,7 @@ class Decorator:
             fill="x", padx=14, pady=(6, 8))
         root.bind("<Control-s>", lambda e: self.run(self.save))
         root.bind("<Control-o>", lambda e: self.run(self.open))
+        root.bind("<Control-g>", lambda _: self.run(self.review))
         root.bind("<Control-z>", lambda e: self.run(self.undo))
         root.bind("<Control-y>", lambda e: self.run(lambda: self.undo(True)))
         root.bind("<Destroy>", self._destroy, add=True)
@@ -718,7 +719,7 @@ class Decorator:
                                              columns=int(form["columns"]), gap=float(form["gap"])))
 
     def review(self):
-        if not self.ready():
+        if self.root.grab_current() is not None or not self.ready():
             return
         reports = [model.report(plan) for plan in self.draft.plans]
         box = tk.Toplevel(self.root)
@@ -734,12 +735,47 @@ class Decorator:
         ttk.Label(shell, text=summary, font=("Segoe UI", 14, "bold")).pack(anchor="w")
         ttk.Label(shell, text="Local checks only. Verify the selected templates, floor and clearance on the test server.",
                   style="RoomHint.TLabel").pack(anchor="w", pady=(4, 12))
+        filters = _bar(shell, pady=(0, 10))
+        ttk.Label(filters, text="Find room or item").pack(side="left", padx=(0, 7))
+        query = tk.StringVar(box)
+        entry = ttk.Entry(filters, textvariable=query)
+        entry.pack(side="left", fill="x", expand=True)
+        scope = ttk.Combobox(filters, state="readonly", width=18,
+                             values=("All rooms", "Added or moved", "Errors or notes"))
+        scope.current(0)
+        scope.pack(side="left", padx=10)
+        counter = ttk.Label(filters, width=16, anchor="e")
+        counter.pack(side="right")
         tree = table(shell, [("Room", 320), ("Total", 64), ("Moved", 68), ("Added", 68), ("Errors", 68), ("Notes", 66)])
-        for i, (p, r) in enumerate(zip(self.draft.plans, reports)):
-            tree.insert("", "end", iid=str(i), values=(_room(p), r["pieces"], r["moved"],
-                                                        r["added"], r["errors"], r["warnings"]))
-        tree.selection_set(str(self.draft.index))
-        tree.see(str(self.draft.index))
+        # Keep the original indices as row IDs, even for a single result.
+        texts = []
+        for plan in self.draft.plans:
+            fields = (str(item.get(k, "")) for item in plan["items"]
+                      for k in ("key", "label", "template", "group", "model"))
+            texts.append(" ".join((_room(plan), *fields)).casefold())
+
+        def refresh(*_):
+            terms = query.get().casefold().split()
+            mode = scope.current()
+            current = next(iter(tree.selection()), str(self.draft.index))
+            tree.delete(*tree.get_children())
+            for i, r in enumerate(reports):
+                if mode == 1 and not (r["added"] or r["moved"]):
+                    continue
+                if mode == 2 and not (r["errors"] or r["warnings"]):
+                    continue
+                if all(word in texts[i] for word in terms):
+                    tree.insert("", "end", iid=str(i), values=(_room(self.draft.plans[i]), r["pieces"],
+                                                               r["moved"], r["added"], r["errors"], r["warnings"]))
+            rows = tree.get_children()
+            counter.configure(text=f"{len(rows):,} of {len(reports):,}")
+            open_button.state(["!disabled" if rows else "disabled"])
+            if rows:
+                target = current if current in rows else rows[0]
+                tree.selection_set(target)
+                tree.focus(target)
+                tree.see(target)
+
         row = _bar(shell, pady=(12, 0))
 
         def go():
@@ -757,24 +793,35 @@ class Decorator:
                 self.status.set(f"Saved design review to {Path(path).name}")
                 box.destroy()
 
-        self.button(row, "Open selected room", go, accent=True)
+        open_button = self.button(row, "Open selected room", go, accent=True)
         self.button(row, "Save full review…", write, padx=5)
         self.button(row, "Close", box.destroy, side="right")
         tree.bind("<Double-1>", lambda _: go())
+        tree.bind("<Return>", lambda _: go())
+        entry.bind("<Return>", lambda _: go())
+        box.bind("<Escape>", lambda _: box.destroy())
+        scope.bind("<<ComboboxSelected>>", refresh)
+        watch(box, query, refresh)
+        refresh()
         box.transient(self.root)
         box.grab_set()
+        entry.focus_set()
 
     def rehearse(self):
         if self.server and self.ready():
             self.server(self.root, self.draft.plan)
 
 
-def launch(path=None, catalog=None, bounds=None, profile="35", aliases=None, *, server=None):
+def launch(path=None, catalog=None, bounds=None, profile="35", aliases=None, *, server=None, room=None):
     plans = model.rooms(model.read_data(path)) if path else None
+    index = model.room_index(plans or [], room) if room is not None else 0
     root = tk.Tk()
     if "clam" in ttk.Style(root).theme_names():
         ttk.Style(root).theme_use("clam")
     editor = Decorator(root, plans=plans, server=server)
+    if plans:
+        editor.switch(index)
+        editor.status.set(f"Opened {counted(len(plans), 'room')}. Use Ctrl+G to find rooms and items.")
     if catalog:
         editor.load(catalog, bounds, profile, aliases)
     root.mainloop()
