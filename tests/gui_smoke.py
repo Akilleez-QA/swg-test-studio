@@ -7,6 +7,7 @@ import sys
 from types import SimpleNamespace
 from unittest.mock import patch
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from build_release import EXAMPLES
 from swg_test_studio.collection import Collection, export_regression
 from swg_test_studio.gui import Studio
 from swg_test_studio.store import write_json
@@ -25,7 +26,7 @@ with tempfile.TemporaryDirectory() as workspace:
             return popup.called
 
         root.update_idletasks()
-        assert len(app.tree.get_children()) == 10
+        assert set(app.tree.get_children()) == {f'example:{name}' for name in EXAMPLES}
         assert app.tree.selection() == ("example:login_relogin",)
         assert app.tree.heading("#0", "text") == "Result"
         assert app.tree.heading("title", "text") == "Test"
@@ -119,10 +120,10 @@ with tempfile.TemporaryDirectory() as workspace:
             app.test_menu.invoke("Copy example…")
         assert app.current()["id"] == "my_ord_trip"
         assert app.library.get("my_ord_trip")["steps"] == app.library.get("ord_round_trip")["steps"]
-        assert len(app.tree.get_children()) == 11
+        assert len(app.tree.get_children()) == len(EXAMPLES) + 1
         (Path(workspace) / "suites" / "broken.json").write_text("{", encoding="utf-8")
         app.refresh()
-        assert len(app.tree.get_children()) == 11
+        assert len(app.tree.get_children()) == len(EXAMPLES) + 1
         assert "broken.json" in app.status.get()
         app.tree.selection_set("example:terminal_journey")
         app.open_selected()
@@ -146,7 +147,7 @@ with tempfile.TemporaryDirectory() as workspace:
         path = export_regression(checkout, Path(workspace) / "regression.json")
         with patch("swg_test_studio.gui.filedialog.askopenfilename", return_value=str(path)):
             app.import_suite()
-        assert len(app.tree.get_children()) == 11
+        assert len(app.tree.get_children()) == len(EXAMPLES) + 1
         assert open_context("driver:driver_unit")
         labels = [app.test_menu.entrycget(index, "label") for index in range(app.test_menu.index("end") + 1)
                   if app.test_menu.type(index) != "separator"]
@@ -177,8 +178,8 @@ with tempfile.TemporaryDirectory() as workspace:
         app.save()
         app.close_collection()
         app.open_collection(copy)
-        assert len(app.tree.get_children()) == 12
-        assert len(Collection(path).list()) == 11
+        assert len(app.tree.get_children()) == len(EXAMPLES) + 2
+        assert len(Collection(path).list()) == len(EXAMPLES) + 1
         app.tree.selection_set("studio:my_login_test")
         app.open_selected()
         assert app.current()["review"]["approved"]
