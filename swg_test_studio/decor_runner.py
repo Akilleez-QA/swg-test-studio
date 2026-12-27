@@ -266,8 +266,7 @@ class _Rehearsal:
         for args in self.ordered:
             self.place(args)
         self.tagged(self.scenario, self.created)
-        expected = {oid: (self.cell, template) for oid, template in self.created.items()}
-        _require(self.contents() == self.original | expected, "applied-contents")
+        self.confirm_contents("applied-contents")
         # Later placements can displace earlier ones. Count each piece only
         # after its second read, in the same order as the acknowledged creates.
         for oid, args in zip(self.created, self.ordered, strict=True):
@@ -276,6 +275,14 @@ class _Rehearsal:
         self.result["pose_verified"] = True
         self.result["applied"] = True
 
+    def confirm_contents(self, reason):
+        # An incomplete census or another player invalidates exclusive access.
+        # Do not let a later successful tag lookup erase that uncertainty.
+        self.membership_uncertain = True
+        expected = {oid: (self.cell, template) for oid, template in self.created.items()}
+        _require(self.contents() == self.original | expected, reason)
+        self.membership_uncertain = False
+
     def finish(self):
         # scenarioEnd clears bot-wide vars and snapshots and destroys every
         # reachable tag for this name. Never adopt an unacknowledged ID, even
@@ -283,6 +290,9 @@ class _Rehearsal:
         _require(not self.membership_uncertain, "unconfirmed-membership")
         self.baseline(self.scenario)
         self.tagged(self.scenario, self.created)
+        # A full pose pass may have elapsed since the last room census.
+        self.owner()
+        self.confirm_contents("pre-cleanup-contents")
         self.cleanup["attempted"] = True
         ended, _ = self.request("scenarioEnd", self.scenario)
         _match(ended, scenario=self.scenario, scene=self.scene, was_open="true", open=_NONE,

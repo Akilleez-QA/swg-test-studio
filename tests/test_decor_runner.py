@@ -117,7 +117,7 @@ class Rehearsal(unittest.TestCase):
             "inspect", "structure", "cells", "contents", "scenarioList", "scenarioBaseline",
             "scenarioBegin", "scenarioBaseline", "scenarioList", "createInCell", "scenarioPose",
             "createInCell", "scenarioPose", "scenarioList", "contents", "scenarioPose", "scenarioPose",
-            "scenarioBaseline", "scenarioList", "scenarioEnd",
+            "scenarioBaseline", "scenarioList", "inspect", "structure", "cells", "contents", "scenarioEnd",
             "scenarioBaseline", "scenarioList", "inspect", "structure", "cells", "contents"])
         for options in bot.calls:
             op = options["op"]
@@ -238,7 +238,7 @@ class Rehearsal(unittest.TestCase):
                 self.assertFalse(result["ok"] or result["restored"])
         for replacement in (f"lobby,9998,{TABLE}", f"lobby,8146,{CHAIR}", f"{ROOM},8146,{TABLE}"):
             def different(op, n, reply, replacement=replacement):
-                if op == "contents" and n == 3:
+                if op == "contents" and n == 4:
                     reply["rows"][0] = replacement
             result = run(Fixture(different))
             self.assertEqual(result["cleanup"]["status"], "restoration-mismatch")
@@ -293,9 +293,25 @@ class Rehearsal(unittest.TestCase):
             result = run(bot)
             self.assertFalse(result["applied"] or result["restored"] or result["cleanup"]["attempted"])
             self.assertNotIn("scenarioEnd", bot.ops)
-        result = run(edit("contents", 2, rows="0"))
-        self.assertFalse(result["applied"])
-        self.assertTrue(result["restored"], result)
+        bot = edit("contents", 2, rows="0")
+        result = run(bot)
+        self.assertFalse(result["applied"] or result["restored"])
+        self.assertEqual(result["cleanup"]["status"], "unconfirmed-membership")
+        self.assertNotIn("scenarioEnd", bot.ops)
+
+    def test_another_player_or_changed_owner_blocks_cleanup(self):
+        for index in (2, 3):
+            def arrive(op, n, reply):
+                if op == "contents" and n == index:
+                    reply["rows"].append(f"{ROOM},75590,object/creature/player/human_male.iff")
+                    reply["fields"]["rows"] = str(len(reply["rows"]))
+            bot = Fixture(arrive)
+            report = run(bot)
+            self.assertFalse(report["ok"] or report["cleanup"]["attempted"])
+            self.assertNotIn("scenarioEnd", bot.ops)
+        bot = edit("inspect", 2, yaw="22")
+        self.assertFalse(run(bot)["ok"])
+        self.assertNotIn("scenarioEnd", bot.ops)
 
     def test_unknown_tag_blocks_end_as_soon_as_it_is_seen(self):
         for read in (2, 3, 4):  # newly open, arranged, pre-cleanup
@@ -359,7 +375,7 @@ class Rehearsal(unittest.TestCase):
                     reply["rows"][0] = replacement
             result = run(Fixture(alter))
             self.assertFalse(result["ok"])
-            self.assertEqual(result["restored"], (key, index) == ("contents", 2))
+            self.assertFalse(result["restored"] or result["cleanup"]["attempted"])
 
     def test_lost_reply_cleanup_and_privacy(self):
         for point in ["inspect", "scenarioBegin", "createInCell", "scenarioPose", "scenarioEnd"]:
@@ -520,7 +536,8 @@ _END = (
 )
 _INITIAL = [_INSPECT, _OWNER, _ROOMS, _BEFORE, _EMPTY, _CLEAN]
 _ARRANGE = [_BEGIN, _OPEN, _EMPTY.replace("open=none", "open=room_01"), _CREATE]
-_PRE_END = [*_INITIAL, *_ARRANGE, _POSE, _TAG, _AFTER, _POSE, _OPEN, _TAG]
+_CONFIRM = [_OPEN, _TAG, _INSPECT, _OWNER, _ROOMS, _AFTER]
+_PRE_END = [*_INITIAL, *_ARRANGE, _POSE, _TAG, _AFTER, _POSE, *_CONFIRM]
 _RESTORE = [_END, _CLEAN, _EMPTY, _INSPECT, _OWNER, _ROOMS, _BEFORE]
 _WIRE = [*_PRE_END, *_RESTORE]
 
@@ -573,8 +590,9 @@ class WireReplies(unittest.TestCase):
         self.assertEqual(commands[10][2:], [SCENARIO, "99001"])
         self.assertEqual(commands[13], commands[10])
         self.assertEqual(commands[15][0], "scenarioList")
-        self.assertEqual(commands[16][0], "scenarioEnd")
-        self.assertEqual(commands[16][2:], [SCENARIO])
+        self.assertEqual([row[0] for row in commands[16:20]], ["inspect", "structure", "cells", "contents"])
+        self.assertEqual(commands[20][0], "scenarioEnd")
+        self.assertEqual(commands[20][2:], [SCENARIO])
 
     def test_opaque_percent_encoded_fields_stay_literal(self):
         encoded = _INSPECT.replace("trader_1a", "craft%2Btest%20role%2C1")
@@ -618,7 +636,7 @@ class WireReplies(unittest.TestCase):
             ("agent_scenario=out-of-scope reason=not-loaded object=99001", "out-of-scope"),
         ]:
             with self.subTest(status=status):
-                result, _ = self.replay([*_INITIAL, *_ARRANGE, pose, _OPEN, _TAG, *_RESTORE])
+                result, _ = self.replay([*_INITIAL, *_ARRANGE, pose, *_CONFIRM, *_RESTORE])
                 self.assertNotEqual(result["status"], "verified")
                 self.assertEqual(result["status"], status)
                 self.assertTrue(result["restored"])
