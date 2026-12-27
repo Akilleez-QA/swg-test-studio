@@ -706,16 +706,28 @@ def run_suite(suite, env, workspace, emit=print, launcher=None):
                 try:
                     held_cleanup()
                 except Exception as exc:
+                    report["passed"] = False
+                    report.setdefault("error", "Held session cleanup failed")
                     report["held_cleanup_error"] = type(exc).__name__ + ": " + str(exc)
             write_json(output / "result.json", report)
-            xml = ET.Element("testsuite", name=suite["id"], tests=str(len(manifest["tests"])),
-                             failures=str(sum(not r["passed"] for r in report["cases"])))
-            for case in manifest["tests"]:
-                row = next((r for r in report["cases"] if r["id"] == case["id"]), None)
+            tests = manifest["tests"]
+            rows = {row["id"]: row for row in report["cases"]}
+            failures = sum(not row["passed"] for row in rows.values())
+            # A run can fail before the first case or after the last. Preserve
+            # each real outcome and give case-based readers one failure to see.
+            run_failure = not report["passed"] and failures == 0
+            xml = ET.Element("testsuite", name=suite["id"], tests=str(len(tests) + int(run_failure)),
+                             failures=str(failures + int(run_failure)), skipped=str(len(tests) - len(rows)))
+            for case in tests:
+                row = rows.get(case["id"])
                 node = ET.SubElement(xml, "testcase", name=case["id"], time=str(row.get("seconds", 0) if row else 0))
                 if row is None:
                     ET.SubElement(node, "skipped", message="Previous case failed or run interrupted")
                 elif not row["passed"]:
                     ET.SubElement(node, "failure", message="See retained case log")
+            if run_failure:
+                # Brackets cannot occur in a case ID. Keep exception details local.
+                node = ET.SubElement(xml, "testcase", name="[run]", classname="swg_test_studio", time="0")
+                ET.SubElement(node, "failure", message="Studio run failed outside a test case. See result.json.")
             ET.ElementTree(xml).write(output / "junit.xml", encoding="utf-8", xml_declaration=True)
         return {"event": "run_finished", "passed": report["passed"], "operation": operation, "evidence": str(output)}

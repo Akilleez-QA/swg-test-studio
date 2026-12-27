@@ -134,15 +134,21 @@ def write_report(root, prepared, results, completed, workers):
     report = {"schema_version": 1, "passed": passed, "interrupted": not completed,
               "max_workers": workers, "runs": rows}
     write_json(root / "batch-result.json", report)
-    junit = ET.Element("testsuite", name="swg_test_studio_batch", tests=str(len(rows)),
-                       failures=str(sum(not row["passed"] and not row.get("skipped") for row in rows)),
+    failures = sum(not row["passed"] and not row.get("skipped") for row in rows)
+    # Interruption can leave only passed and skipped suites, even after the last result.
+    batch_failure = not passed and failures == 0
+    junit = ET.Element("testsuite", name="swg_test_studio_batch", tests=str(len(rows) + int(batch_failure)),
+                       failures=str(failures + int(batch_failure)),
                        skipped=str(sum(bool(row.get("skipped")) for row in rows)))
     for row in rows:
         case = ET.SubElement(junit, "testcase", name=row["id"], classname=row["suite"])
         if row.get("skipped"):
             ET.SubElement(case, "skipped", message="Batch interrupted before the suite started")
         elif not row["passed"]:
-            ET.SubElement(case, "failure", message=row.get("error", "See the suite's retained logs"))
+            ET.SubElement(case, "failure", message="See batch-result.json and the retained suite logs.")
+    if batch_failure:
+        case = ET.SubElement(junit, "testcase", name="[batch]", classname="swg_test_studio")
+        ET.SubElement(case, "failure", message="Studio batch did not complete. See batch-result.json.")
     ET.ElementTree(junit).write(root / "batch-junit.xml", encoding="utf-8", xml_declaration=True)
     return {"event": "batch_finished", "passed": passed, "interrupted": not completed, "evidence": str(root)}
 
