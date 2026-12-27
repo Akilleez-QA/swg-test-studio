@@ -549,6 +549,9 @@ def held_launcher(env, bindings, output, driver):
     driver.run(["docker", "cp", str(binary), container + ":" + destination + "/driver"])
     driver.run(["docker", "exec", container, "chmod", "700", destination + "/driver"])
 
+    # A released role can be held again within the same run. Keep its earlier evidence.
+    launches = dict.fromkeys(bots, 0)
+
     def launch(role):
         bot = bots[role]
         driver.unloaded(project, bot)
@@ -559,8 +562,10 @@ def held_launcher(env, bindings, output, driver):
                           f"character={bot['character']}\n{companions}ship=\ncreate=false\n"
                           f"timeoutSeconds={HELD_LIFETIME}\n")
         driver.run(["docker", "cp", str(config), container + ":" + destination + "/" + role + ".cfg"])
+        launches[role] += 1
+        suffix = "" if launches[role] == 1 else f"-{launches[role]}"
         peer = HeldPeer(role, ["docker", "exec", "-i", "-e", "LD_LIBRARY_PATH=" + profile.library_path, container,
-                               destination + "/driver", destination + "/" + role + ".cfg"], output / ("held-" + role + ".log"))
+                               destination + "/driver", destination + "/" + role + ".cfg"], output / f"held-{role}{suffix}.log")
         try:
             scene = peer.wait(lambda e: e["event"] == "scene_ready", after=0, timeout=HELD_LOGIN_TIMEOUT,
                               describe="scene_ready")
