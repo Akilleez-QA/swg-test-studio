@@ -68,3 +68,47 @@ The reviewer sends no input and cannot authenticate the adapter. The live
 operator must stop before submission if focus, draft or side effects are
 uncertain. If a submission might have reached the client, inspect the
 existing result before considering another action.
+
+## Check a roster or highlight while it settles
+
+A roster can still be painting when its character becomes available. A
+highlight can lag behind a pointer move. Review these transitions separately
+from chat. Use the passive [settling helper](../swg_test_studio/web_fleet/settle.mjs)
+with observations from a trusted adapter.
+
+```js
+import { settleWindow } from "./swg_test_studio/web_fleet/settle.mjs";
+
+const window = settleWindow(plan, anchor);
+let decision;
+for (const sample of recordedSamples) {
+  decision = window.observe(sample);
+  if (decision.status !== "pending") break;
+}
+if (!decision || decision.status === "pending") decision = window.finish();
+```
+
+* Freeze one plan per check. Include the pinned `run`, `sha256`, `case`,
+  `actor`, `surface` and `controller` above, the `target` (`roster` or
+  `highlight`), and the expected cumulative `inputs` and `submits` for the
+  attempt. Each submission counts as an input. Allow at most one submission.
+* Record a fresh anchor at `step` 0 and every subsequent observation at
+  consecutive steps. Each record repeats the plan fields, replacing
+  `actor` with the independently verified `selected` actor. Include `acks`
+  for the number of acknowledged inputs. All counts must match the plan
+  throughout the window, with one acknowledgement per issued input.
+* Include monotonic integer `ms`, the selected client's positive engine
+  `count` and renderer `draws`. All must advance. Set `clean` to true only
+  with continuous ownership, the same selected control and actor, balanced
+  input events and no unexpected UI changes, including between captures.
+  The login probe's frame count alone cannot establish these conditions.
+* Set `view` to `match` for the exact expected state. Use `settling` only for
+  a recognized transition on that same target. Unknown identity, a changed
+  selection or a lost control must stop the check.
+
+Use a maximum of eight observations within 3,000 ms of the anchor. The
+adapter enforces its own capture deadline and calls `finish()` on interruption.
+Two consecutive matches after the anchor yield `settled`. Any hold ends
+that attempt. Invalid plans or anchors throw. Keep the full trace, including
+any earlier failure. The helper never retries a click or submission and gives
+no permission for further input. Verify game results separately.
