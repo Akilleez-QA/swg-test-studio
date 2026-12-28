@@ -113,6 +113,45 @@ that attempt. Invalid plans or anchors throw. Keep the full trace, including
 any earlier failure. The helper never retries a click or submission and gives
 no permission for further input. Verify game results separately.
 
+## Review the tutorial checkbox under the game cursor
+
+During character creation the pointer can hide part of the check mark.
+The empty surname field can also show a blinking caret. To review one
+recorded attempt, use the passive [checkbox helper](../swg_test_studio/web_fleet/tutorial.mjs)
+with the same pinned highlight plan, zero submissions and the input count
+immediately before aiming.
+
+```js
+import { reviewTutorialToggle } from "./swg_test_studio/web_fleet/tutorial.mjs";
+
+const decision = reviewTutorialToggle(plan, records);
+```
+
+Record three consecutive windows on the same form, each with one
+`settling` anchor and exactly two new `match` samples. Keep the nine
+records in order. Restart `step` at zero for each anchor. Continue the
+clock and counters across windows with at most 3,000 ms between them.
+The anchor adds `action`. The two samples add `cursor`, `mark`, `source`
+and `surname` to the [highlight fields](#check-a-roster-or-highlight-while-it-settles).
+
+| Anchor action | Extra acknowledged inputs since inspection | Cursor | Mark | Source |
+| --- | ---: | --- | --- | --- |
+| `inspect` | 0 | `away` | `checked` | `null` |
+| `aim` | 1 | `over` | `exposed` | Final inspection frame count |
+| `toggle-park` | 3 | `away` | `clear` | Same inspection frame count |
+
+The adapter verifies a single aim, one balanced click and one move away.
+Count a complete click once. Keep the original checked frame privately.
+Require the same panel, unchanged given name and either a `blank` surname
+or the exact calibrated `caret`. Hold on partial strokes or any extra ink.
+Use `exposed` only when the pointer matches the target and the visible
+parts of the tick match that original frame. Verify the whole glyph again
+after parking. A covered glyph alone cannot establish its initial state.
+
+A hold ends the attempt. Preserve the failed phase without replaying any
+input. A settled review only describes the checkbox. Verify character
+creation and entry into the world independently.
+
 ## Read a slow draft before pressing Enter
 
 In one run, five of nine attempts stopped at the slash and one at the
