@@ -24,6 +24,7 @@ _EVENTS = {
     "assigned": (),
     "claimed": (),
     "implemented": ("targets", "game"),
+    "corrected": ("targets", "game"),
     "rechecked": ("targets", "game"),
     "tested": ("targets", "game"),
     "retested": ("targets", "game"),
@@ -42,7 +43,7 @@ _NEXT = {
 _REVIEW_NEXT = {
     "implemented": ("committed", "rechecked"),
     "committed": ("pushed", "rechecked"),
-    "commented": ("updated",),
+    "commented": ("updated", "corrected"),
 }
 
 
@@ -133,12 +134,21 @@ def _prior(prior, current):
     return {"claimed_ms": prior["claimed_ms"], "evidence_sha256": _digest(prior["evidence_sha256"], 64)}
 
 
+def _matches(target):
+    return [entry["commit"] for entry in target.get("supersedes", ())]
+
+
+def _superseded(target, sha):
+    return any(sha in (entry["commit"], entry.get("base")) for entry in target.get("supersedes", ()))
+
+
 def _remote(row, target):
     """Require an explicit reachability check if another push has advanced the branch."""
     head = _digest(row["remote_head"])
+    _check(not _superseded(target, head), "An earlier publication cannot prove the new commit")
     proof = {"verified_head": head}
     if head != target["commit"]:
-        _check("equivalent" in target or head != target["base"],
+        _check(head != target.get("base") or "equivalent" in target,
                "The parent of a new commit cannot prove its publication")
         proof["ancestry_sha256"] = _digest(row.get("ancestry_sha256"), 64)
     else:
@@ -146,7 +156,26 @@ def _remote(row, target):
     return proof
 
 
-def _targets(rows, previous):
+def _correction(row, old, target):
+    """Review a new tree against the last published change on this branch."""
+    history = old.get("supersedes", [])
+    if "published" in old:
+        # An equivalent tree may have been found below the then-current tip.
+        # Only a newly recorded commit has a known parent.
+        prior = {k: old[k] for k in ("commit", "tree")}
+        if "equivalent" not in old:
+            prior["base"] = old["base"]
+        history = [prior, *history]
+    target["supersedes"] = history
+    _check("equivalent" not in row and row["matching_commits"] == _matches(target),
+           "Reconcile the complete published history before making a correction")
+    _check(all(target["tree"] != t["tree"] and target["base"] != t.get("base") for t in history)
+           and target["base"] not in _matches(target)[1:], "An earlier release cannot replace the current fix")
+    target["prior_remote"] = _remote(row, history[0])
+    return target
+
+
+def _targets(rows, previous, *, correction=False):
     """Recheck the full target set. Retain verified publications across branch changes."""
     _check(isinstance(rows, list) and 1 <= len(rows) <= 32, "Supply the release targets")
     targets = {}
@@ -166,7 +195,10 @@ def _targets(rows, previous):
             _check(old and row["branch"] == old["branch"], "The release target changed")
             target["tree"] = _digest(row["tree"])
             if "published" in old:
-                _check("equivalent" not in row and row["matching_commits"] == [old["commit"]]
+                if correction and target["tree"] != old["tree"]:
+                    targets[name] = _correction(row, old, target)
+                    continue
+                _check("equivalent" not in row and row["matching_commits"] == [old["commit"], *_matches(old)]
                        and target["tree"] == old["tree"], "Previously pushed work needs reconciliation")
                 targets[name] = {k: v for k, v in old.items() if k != "ancestry_sha256"}
                 targets[name].update(_remote(row, old))
@@ -177,6 +209,9 @@ def _targets(rows, previous):
             # to create a second copy of an already recorded local commit.
             if head == old["base"] and target["tree"] == old.get("tree"):
                 target = old
+            if "supersedes" in old:
+                targets[name] = _correction(row, old, target)
+                continue
         _check("ancestry_sha256" not in row, "Verify ancestry only on a remote publication readback")
         if "equivalent" in row:
             match = row["equivalent"]
@@ -195,6 +230,9 @@ def _targets(rows, previous):
                    "Review existing commits before proceeding")
         targets[name] = target
     _check(not previous or targets.keys() == previous.keys(), "A release target is missing")
+    if correction:
+        _check(sum("published" not in t for t in targets.values()) == 1,
+               "Review exactly one changed repository per correction")
     return targets
 
 
@@ -222,12 +260,12 @@ def _game(game, *, review):
 
 def _check_history(db, state):
     """Keep the acceptance count fixed and prevent replay of superseded reports."""
-    if state["event"] not in ("rechecked", "retested", "updated"):
+    if state["event"] not in ("rechecked", "retested", "updated", "corrected"):
         return
     game = state["game"]
     # A branch recheck can carry forward only the current, unchanged evidence.
     # Read inside the write transaction, including receipts from earlier versions.
-    current = state["event"] != "updated"
+    current = state["event"] in ("rechecked", "retested")
     rows = db.execute("SELECT snapshot FROM history WHERE ticket=? ORDER BY revision DESC",
                       (state["key"],))
     for row in rows:
@@ -255,7 +293,8 @@ def _publication(state, event, row):
     _check(target and row["branch"] == target["branch"], "Unexpected repository or branch")
     sha = _digest(row["commit"])
     if commit:
-        _check("commit" not in target and row["matching_commits"] == [] and sha != target["base"]
+        _check("commit" not in target and row["matching_commits"] == _matches(target)
+               and not _superseded(target, sha) and sha != target["base"]
                and row["parent"] == row["remote_head"] == target["base"] and row["tree"] == target["tree"],
                "Recheck the upstream tip, existing commits and exact reviewed tree before publishing")
         target["commit"] = sha
@@ -293,9 +332,11 @@ def _advance(state, receipt, now, holds):
         event = "claimed"
     if event == "reserve":
         state["targets"] = _targets(receipt["targets"], None)
-    if event in ("implemented", "rechecked", "tested", "retested"):
-        review = event in ("implemented", "rechecked")
-        targets = _targets(receipt["targets"], state["targets"])
+    if event in ("implemented", "corrected", "rechecked", "tested", "retested"):
+        review = event in ("implemented", "corrected", "rechecked")
+        targets = _targets(receipt["targets"], state["targets"], correction=event == "corrected")
+        if event == "corrected":
+            del state["comment_id"]
         state["targets"] = targets
         state["game"] = _game(receipt["game"], review=review)
         state["stage"] = "implemented" if review else "tested"
