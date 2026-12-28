@@ -23,19 +23,40 @@ _EVENTS = {
     "adopt": ("targets", "prior"),
     "assigned": (),
     "claimed": (),
+    "implemented": ("targets", "game"),
+    "rechecked": ("targets", "game"),
     "tested": ("targets", "game"),
     "retested": ("targets", "game"),
     "committed": ("target",),
     "pushed": ("target",),
     "commented": ("comment_id", "commits", "evidence_sha256"),
+    "updated": ("comment_id", "commits", "evidence_sha256", "test_status", "game"),
     "done": ("comment_id",),
 }
 _NEXT = {
     None: ("reserve", "adopt"), "reserve": ("assigned", "claimed"), "assigned": ("claimed",),
-    "claimed": ("tested",), "tested": ("committed", "retested"),
+    "claimed": ("implemented", "tested"), "tested": ("committed", "retested"),
     "committed": ("pushed", "retested"), "pushed": ("commented",),
     "commented": ("done",), "done": (),
 }
+_REVIEW_NEXT = {
+    "implemented": ("committed", "rechecked"),
+    "committed": ("pushed", "rechecked"),
+    "commented": ("updated",),
+}
+
+
+def _next(state):
+    """An explicit test status fixes the review route for the rest of this claim."""
+    stage = state.get("stage")
+    if "status" in state.get("game", {}) and stage in _REVIEW_NEXT:
+        return _REVIEW_NEXT[stage]
+    return _NEXT[stage]
+
+
+def _current(state):
+    # Advertise both choices on older claims without modifying a historical snapshot.
+    return dict(state, next=list(_next(state)))
 
 
 def _check(condition, message):
@@ -86,7 +107,9 @@ def _readback(jira, event, now, previous):
     actor = _identity(jira["current_user_id"])
     assigned = _identity(jira["assignee_id"]) if jira["assignee_id"] is not None else None
     _check(event == "reserve" or assigned == actor, "Jira has not confirmed assignment to the connected account")
+    scope = hashlib.sha256(json.dumps([kind, summary], separators=(",", ":")).encode()).hexdigest()
     return {"key": _key(jira["key"]), "issue_id": _number(jira["issue_id"]), "account_sha256": actor,
+            "scope_sha256": scope,
             "read_ms": when, "status": expected, "assigned_to_me": assigned == actor}
 
 
@@ -124,7 +147,7 @@ def _remote(row, target):
 
 
 def _targets(rows, previous):
-    """Recheck full target set after testing. A partial push survives a retest."""
+    """Recheck the full target set. Retain verified publications across branch changes."""
     _check(isinstance(rows, list) and 1 <= len(rows) <= 32, "Supply the release targets")
     targets = {}
     for row in rows:
@@ -149,7 +172,7 @@ def _targets(rows, previous):
                 targets[name].update(_remote(row, old))
                 continue
             _check("equivalent" in old or head != old.get("commit"),
-                   "The pending commit is already on the branch. Verify its publication before retesting")
+                   "The pending commit is already on the branch. Verify its publication first")
             # A renewed test on unchanged content must never ask the operator
             # to create a second copy of an already recorded local commit.
             if head == old["base"] and target["tree"] == old.get("tree"):
@@ -165,7 +188,7 @@ def _targets(rows, previous):
                    and ("commit" not in old or old["commit"] == sha), "Resolve the existing change first")
             target["equivalent"] = match
             if previous:
-                _check(tree == target["tree"], "Test the exact existing Git tree")
+                _check(tree == target["tree"], "Review the exact existing Git tree")
                 target["commit"] = sha
         else:
             _check("equivalent" not in old and row["matching_commits"] == [],
@@ -175,12 +198,24 @@ def _targets(rows, previous):
     return targets
 
 
-def _game(game):
-    exact(game, ("implementation_complete", "kind", "required", "passed", "failed", "evidence_sha256"), "game")
+def _game(game, *, review):
+    fields = ("implementation_complete", "kind", "required", "passed", "failed", "evidence_sha256")
+    exact(game, fields + (("status",) if review else ()), "game")
     _check(game["implementation_complete"] is True and game["kind"] == "in-game"
            and all(type(game[k]) is int for k in ("required", "passed", "failed"))
-           and game["required"] == game["passed"] > 0 and game["failed"] == 0,
-           "Complete the implementation and pass every required in-game check first")
+           and game["required"] > 0 and min(game["passed"], game["failed"]) >= 0
+           and game["passed"] + game["failed"] <= game["required"],
+           "Confirm a complete implementation and supply valid in-game check counts")
+    if review:
+        if game["failed"]:
+            status = "failed"
+        elif game["passed"] == game["required"]:
+            status = "passed"
+        else:
+            status = "partial" if game["passed"] else "untested"
+        _check(game["status"] == status, "The reported test status must match the in-game check counts")
+    else:
+        _check(game["passed"] == game["required"], "Pass every in-game check for the tested workflow")
     _digest(game["evidence_sha256"], 64)
     return game
 
@@ -198,7 +233,7 @@ def _publication(state, event, row):
     if commit:
         _check("commit" not in target and row["matching_commits"] == [] and sha != target["base"]
                and row["parent"] == row["remote_head"] == target["base"] and row["tree"] == target["tree"],
-               "Recheck the upstream tip, existing commits and exact tested tree before publishing")
+               "Recheck the upstream tip, existing commits and exact reviewed tree before publishing")
         target["commit"] = sha
     else:
         _check("published" not in target and sha == target["commit"],
@@ -213,41 +248,61 @@ def _publication(state, event, row):
 def _advance(state, receipt, now, holds):
     event = receipt.get("event") if isinstance(receipt, dict) else None
     _check(isinstance(event, str) and event in _EVENTS, "Unknown ticket event")
-    exact(receipt, ("event", "revision", "worker", "jira", *_EVENTS[event]), "ticket receipt")
+    review = "status" in state.get("game", {})
+    extra = ("test_status",) if review and event == "commented" else ()
+    exact(receipt, ("event", "revision", "worker", "jira", *_EVENTS[event], *extra), "ticket receipt")
     _check(type(receipt["revision"]) is int and receipt["revision"] == state.get("revision", 0),
            "Stale revision. Inspect the recorded work before taking any action")
-    _check(event in _NEXT[state.get("stage")], "Out of sequence. Inspect the recorded work before continuing")
+    _check(event in _next(state), "Out of sequence. Inspect the recorded work before continuing")
     read = _readback(receipt["jira"], event, now, state.get("read_ms", 0))
     _check(read["key"] not in holds, "This ticket is on hold")
     worker = _field(receipt["worker"], r"[A-Za-z0-9][A-Za-z0-9_-]{0,63}", "worker ID")
     if state:
         _check(worker == state["worker"] and all(read[k] == state[k] for k in ("key", "issue_id", "account_sha256")),
                "The ticket, worker or connected account changed")
+        _check("scope_sha256" not in state or state["scope_sha256"] == read["scope_sha256"],
+               "The issue type or summary changed. Reconcile its scope before continuing")
     state.update(read, worker=worker, event=event, revision=receipt["revision"] + 1)
     if event == "adopt":
         state["prior"] = _prior(receipt["prior"], state)
         state["targets"] = _targets(receipt["targets"], None)
         event = "claimed"
-    if event in ("reserve", "tested", "retested"):
-        state["targets"] = _targets(receipt["targets"], state.get("targets"))
-        if event != "reserve":
-            state["game"] = _game(receipt["game"])
-    if event in ("committed", "pushed"):
+    if event == "reserve":
+        state["targets"] = _targets(receipt["targets"], None)
+    if event in ("implemented", "rechecked", "tested", "retested"):
+        review = event in ("implemented", "rechecked")
+        game = _game(receipt["game"], review=review)
+        targets = _targets(receipt["targets"], state["targets"])
+        if event == "rechecked" and game["evidence_sha256"] == state["game"]["evidence_sha256"]:
+            _check(game == state["game"] and
+                   all(t["tree"] == state["targets"][repo]["tree"] for repo, t in targets.items()),
+                   "Supply fresh evidence for a changed tree or game result")
+        state["targets"] = targets
+        state["game"] = game
+        state["stage"] = "implemented" if review else "tested"
+        if all("commit" in t for t in targets.values()):
+            state["stage"] = "committed"
+    elif event in ("committed", "pushed"):
         _publication(state, event, receipt["target"])
     else:
-        if event == "commented":
+        if event in ("commented", "updated"):
+            if event == "updated":
+                game = _game(receipt["game"], review=True)
+                _check(game["required"] == state["game"]["required"]
+                       and game["evidence_sha256"] != state["game"]["evidence_sha256"],
+                       "Use new evidence for the same required checks")
+                state["game"] = game
             commits = {repo: t["published"] for repo, t in state["targets"].items()}
             _check(receipt["commits"] == commits and receipt["evidence_sha256"] == state["game"]["evidence_sha256"],
                    "Verify the evidence comment and every published commit")
+            if review:
+                _check(receipt["test_status"] == state["game"]["status"],
+                       "Verify the test status in the Jira comment")
             state["comment_id"] = _number(receipt["comment_id"])
         elif event == "done":
             _check(receipt["comment_id"] == state["comment_id"], "Verify the original evidence comment in Jira")
-        if event in ("tested", "retested"):
-            state["stage"] = "committed" if all("commit" in t for t in state["targets"].values()) else "tested"
-        else:
-            state["stage"] = event
-    state["next"] = list(_NEXT[state["stage"]])
-    return state
+        state["stage"] = "commented" if event == "updated" else event
+    return _current(state)
 
 
 class TicketLedger:
@@ -324,7 +379,7 @@ class TicketLedger:
 
     def list(self):
         with self._transaction() as db:
-            return [json.loads(row[0]) for row in db.execute(
+            return [_current(json.loads(row[0])) for row in db.execute(
                 """SELECT snapshot FROM history JOIN
                    (SELECT ticket, MAX(revision) revision FROM history GROUP BY ticket)
                    USING(ticket,revision) ORDER BY ticket""")]
@@ -334,30 +389,36 @@ class TicketLedger:
             rows = [json.loads(row[0]) for row in db.execute(
                 "SELECT snapshot FROM history WHERE ticket=? ORDER BY revision", (_key(key),))]
         _check(rows, "No reservation for this ticket")
-        return {"current": rows[-1], "history": rows}
+        return {"current": _current(rows[-1]), "history": rows}
 
 
-def template(*, adopt=False):
+def template(*, adopt=False, review=False):
     """An inert, single-repository example. The connector must replace each readback."""
     target = dict(repo="SWG-Source/dsrc", branch="example-parity",
                   remote_head="a" * 40, matching_commits=[])
     jira = dict(source="example", read_ms=0, key="SWG-99999", issue_id="12345",
                 current_user_id="example", assignee_id=None, status="To Do", issue_type="Task",
                 summary="Example ticket", labels=["implementation"])
-    tested = dict(target, tree="b" * 40)
+    reviewed = dict(target, tree="b" * 40)
     commit = "c" * 40
     game = dict(implementation_complete=True, kind="in-game", required=2, passed=2, failed=0, evidence_sha256="d" * 64)
+    if review:
+        game.update(status="untested", passed=0)
+    comment = dict(comment_id="98765", commits={target["repo"].lower(): commit},
+                   evidence_sha256=game["evidence_sha256"])
+    if review:
+        comment["test_status"] = game["status"]
     steps = [
         ("reserve", dict(targets=[target])),
         ("assigned", {}),
         ("claimed", {}),
-        ("tested", dict(targets=[tested], game=game)),
-        ("committed", dict(target=dict(tested, parent=target["remote_head"], commit=commit))),
+        ("implemented" if review else "tested", dict(targets=[reviewed], game=game)),
+        ("committed", dict(target=dict(reviewed, parent=target["remote_head"], commit=commit))),
         ("pushed", dict(target=dict(repo=target["repo"], branch=target["branch"], remote_head=commit, commit=commit))),
-        ("commented", dict(comment_id="98765", commits={target["repo"].lower(): commit},
-                           evidence_sha256=game["evidence_sha256"])),
-        ("done", dict(comment_id="98765")),
+        ("commented", comment),
     ]
+    if not review:
+        steps.append(("done", dict(comment_id="98765")))
     result = []
     for revision, (event, fields) in enumerate(steps):
         if revision:
@@ -379,8 +440,9 @@ def template(*, adopt=False):
 def register(commands):
     child = commands.add_parser("ticket-workflow", help="Check Jira ownership, game tests and release receipts")
     verbs = child.add_subparsers(dest="ticket_action", required=True)
-    verbs.add_parser("template", help="Print an inert example sequence").add_argument(
-        "--adopt", action="store_true", help="Show one explicit adoption receipt instead")
+    mode = verbs.add_parser("template", help="Print an inert example sequence").add_mutually_exclusive_group()
+    mode.add_argument("--review", action="store_true", help="Publish for review and leave Jira In Progress")
+    mode.add_argument("--adopt", action="store_true", help="Show one explicit adoption receipt instead")
     for action, help_text in (("record", "Validate and append one connector checkpoint"),
                               ("adopt", "Verify an earlier external claim and current ownership")):
         insert = verbs.add_parser(action, help=help_text)
@@ -392,7 +454,7 @@ def register(commands):
 
 def execute(args, workspace, emit):
     if args.ticket_action == "template":
-        emit(template(adopt=args.adopt))
+        emit(template(adopt=args.adopt, review=args.review))
     else:
         ledger = TicketLedger(workspace, holds=getattr(args, "hold", ()))
         if args.ticket_action in ("record", "adopt"):

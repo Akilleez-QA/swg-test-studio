@@ -30,11 +30,14 @@ clients. Login probes measure responsiveness. For authenticated tests,
 import [game observations](docs/WEB-WORLD.md) or
 [view coverage](docs/WEB-COVERAGE.md) from a trusted recorder.
 
-The separate [Jira workflow](docs/TICKET-WORKFLOW.md) records ownership and
-test evidence. Assign the ticket and confirm **In Progress** before starting.
-After successful implementation and game tests, verify the commit and push,
-record the Jira evidence, then confirm **Done**. Studio keeps a local ledger.
-The operator makes the actual Jira and Git changes.
+The [Jira workflow](docs/TICKET-WORKFLOW.md) records ownership, publication
+and test evidence. Assign the ticket and confirm **In Progress** before
+starting. For review, use `ticket-workflow template --review`. Once the
+implementation is complete, commit, push and verify the remote revision.
+Link it in Jira, report the in-game result (`untested`, `partial`, `failed`
+or `passed`) and leave the ticket **In Progress**. Teams requiring a full
+game pass before publication can use the original tested workflow. Studio
+keeps a local ledger. The operator makes all Jira and Git changes.
 
 These tools preserve [named worker assignments](PULL.md). A fleet reservation
 cannot authorize work on the shared service. The shared board environment

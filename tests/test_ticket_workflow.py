@@ -80,7 +80,8 @@ class WorkflowTests(unittest.TestCase):
         still_todo = self.receipt("claimed", 1)
         still_todo["jira"]["status"] = "To Do"
         self.assert_rejected(still_todo)
-        self.assertEqual(TicketLedger(self.workspace).record(self.receipt("claimed", 1))["next"], ["tested"])
+        self.assertEqual(TicketLedger(self.workspace).record(self.receipt("claimed", 1))["next"],
+                         ["implemented", "tested"])
 
     def test_only_live_fresh_eligible_implementation(self):
         for field, value in (
@@ -140,7 +141,8 @@ class WorkflowTests(unittest.TestCase):
             item["jira"].update(update)
             self.assert_rejected(item, adopt=True)
         log = self.ledger.adopt(self.receipt("adopt"))
-        self.assertEqual((log["event"], log["stage"], log["next"]), ("adopt", "claimed", ["tested"]))
+        self.assertEqual((log["event"], log["stage"], log["next"]),
+                         ("adopt", "claimed", ["implemented", "tested"]))
         self.assertNotIn(ACCOUNT, json.dumps(log))
         self.assert_rejected(self.receipt("adopt", 1), adopt=True)
         self.ledger.record(self.receipt("tested", 1))
@@ -158,6 +160,168 @@ class WorkflowTests(unittest.TestCase):
         item = self.receipt("tested")
         item["targets"][0]["matching_commits"] = [COMMIT]
         self.assert_rejected(item)
+
+    def review_steps(self, status="untested", *, passed=0, failed=0):
+        self.steps = {row["event"]: row for row in template(review=True)}
+        self.steps["implemented"]["game"].update(status=status, passed=passed, failed=failed)
+        self.steps["commented"]["test_status"] = status
+
+    def test_review_accepts_every_honest_outcome_and_always_retains_in_progress(self):
+        for status, passed, failed in (("untested", 0, 0), ("partial", 1, 0), ("passed", 2, 0),
+                                       ("failed", 0, 1), ("failed", 1, 1)):
+            with self.subTest(status=status, passed=passed, failed=failed):
+                self.review_steps(status, passed=passed, failed=failed)
+                path = self.workspace / f"{status}{passed}"
+                self.ledger = TicketLedger(path)
+                state = self.through("commented")
+                self.assertEqual(state["next"], ["updated"])
+                self.assertEqual(state["status"], "In Progress")
+                self.assertEqual(state["game"]["status"], status)
+                self.assertEqual(state["targets"]["swg-source/dsrc"]["published"], COMMIT)
+                log = TicketLedger(path).show(KEY)
+                self.assertEqual([row["event"] for row in log["history"]], list(self.steps))
+                self.assertEqual(log["current"], state)
+                self.assertNotIn(ACCOUNT, json.dumps(log))
+                self.assertNotIn(self.steps["reserve"]["jira"]["summary"], json.dumps(log))
+                self.steps["done"] = template()[-1]
+                self.assert_rejected(self.receipt("done"))
+
+    def test_review_rejects_incomplete_work_and_inconsistent_game_status(self):
+        self.review_steps()
+        self.through("claimed")
+        for update in ({"implementation_complete": 1}, {"implementation_complete": False},
+                       {"kind": "simulation"}, {"status": "partial"}, {"status": "passed"},
+                       {"status": "failed"}, {"status": "pending"}, {"status": None},
+                       {"passed": -1}, {"failed": -1}, {"required": 0}, {"passed": 1},
+                       {"passed": False}, {"failed": True}, {"required": 2.0}, {"required": True},
+                       {"failed": 2, "passed": 1, "status": "failed"},
+                       {"failed": 1, "passed": 1, "status": "partial"},
+                       {"status": "partial", "passed": 2}, {"evidence_sha256": "0" * 64}):
+            with self.subTest(change=update):
+                item = self.receipt("implemented")
+                item["game"].update(update)
+                self.assert_rejected(item)
+        item = self.receipt("implemented")
+        del item["game"]["status"]
+        self.assert_rejected(item)
+        self.assert_rejected(self.receipt("committed", 3))
+
+    def test_review_checks_ownership_scope_targets_and_comment_status(self):
+        self.review_steps()
+        self.through("claimed")
+        for field, value in (("issue_type", "Bug"), ("summary", "New scope"), ("assignee_id", None),
+                             ("status", "Done"), ("current_user_id", "new-user")):
+            bad = self.receipt("implemented")
+            bad["jira"][field] = value
+            self.assert_rejected(bad)
+        for update in ({"matching_commits": [COMMIT]}, {"branch": "main"}, {"tree": TREE[:8]}):
+            bad = self.receipt("implemented")
+            bad["targets"][0].update(update)
+            self.assert_rejected(bad)
+        self.ledger.record(self.receipt("implemented"))
+        for update in ({"tree": BASE}, {"parent": COMMIT}, {"remote_head": TREE},
+                       {"matching_commits": [COMMIT]}):
+            bad = self.receipt("committed")
+            bad["target"].update(update)
+            self.assert_rejected(bad)
+        self.ledger.record(self.receipt("committed"))
+        self.assert_rejected(self.receipt("commented", 5))
+        wrong = self.receipt("pushed")
+        wrong["target"]["commit"] = BASE
+        self.assert_rejected(wrong)
+        self.ledger.record(self.receipt("pushed"))
+        bad = self.receipt("commented")
+        del bad["test_status"]
+        self.assert_rejected(bad)
+        for update in ({"test_status": "passed"}, {"commits": {}}, {"comment_id": "0"},
+                       {"evidence_sha256": "a" * 64}):
+            self.assert_rejected(dict(self.receipt("commented"), **update))
+        bad = self.receipt("commented")
+        bad["jira"]["status"] = "Done"
+        self.assert_rejected(bad)
+        self.ledger.record(self.receipt("commented"))
+
+    def test_review_updated_records_later_results_for_only_the_published_commits(self):
+        self.review_steps()
+        initial = self.through("commented")
+        game = dict(initial["game"], status="passed", passed=2, evidence_sha256="a" * 64)
+        update = dict(self.receipt("commented", 7), event="updated", test_status="passed",
+                      game=game, evidence_sha256=game["evidence_sha256"])
+        for fields in ({"game": initial["game"], "test_status": "untested",
+                        "evidence_sha256": initial["game"]["evidence_sha256"]},
+                       {"game": dict(game, required=1, passed=1)}, {"game": dict(game, passed=0)},
+                       {"commits": {"swg-source/dsrc": BASE}}, {"test_status": "partial"},
+                       {"evidence_sha256": "b" * 64}, {"jira": dict(update["jira"], status="Done")},
+                       {"jira": dict(update["jira"], assignee_id="different")}):
+            self.assert_rejected(dict(update, **fields))
+        amended = TicketLedger(self.workspace).record(update)
+        self.assertEqual(amended["stage"], "commented")
+        self.assertEqual(amended["status"], "In Progress")
+        self.assertEqual(amended["game"], game)
+        self.assertEqual(amended["targets"], initial["targets"])
+        self.assertEqual(self.ledger.show(KEY)["history"][-2], initial)
+        self.assert_rejected(self.receipt("pushed", 8))
+        self.assert_rejected(self.receipt("committed", 8))
+        game = dict(game, status="failed", passed=1, failed=1, evidence_sha256="f" * 64)
+        another = dict(self.receipt("commented", 8), event="updated", test_status="failed",
+                       game=game, comment_id="98766", evidence_sha256=game["evidence_sha256"])
+        self.assertEqual(self.ledger.record(another)["comment_id"], "98766")
+
+    def test_review_recheck_preserves_local_commit_or_requires_new_parent(self):
+        self.review_steps()
+        self.through("committed")
+        retry = dict(self.receipt("implemented", 5), event="rechecked")
+        lost = deepcopy(retry)
+        lost["targets"][0]["remote_head"] = COMMIT
+        self.assert_rejected(lost)
+        self.assertEqual(self.ledger.record(retry)["stage"], "committed")
+        self.assert_rejected(self.receipt("committed", 6))
+        moved = dict(self.receipt("implemented", 6), event="rechecked")
+        self.assert_rejected(dict(moved, game=dict(moved["game"], passed=2, status="passed")))
+        moved["targets"][0].update(remote_head="f" * 40, tree="e" * 40)
+        self.assert_rejected(moved)
+        moved["game"]["evidence_sha256"] = "a" * 64
+        self.assertEqual(self.ledger.record(moved)["stage"], "implemented")
+        self.assert_rejected(self.receipt("committed", 7))
+        commit = self.receipt("committed", 7)
+        commit["target"].update(parent="f" * 40, remote_head="f" * 40, tree="e" * 40, commit="d" * 40)
+        self.assertEqual(self.ledger.record(commit)["next"], ["pushed", "rechecked"])
+
+    def test_claim_cannot_switch_review_and_tested_routes_after_publication_begins(self):
+        candidate = self.receipt("tested", 5)
+        self.review_steps("passed", passed=2)
+        self.through("committed")
+        self.assert_rejected(dict(candidate, event="retested"))
+        self.ledger = TicketLedger(self.workspace / "tested")
+        other = dict(self.receipt("implemented", 5), event="rechecked")
+        self.steps = {row["event"]: row for row in template()}
+        self.through("committed")
+        self.assert_rejected(other)
+
+    def test_review_equivalent_implementation_requires_remote_proof_and_no_duplicate(self):
+        self.review_steps()
+        match = dict(commit=COMMIT, tree=TREE, complete=True, evidence_sha256="e" * 64)
+        for event in ("reserve", "implemented"):
+            self.steps[event]["targets"][0].update(matching_commits=[COMMIT], remote_head=COMMIT,
+                                                     equivalent=match)
+        self.assertEqual(self.through("implemented")["stage"], "committed")
+        self.assert_rejected(self.receipt("committed"))
+        self.assert_rejected(self.receipt("commented", 4))
+        self.ledger.record(self.receipt("pushed", 4))
+        self.assertEqual(self.ledger.record(self.receipt("commented", 5))["status"], "In Progress")
+
+    def test_current_view_of_older_claim_keeps_original_history(self):
+        # Write a receipt using the earlier version's claim choices.
+        with patch.dict("swg_test_studio.ticket_workflow._NEXT", claimed=("tested",)):
+            prior = self.through("claimed")
+        self.assertEqual(prior["next"], ["tested"])
+        log = TicketLedger(self.workspace).show(KEY)
+        self.assertEqual(log["history"][-1], prior)
+        self.assertEqual(log["current"]["next"], ["implemented", "tested"])
+        self.assertEqual(self.ledger.list(), [log["current"]])
+        self.review_steps()
+        self.ledger.record(self.receipt("implemented"))
+        self.assertEqual(self.ledger.show(KEY)["history"][-2], prior)
 
     def test_commit_must_match_tested_target_and_push_must_match_commit(self):
         self.through("tested")
@@ -355,3 +519,16 @@ class WorkflowTests(unittest.TestCase):
         self.assertEqual(self.invoke("adopt", "--file", path)["stage"], "claimed")
         self.invoke("adopt", "--file", path, code=1)
         self.assertEqual(self.invoke("show", KEY)["current"]["prior"]["claimed_ms"], self.start - 3_600_000)
+
+    def test_review_cli_keeps_verified_ticket_open(self):
+        self.review_steps()
+        self.assertEqual(self.invoke("template", "--review"), template(review=True))
+        self.assertNotIn("done", self.steps)
+        path = self.home / "review.json"
+        for action in self.steps:
+            path.write_text(json.dumps(self.receipt(action)), encoding="utf-8")
+            self.invoke("record", "--file", path)
+        current = self.invoke("show", KEY)["current"]
+        self.assertEqual(current["status"], "In Progress")
+        self.assertEqual(current["next"], ["updated"])
+        self.assertEqual(current["game"]["status"], "untested")
