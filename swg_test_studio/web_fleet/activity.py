@@ -349,7 +349,8 @@ def summarize_activity(data: Activity, *, expected_sha: str, expected_run: str) 
     }
 
 
-def read_activity(path: Path, *, expected_sha: str, expected_run: str) -> dict:
+def read_activity(path: Path, *, expected_sha: str, expected_run: str,
+                  readiness: Path | None = None) -> dict:
     """Read one bounded local JSON recording, omitting private data from errors."""
     path = Path(path)
     try:
@@ -359,4 +360,8 @@ def read_activity(path: Path, *, expected_sha: str, expected_run: str) -> dict:
             data = _decode(raw)
     except (OSError, ValueError, RuntimeError, OverflowError):
         raise ValueError("Unreadable or malformed activity recording") from None
-    return summarize_activity(data, expected_sha=expected_sha, expected_run=expected_run)
+    result = summarize_activity(data, expected_sha=expected_sha, expected_run=expected_run)
+    if readiness is not None:
+        from .readiness import _read_readiness
+        result["readiness"] = _read_readiness(readiness, raw, data)
+    return result

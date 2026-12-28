@@ -125,6 +125,23 @@ print(result["peak_actions"], result["passed_jobs"], result["failed_jobs"], resu
 
 A failed check followed by a passing retry with clean exit yields one qualifying outcome, zero passed outcomes and two attempts. `peak_actions` requires overlapping, command-specific progress. `eligible_wait_ms` sums waits per job. `free_surface_wait_ms` counts each free surface with eligible waiting work once per millisecond. Two waiting surfaces can contribute at the same time. Check frame progress and intentional pauses separately before diagnosing a dispatch delay.
 
+### Compare individual and group readiness
+
+To compare individual server sightings with full groups, add `--readiness readings.json` to the activity command. A trusted adapter exports a separate JSON object with exactly these fields.
+
+| Field | Required evidence |
+| --- | --- |
+| `schema` | `swg-readiness-v1` |
+| `run`, `sha256` | The same run nonce and build digest as the activity recording |
+| `activity_sha256` | Lowercase SHA-256 of the exact activity file bytes |
+| `ticks` | Up to 4,096 server samples, for example `[{"process":1,"game":31,"window":[1200,1210],"actors":[1]},{"process":1,"game":32,"window":[1500,1510],"actors":[1,2]}]` |
+
+Keep the file under 8 MiB. Use the activity clock in milliseconds. Each sample covers one direct server read with a positive, increasing game tick and a nonoverlapping window on that process (1–128). Include only verified actor numbers after their ready handoff and before logout or closure. Keep each actor on one authority. Use the original activity assignments, including held actors.
+
+Each input surface forms one group. If actors 1 and 2 share their surface, the example gives them leads of 300 ms and 0 ms. `lead_ms` compares the end of the first direct observation to the end of the first single read containing every actor on the surface. Separate reads never combine. Incomplete groups keep null leads. Median and maximum cover all `timed_actors`, including zero leads. `earlier_actors` counts only leads greater than twice the clock uncertainty.
+
+Use `first_issue_ms` for dispatch and `first_progress_ms` for the first advancing pair in a verified command receipt. `return_held` indicates a missing roster return. Check cleanup separately. Early sightings provide a timing comparison only. They grant no input permission, demonstrate no continuous presence and leave all activity outcomes unchanged.
+
 Under the [review workflow](TICKET-WORKFLOW.md), publish the complete, reviewed implementation after focused checks, verify the remote commit, link it in Jira and report the actual game coverage. Keep the ticket **In Progress** and add later evidence against the verified revision.
 ### Read a capacity bar across several rows
 
