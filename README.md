@@ -133,7 +133,7 @@ python3 swg-tests.py run-selected --coordinate --test-server swg-cold-test-0123a
 ```
 
 Studio uses **four** protocol clients by default. Use `--coordinate 2` for two.
-Each slot uses one of the first 1–5 bindings in the registered environment, in
+Each slot uses one of the first 1–10 bindings in the registered environment, in
 file order. Give each a distinct retained registry with an existing account,
 character, player ID and station ID. For example, set the environment's
 `bindings` to `{"alpha":"first","beta":"second","gamma":"third","delta":"fourth"}`
@@ -205,6 +205,26 @@ name the exact clients instead of specifying a count.
   reserve an approved graphical surface alongside local protocol actors.
   Protocol results never establish visual acceptance.
 
+## Client allocation
+
+Use one character per investigation by default. Reserve one pair for an
+interaction requiring both roles. Before making any exception, the coordinator
+must verify and record in the assignment what a **second simultaneous pair**
+uniquely proves, why a smaller or sequential test cannot establish it, and
+whether existing evidence already covers it. Never repeat an investigation
+to occupy spare slots. Unrelated investigations that each need a pair can
+overlap when compatible. Existing larger Stage 5 suites retain their declared
+role requirements. Check these separately before assigning them.
+
+One coordinator owns the operator lease. The lease excludes competing
+coordinators and legacy launchers. It does not assign the pool to a job.
+The scheduler reserves only the roles and resources listed on each
+`batch_job_started` event. Keep claims through verified cleanup. A clean
+release permits immediate backfill while unrelated jobs are running.
+A shared input surface, inventory, weapon or exclusive artifact writer
+conflicts with another use of that resource. Actual deployments, restarts,
+database resets and global event changes remain ordered barriers.
+
 ## Local parity Node checks on macOS
 
 The CLI has a separate opt-in backend for a single, already running, isolated
@@ -215,14 +235,23 @@ bounded duel and scoped rendering checks. No account creation, deployment,
 server control, travel or arbitrary command support. The normal
 Studio queue, Docker and Stage 5 checks are unchanged.
 
-1. Preview the first five jobs offline. No profiles or Node installation are
-   needed to plan. The first four are pinned. The fifth must wait for a
-   released slot.
+1. Preview one named slot at a time. The default is alpha. Use two named
+   slots with `--visibility` only when an investigation needs both members.
+   These commands prepare plans offline. Execute just the applicable plan.
 
    ```sh
-   python3 swg-tests.py node-template > check.json
+   python3 swg-tests.py node-template --slot kappa > check.json
    python3 swg-tests.py plan-node --file check.json
+   python3 swg-tests.py node-template --visibility --slot alpha --slot beta > pair.json
+   python3 swg-tests.py plan-node --file pair.json
    ```
+
+   A later queue takes `"clients": ["kappa"]` for one named client, a
+   distinct list for any subset, or an integer 1–10 for a prefix of
+   alpha, beta, gamma, delta, epsilon, zeta, eta, theta, iota, kappa.
+   Four is the default pool size. No other profiles need to log in.
+   The original fixed four-client diagnostic manifests remain readable.
+   Do not expand that diagnostic or use it as a routine admission step.
 
 2. Only the designated local operator (W1) may run a released window. Verify
    the current server build, local-only authentication, no competing operator,
@@ -238,7 +267,7 @@ Studio queue, Docker and Stage 5 checks are unchanged.
    `swg_test_studio/parity_modules.json`. No shared files are edited.
    Use a private, operator-owned 0700 folder (`$PRIVATE`) outside the
    checkout and shared evidence. Supply distinct 0600 regular files
-   `alpha.json`, `beta.json`, `gamma.json` and `delta.json` for four
+   named after the selected slots (for example `kappa.json`) for
    previously enrolled disposable one-character accounts. The three keys
    are `username` (ASCII letters, digits, underscores or hyphens),
    `characterId` (positive decimal string) and `scene` (such as
@@ -271,10 +300,9 @@ Studio queue, Docker and Stage 5 checks are unchanged.
    or 44464 on the same host. The worker checks the selected character,
    phase order, scene, valid position and positive object count. In memory,
    it observes the pinned GamePeer's ordinary clock requests and accepted
-   replies. It sends no additional packets for measurement. Two rounds on
-   distinct game sockets bracket a common interval on the parent clock.
-   After alpha leaves, the other three stay connected through the next
-   assignment and repeat both rounds with the new peer.
+   replies. It sends no additional packets for measurement. For a pair the supervisor
+   requires distinct sockets, a common measured interval, mutual sight
+   at two samples and independent clean release for each role.
 
 5. A `verify_save_and_unload` event follows ordinary logout, process exit
    and session-directory removal. Within eight minutes of **each** event,
@@ -289,8 +317,9 @@ Studio queue, Docker and Stage 5 checks are unchanged.
      --verified-save-removal-sha256 "$EVIDENCE_SHA256"
    ```
 
-   Require both `overlap-0.json` and `overlap-1.json`, five clean results,
-   server corroboration and a released lease. Ctrl+C or a batch `cancel`
+   Require a successful admission, a private `admitted-<slot>.json`
+   receipt for each named slot, authoritative evidence and a released
+   lease before using the receipt. Ctrl+C or a batch `cancel`
    file stops dispatch and drains owned peers. Unverified cleanup retains
    the lease. Review private per-attempt events and aggregate JSON and JUnit
    in the reported batch folder. Share only sanitized summaries.
@@ -298,18 +327,19 @@ Studio queue, Docker and Stage 5 checks are unchanged.
 For later approved observations change `mode` to `observe` and supply one
 or more runs with suite `observe`. Standard queue IDs, actor bindings,
 dependencies, resources and exclusive barriers apply. A fresh permit and
-the successful validation receipt for the same roster, build and worker
-are required. Report only what the observation actually measures.
+a current `admissions` mapping from slot name to each 32-hex admission
+operation ID are required. Bind only the selected profiles, identical
+worker generation, loaded server and server process lifetime. The earliest
+included deadline applies. An admission attempt invalidates previous proof
+for the selected slots even on failure. A failed slot cannot supply proof
+for an unrelated job. Retain all eligible work in the same queue.
 
 ### Paired and inventory checks
 
-Use `node-template --visibility` instead of `node-template` for the first
-five jobs when peer interactions are intended. This adds no requests to
-the server. Alpha and beta, then gamma and delta, must see each other at
-both samples in both waves. The two actors must be ready on the same
-exterior scene within 6 m. Beta must see the original alpha disappear
-and a fresh one appear after release. Review `visibility.json` separately
-from the connection result. Missing visibility leaves the pair blocked.
+Both sides of a pair need the **same** admission operation. Two single
+receipts cannot prove visibility. Check actual exterior positions, scene
+and distance within 6 m. A new single admission breaks that pair binding.
+A missing admission skips the affected jobs and their dependents.
 
 Prepare a **new** gameplay queue and permit after the first window has
 fully released. No game or desktop process is created by these commands.
@@ -321,14 +351,14 @@ python3 swg-tests.py plan-node --file jobs.json
 (umask 077; set -C; python3 swg-tests.py gameplay-fixtures --file jobs.json > "$PRIVATE/fixtures.json")
 ```
 
-For just the two reciprocal peer checks the complete queue is
+For a single reciprocal check use the following queue.
 
 ```json
 {
   "schema_version": 1, "backend": "local-parity-node", "mode": "gameplay",
+  "clients": ["alpha", "beta"],
   "runs": [
-    {"id": "first_pair", "suite": "peer_menu", "bindings": {"first": "alpha", "second": "beta"}},
-    {"id": "second_pair", "suite": "peer_menu", "bindings": {"first": "gamma", "second": "delta"}}
+    {"id": "first_pair", "suite": "peer_menu", "bindings": {"first": "alpha", "second": "beta"}}
   ]
 }
 ```
@@ -340,11 +370,11 @@ loaded versions in that evidence before setting `approved` true. Leave the
 generated suite and source pin unchanged. Keep these details private.
 Missing jobs and unapproved fixtures are skipped. All-skipped plans refuse
 execution. Add `fixtures_sha256`, the SHA-256 of the exact file bytes, to
-a fresh permit bound to this queue. Also set `visibility_operation` to the
-32-hex operation from this same window's successful `validated.json`. Verify
-it matches the just-completed visibility batch and server process lifetime.
-A subsequent validation immediately revokes the prior receipt. Gameplay
-expires at the earlier of the two permit deadlines. Check the resulting
+a fresh permit bound to this queue. Add
+`"admissions": {"alpha":"<operation>", "beta":"<operation>"}` with the
+two matching private operation IDs from the same pair admission.
+Keep the old `visibility_operation` field only for the historical four-slot
+workflow. Do not mix both forms. Check the resulting
 eligibility table before execution.
 
 ```sh
@@ -359,11 +389,9 @@ save/removal confirmation as above. A pair is reserved together until
 any request. A failed control write revokes further sends by its team. A changing lifetime, scene, ownership or distance invalidates
 the observation. One fresh server menu with matching target and sequence is
 required. A client default, translated label or timeout is insufficient.
-When two disjoint peer pairs are ready without resource or dependency
-barriers, Studio synchronizes the four before requesting menus. Only
-`pair-overlap.json` plus independent server corroboration establishes a
-common interval on all four. This measures connected sessions bracketing
-the requests. It makes no claim that four responses arrived simultaneously.
+Independent jobs do not wait for another pair before sending or releasing.
+When two peer checks overlap, `pair-overlap.json` records the intersection
+of the measured intervals. It cannot establish simultaneous responses.
 
 | Suite | Allowed observation | W1 prerequisite |
 | --- | --- | --- |

@@ -24,7 +24,7 @@ MODULES = {
 export async function exchange(target, {username}, options) {
   if (target.host !== '127.0.0.1' || target.port !== 44453) throw Error()
   const galaxy = {name:'swg', status:'Online', id:1}
-  const character = {id:username.slice(-1), galaxyId:1}
+  const character = {id:username.match(/[0-9]+$/)[0], galaxyId:1}
   return options ? {galaxy, character, gamePort:44463, username}
                  : {galaxies:[galaxy], characters:[character]}
 }

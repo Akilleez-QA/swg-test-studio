@@ -10,7 +10,7 @@ import signal
 import sys
 from threading import Event, current_thread, main_thread
 
-from .backend import environment, plan, studio_lock, validate_environment
+from .backend import MAX_CLIENTS, environment, plan, studio_lock, validate_environment
 from .batch import MAX_RUNS, run_one, write_report
 from .collection import is_driver_suite
 from .model import ROLE, exact, identifier, validate
@@ -20,7 +20,6 @@ from .store import read_json, write_json
 
 
 DEFAULT_CLIENTS = 4
-MAX_CLIENTS = 5  # Studio environment binding limit
 WORLD = {"deployment", "restart", "db_reset", "global_event"}
 SCENARIOS = {"studio_action_sequence", "ship_group", "group_affinity_ord", "group_affinity_rryatt"}
 

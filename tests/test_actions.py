@@ -75,8 +75,8 @@ def approved(job, fixture):
             opt.update(single_target_max_damage=9, no_followup=True, no_other_targets=True,
                        weapon="33", action_crc=0xcb8b47ef)
     for role, member in fixture["members"].items():
-        actor = str(1+parity.SLOTS.index(member["slot"]))
-        member.update(consent_sha256=actor*64)
+        actor = str(1+parity.POOL.index(member["slot"]))
+        member.update(consent_sha256=format(int(actor), "x")*64)
         row = member["baseline"] = control["baseline"][role]
         row["actor"] = actor
         if "item" in row:

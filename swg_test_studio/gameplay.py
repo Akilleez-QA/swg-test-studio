@@ -44,15 +44,17 @@ CASES = {
 }
 
 
-def template():
-    return {"schema_version": 1, "backend": "local-parity-node", "mode": "gameplay", "runs": [
+def template(clients=4):
+    example = {"schema_version": 1, "backend": "local-parity-node", "mode": "gameplay", "runs": [
         {"id": "first_pair", "suite": "peer_menu", "bindings": {"first": "alpha", "second": "beta"}},
-        {"id": "second_pair", "suite": "peer_menu", "bindings": {"first": "gamma", "second": "delta"}},
         {"id": "swg_738", "suite": "bandolier_pair"},
         {"id": "swg_185", "suite": "deed_pair"},
         {"id": "swg_1002", "suite": "scout_inventory", "resources": ["master_item"]},
         {"id": "swg_636", "suite": "banner_place_menu", "resources": ["master_item", "city"]},
     ]}
+    if clients == 1:
+        example["runs"] = [job for job in example["runs"] if len(CASES[job["suite"]][2]) == 1]
+    return example
 
 
 def lookup(name):
@@ -269,7 +271,10 @@ def eligible(queue, path, permit, profiles):
                 require(all(prepared.clients[s]["kind"] == "protocol" for s in job["bindings"].values()),
                         "A graphical actor cannot be assigned to a protocol session")
                 tasks[key] = members
+            require(set(job["bindings"].values()) <= set(permit.get("approved_slots", profiles)),
+                    "A required slot has not been admitted")
         except ValueError as exc:
+            tasks.pop(key, None)
             blocked.add(key)
             job["blocked"] = str(exc)
     return prepared, tasks

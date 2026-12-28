@@ -37,14 +37,20 @@ def identifier(value):
             and int(value) < 2**63)
 
 
-def template():
-    return {"schema_version": 1, "backend": "local-parity-node", "mode": "actions", "runs": [
+def template(clients=4):
+    example = {"schema_version": 1, "backend": "local-parity-node", "mode": "actions", "runs": [
         {"id": "trade_test", "suite": "trade_gift", "bindings": {"first":"alpha", "second":"beta"}},
         {"id": "duel_test", "suite": "duel_clear", "bindings": {"attacker":"alpha", "target":"beta"},
          "depends_on": ["trade_test"]},
         {"id": "equip_test", "suite": "equip_return", "bindings": {"wearer":"delta"}},
         {"id": "examine_view", "suite": "render_panel", "bindings": {"viewer":"gamma"}},
     ]}
+    if clients < 4:
+        example["runs"] = example["runs"][:2] if clients > 1 else []
+        if clients != 2:
+            slot = "gamma" if clients == 3 else "alpha"
+            example["runs"].append({"id":"equip_test", "suite":"equip_return", "bindings":{"wearer":slot}})
+    return example
 
 
 def annotate(job):

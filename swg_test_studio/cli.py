@@ -103,16 +103,19 @@ def main(argv=None):
     child = commands.add_parser("review-frame", help="Review a private window-only capture offline")
     child.add_argument("--file", required=True, type=Path)
     child.add_argument("--approved-sha256", required=True, help="W1-approved digest of the exact receipt bytes")
-    commands.add_parser("actions-template", help="Preview an opt-in queue of typed reversible operations")
+    child = commands.add_parser("actions-template", help="Preview an opt-in queue of typed reversible operations")
+    child.add_argument("--clients", type=int, choices=range(1, MAX_CLIENTS + 1), default=DEFAULT_CLIENTS)
     child = commands.add_parser("surface-once", help="Execute one approved local Win32 surface assignment")
     child.add_argument("--attempt", type=Path, required=True)
     child.add_argument("--approved-sha256", required=True)
     commands.add_parser("review-capture", help="Review one bounded W1 capture on stdin, offline only")
-    commands.add_parser("gameplay-template", help="Print a four-slot gameplay queue with case IDs")
+    child = commands.add_parser("gameplay-template", help="Print a gameplay queue with case IDs")
+    child.add_argument("--clients", type=int, choices=range(1, MAX_CLIENTS + 1), default=DEFAULT_CLIENTS)
     child = commands.add_parser("gameplay-fixtures", help="Print a blank private control manifest")
     child.add_argument("--file", type=Path, required=True)
-    child = commands.add_parser("node-template", help="Print a local parity Node four-client check")
-    child.add_argument("--visibility", action="store_true", help="Also check two approved peer pairs")
+    child = commands.add_parser("node-template", help="Print a local parity Node pool check")
+    child.add_argument("--slot", action="append", help="One slot, twice only for reciprocal visibility")
+    child.add_argument("--visibility", action="store_true", help="Check a required pair of named slots")
     for action in ("plan-node", "run-node"):
         child = commands.add_parser(action, help="Explicit local parity Node backend (W1 only for execution)")
         child.add_argument("--file", type=Path, required=True)
@@ -215,8 +218,8 @@ def main(argv=None):
             emit(result)
             return int(not result["passed"])
         elif args.command == "actions-template":
-            from . import actions
-            emit(actions.template())
+            from . import actions, parity
+            emit(parity.sized(actions.template(args.clients), args.clients))
         elif args.command == "surface-once":
             from .graphical import serve
             result = serve(args.attempt, args.approved_sha256)
@@ -230,7 +233,7 @@ def main(argv=None):
         elif args.command in ("gameplay-template", "gameplay-fixtures"):
             from . import gameplay, parity
             if args.command == "gameplay-template":
-                emit(gameplay.template())
+                emit(parity.sized(gameplay.template(args.clients), args.clients))
             else:
                 queue = parity.prepare_node(args.file)
                 if queue.env["mode"] not in ("gameplay", "actions"):
@@ -241,7 +244,10 @@ def main(argv=None):
             if args.command == "confirm-node":
                 emit(parity.confirm(args.attempt, args.verified_save_removal_sha256))
             elif args.command == "node-template":
-                emit(parity.template(visibility=args.visibility))
+                slots = args.slot or ["alpha"]
+                if len(slots) != (2 if args.visibility else 1):
+                    raise ValueError("Give one --slot, or two --slot names with --visibility")
+                emit(parity.admission(slots))
             else:
                 queue = parity.prepare_node(args.file)
                 if args.command == "plan-node":

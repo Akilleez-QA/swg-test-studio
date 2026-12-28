@@ -136,6 +136,15 @@ class CoordinatorTests(unittest.TestCase):
                 self.assertEqual(row["passed"], name == "valid", row)
                 self.assertEqual(row["cleanup_failed"], name != "valid")
 
+    def test_ten_registry_pool_keeps_original_per_suite_roster(self):
+        env = dict(self.env,bindings={f"slot{i}":f"tester{i}" for i in "abcdefghij"})
+        queue = coord.prepare(env,10,[entry("one")],self.library)
+        self.assertEqual(queue.preview()["max_workers"],10)
+        self.assertEqual(len(coord.assignment(queue.jobs[0],queue.clients,set())),1)
+        env["bindings"]["extra"] = "eleventh"
+        with self.assertRaises(ValueError):
+            coord.prepare(env,11,[entry("one")],self.library)
+
     def test_offline_cli_preview_defaults_and_invalid_rosters(self):
         path = self.root / "queue.json"
         template = coord.queue_template()

@@ -10,6 +10,14 @@ from swg_test_studio import gameplay, parity
 from swg_test_studio.store import read_json, write_json
 
 
+def two_pair_fixture():
+    # Legacy four-player concurrency regression, isolated synthetic modules only.
+    example = gameplay.template()
+    example["runs"].insert(1,
+        {"id": "second_pair", "suite": "peer_menu", "bindings": {"first": "gamma", "second": "delta"}})
+    return example
+
+
 def gameplay_modules():
     modules = dict(simulated.MODULES)
     modules["lib/entities.js"] = """
@@ -77,7 +85,7 @@ class GameplayTests(unittest.TestCase):
         with patch.object(simulated, "MODULES", gameplay_modules()):
             f.setUp()
         self.players = {slot: str(i+1) for i, slot in enumerate(parity.SLOTS)}
-        self.queue(gameplay.template())
+        self.queue(two_pair_fixture())
         self.controls = gameplay.fixture_template(f.queue)
         for fixture in self.controls.values():
             fixture.update(approved=True, scene="tatooine", server_sha256="a"*64, evidence_sha256="b"*64)
@@ -119,7 +127,7 @@ class GameplayTests(unittest.TestCase):
         f = self.f
         self.validate()
         self.assertEqual(f.result["visible_pairs"], [["alpha","beta"],["gamma","delta"]])
-        self.queue(gameplay.template())
+        self.queue(two_pair_fixture())
         self.approve(["first_pair","second_pair"])
         f.execute()
         a, b, *blocked = f.rows
@@ -139,7 +147,7 @@ class GameplayTests(unittest.TestCase):
         self.f.profiles("far")
         self.validate()
         self.assertEqual(self.f.result["visible_pairs"], [["gamma","delta"]])
-        self.queue(gameplay.template())
+        self.queue(two_pair_fixture())
         self.approve(["first_pair","second_pair"])
         self.f.execute()
         self.assertTrue(self.f.rows[0]["skipped"])
@@ -190,7 +198,7 @@ class GameplayTests(unittest.TestCase):
     def test_assertion_failure_drains_pair_then_reuses_verified_slot(self):
         self.validate()
         f = self.f
-        data = gameplay.template()
+        data = two_pair_fixture()
         data["runs"] = [{"id":"swg_738","suite":"bandolier_pair"},
                         {"id":"dependent","suite":"bandolier_saved","depends_on":["swg_738"]},
                         {"id":"recheck","suite":"bandolier_saved"}]
@@ -228,7 +236,7 @@ class GameplayTests(unittest.TestCase):
     def test_stale_or_expired_visibility_rejected(self):
         self.validate()
         f = self.f
-        self.queue(gameplay.template())
+        self.queue(two_pair_fixture())
         self.approve(["first_pair"])
         path = f.root / "validated.json"
         receipt = read_json(path)
@@ -273,7 +281,7 @@ class GameplayTests(unittest.TestCase):
     def test_disjoint_owner_control_comparisons_keep_separate_outcomes(self):
         self.validate()
         f = self.f
-        data = gameplay.template()
+        data = two_pair_fixture()
         data["runs"] = data["runs"][2:4]
         self.queue(data)
         deed = self.controls["swg_185"]["members"]
@@ -294,7 +302,7 @@ class GameplayTests(unittest.TestCase):
     def test_missing_one_release_quarantines_pair_and_prevents_backfill(self):
         self.validate()
         f = self.f
-        data = gameplay.template()
+        data = two_pair_fixture()
         first = data["runs"][0]
         data["runs"] = [first, dict(first, id="next_pair")]
         self.queue(data)

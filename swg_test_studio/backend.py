@@ -16,6 +16,9 @@ from .server_tools import load_tool, source_folder, tool_environment, verified_t
 from .store import read_json, write_json
 
 
+MAX_CLIENTS = 10
+
+
 def environment_template():
     return {
         "schema_version": 1,
@@ -45,10 +48,10 @@ def validate_environment(data):
     if not re.fullmatch(r"/tmp/swg-cold-test-[a-f0-9]{8}/client-[a-f0-9]{12}", data["folder"]):
         raise ValueError("Only a prepared isolated SWG fixture is supported")
     bindings = data["bindings"]
-    if (not isinstance(bindings, dict) or len(bindings) > 5 or
+    if (not isinstance(bindings, dict) or len(bindings) > MAX_CLIENTS or
             any(not isinstance(k, str) or not ROLE.fullmatch(k) or not isinstance(v, str) or
                 not ROLE.fullmatch(v) for k, v in bindings.items()) or len(set(bindings.values())) != len(bindings)):
-        raise ValueError("Bind at most five distinct roles to retained registries")
+        raise ValueError(f"Bind at most {MAX_CLIENTS} distinct roles to retained registries")
     return data
 
 

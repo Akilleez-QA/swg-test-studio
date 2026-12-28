@@ -18,19 +18,43 @@ import time
 from . import actions, gameplay
 from .backend import studio_lock
 from .batch import write_report
-from .coordinator import Queue, cancellation, client_pool, dispatch, queue_jobs
+from .coordinator import DEFAULT_CLIENTS, MAX_CLIENTS, Queue, cancellation, client_pool, dispatch, queue_jobs
 from .model import exact
 from .store import read_json, write_json
 
 
-SLOTS = ("alpha", "beta", "gamma", "delta")
+POOL = ("alpha", "beta", "gamma", "delta", "epsilon", "zeta", "eta", "theta", "iota", "kappa")
+SLOTS = POOL[:DEFAULT_CLIENTS]
 BACKEND = "local-parity-node"
-
-
 PARTNER = dict(zip(SLOTS, ("beta", "alpha", "delta", "gamma")))
 
 
+def pool_slots(clients):
+    if type(clients) is int and 1 <= clients <= MAX_CLIENTS:
+        return POOL[:clients]
+    if (type(clients) is list and 1 <= len(clients) <= MAX_CLIENTS and
+            all(s in POOL for s in clients) and len(set(clients)) == len(clients)):
+        return tuple(clients)
+    raise ValueError(f"Choose from 1 to {MAX_CLIENTS} distinct local clients")
+
+
+def sized(data, count):
+    pool_slots(count)
+    return data if count == DEFAULT_CLIENTS else dict(data, clients=count)
+
+
+def admission(names):
+    """Independent admission of one slot or reciprocal sight of one pair."""
+    slots = pool_slots(list(names))
+    if len(slots) > 2:
+        raise ValueError("Admit a single client or one required pair")
+    roles = ("actor",) if len(slots) == 1 else ("first", "second")
+    return dict(schema_version=1, backend=BACKEND, mode="admit", clients=list(slots),
+                runs=[dict(id="admit", suite="admit", bindings=dict(zip(roles, slots)))])
+
+
 def template(*, visibility=False):
+    # Legacy four-client diagnostic. Never expand its barrier with the pool.
     return {"schema_version": 1, "backend": BACKEND, "mode": "visibility" if visibility else "validate",
             "runs": [{"id": "observe_" + key, "suite": "observe", "bindings": {"actor": key}}
                      for key in SLOTS] + [{"id": "observe_reuse", "suite": "observe"}]}
@@ -38,23 +62,34 @@ def template(*, visibility=False):
 
 def prepare_node(path):
     data = read_json(path)
+    if not isinstance(data, dict):
+        raise ValueError("Expected a local Node queue")
+    slots = pool_slots(data.pop("clients", DEFAULT_CLIENTS))
     exact(data, ("schema_version", "backend", "mode", "runs"), "local Node queue")
+    mode = data["mode"]
     if (type(data["schema_version"]) is not int or data["schema_version"] != 1
-            or data["backend"] != BACKEND or data["mode"] not in ("validate", "visibility", "observe", "gameplay", "actions")):
+            or data["backend"] != BACKEND or mode not in
+            ("admit", "validate", "visibility", "observe", "gameplay", "actions")):
         raise ValueError("Expected an explicit local-parity-node v1 queue")
-    if data["mode"] in ("validate", "visibility") and data != template(visibility=data["mode"] == "visibility"):
-        raise ValueError("Validation needs the four pinned observations and one unbound reuse")
+    if mode in ("validate", "visibility") and (slots != SLOTS or data != template(visibility=mode == "visibility")):
+        raise ValueError("The legacy four-client diagnostic cannot change its roster")
+    if mode == "admit" and dict(data, clients=list(slots)) != admission(slots):
+        raise ValueError("Admission must use the exact named slot or pair")
 
     def lookup(name):
+        if mode == "admit":
+            return {"id": name, "roles": ["actor"] if len(slots) == 1 else ["first", "second"]}
         if name != "observe":
             raise ValueError("Only read-only parity observations are supported")
         return {"id": name, "roles": ["actor"]}
 
-    env = {"project": BACKEND, "bindings": {key: key for key in SLOTS},
+    env = {"project": BACKEND, "bindings": {key: key for key in slots},
            "mode": data["mode"]}
-    clients = client_pool(env, len(SLOTS))
+    clients = client_pool(env, len(slots))
     playing = data["mode"] in ("gameplay", "actions")
     jobs = queue_jobs(data["runs"], clients, gameplay.lookup if playing else lookup)
+    if mode == "admit":
+        jobs[0]["case"] = "admit"
     if playing:
         gameplay.describe(jobs)
         if any("action" in job for job in jobs) != (data["mode"] == "actions"):
@@ -101,10 +136,10 @@ def private(path, directory=False):
     return path
 
 
-def profile_set(folder):
+def profile_set(folder, slots=SLOTS):
     private(folder, directory=True)
     profiles = {}
-    for key in SLOTS:
+    for key in slots:
         path = private(folder / (key + ".json"))
         try:
             profile = read_json(path, max_bytes=1024)
@@ -119,8 +154,8 @@ def profile_set(folder):
         except ValueError:
             raise ValueError("Invalid private profile for " + key) from None
     for field in ("username", "characterId"):
-        if len({v[field].casefold() for v in profiles.values()}) != len(SLOTS):
-            raise ValueError("Need four distinct dedicated accounts and characters")
+        if len({v[field].casefold() for v in profiles.values()}) != len(slots):
+            raise ValueError("Need distinct dedicated accounts and characters for each slot")
     return profiles
 
 
@@ -130,12 +165,42 @@ def generation(profiles, server):
     return digest([profiles, server, HASHES, worker_code])
 
 
+def admission_file(folder, slot):
+    return folder / ("admitted-" + slot + ".json")
+
+
+def admissions(folder, permit, profiles):
+    """Only an exact, current, independently released admission can bind a slot."""
+    requested = permit["admissions"]
+    if not isinstance(requested, dict) or not requested or not requested.keys() <= profiles.keys():
+        raise ValueError("Identify the admitted slots in this queue")
+    found = {}
+    for slot, operation in requested.items():
+        if type(operation) is not str or not re.fullmatch("[a-f0-9]{32}", operation):
+            raise ValueError("Invalid slot admission operation")
+        try:
+            record = read_json(private(admission_file(folder, slot)))
+        except FileNotFoundError:
+            continue
+        expected = generation({slot: profiles[slot]}, permit["server_sha256"])
+        if (record.get("operation") == operation and record.get("binding") == expected and
+                type(record.get("expires")) is int and record["expires"] > time.time()):
+            found[slot] = record
+    if not found:
+        raise ValueError("No current slot admissions for this build and roster")
+    return found
+
+
 def operator(queue, path):
     private(path.parent, directory=True)
     permit = read_json(private(path))
     fields = ("operator", "exclusive", "dedicated", "expires", "server_sha256", "queue_sha256", "web_client")
-    if queue.env["mode"] in ("gameplay", "actions"):
-        fields += ("fixtures_sha256", "visibility_operation")
+    mode = queue.env["mode"]
+    scoped = mode in ("observe", "gameplay", "actions") and "admissions" in permit
+    if scoped:
+        fields += ("admissions",)
+    if mode in ("gameplay", "actions"):
+        fields += ("fixtures_sha256",) if scoped else ("fixtures_sha256", "visibility_operation")
     if queue.env["mode"] == "actions":
         fields += ("authorized_actions",)
         expected = {job["id"]:job["suite"]["id"] for job in queue.jobs if "action" in job}
@@ -153,13 +218,22 @@ def operator(queue, path):
     if not library.is_absolute() or any(
             hashlib.sha256((library / name).read_bytes()).hexdigest() != sha for name, sha in HASHES.items()):
         raise ValueError("Unverified web client module set")
-    profiles = profile_set(path.parent)
+    profiles = profile_set(path.parent, tuple(queue.clients))
     binding = generation(profiles, permit["server_sha256"])
     proof = path.parent / "validated.json"
-    if queue.env["mode"] not in ("validate", "visibility"):
+    if scoped:
+        approved = admissions(path.parent, permit, profiles)
+        if mode == "observe" and approved.keys() != profiles.keys():
+            raise ValueError("Select only admitted slots for unbound observations")
+        permit["approved_slots"] = approved
+        permit["visible_pairs"] = [[a,b] for a in approved for b in approved if a < b and
+                approved[a].get("partner") == b and approved[b].get("partner") == a and
+                approved[a]["operation"] == approved[b]["operation"]]
+        permit["expires"] = min(permit["expires"], *(r["expires"] for r in approved.values()))
+    elif mode not in ("admit", "validate", "visibility"):
         receipt = read_json(private(proof))
         if receipt.get("binding") != binding:
-            raise ValueError("This build and roster require a successful four-client validation")
+            raise ValueError("This build and roster require a successful validation of the exact pool")
         if queue.env["mode"] in ("gameplay", "actions"):
             operation = permit["visibility_operation"]
             if (not isinstance(operation, str) or not re.fullmatch("[a-f0-9]{32}", operation)
@@ -340,24 +414,22 @@ class Peer:
 
 
 class Window:
-    def __init__(self, root, validate, cancelled, expires):
+    def __init__(self, root, validate, cancelled, expires, slots=SLOTS):
         self.root, self.validate = root, validate
         self.cancelled, self.expires = cancelled, expires
         self.stop = Event()
-        self.barrier = Barrier(len(SLOTS))
+        self.slots = slots
+        self.barrier = Barrier(len(slots))
         self.lock = Lock()
         self.ports = set()
         self.proofs = set()
         self.continuing = {}
         self.intervals = {}
         self.visibility = False
-        self.pairs = None
 
     def abort(self):
         self.stop.set()
         self.barrier.abort()
-        if self.pairs:
-            self.pairs.abort()
 
     def claim_proof(self, proof):
         with self.lock:
@@ -382,7 +454,7 @@ class Window:
             self.barrier.wait(timeout=timeout)
 
     def observe(self, peer):
-        # Alpha leaves first. The remaining three enter the same barrier
+        # Alpha leaves first. The other clients enter the same barrier
         # again with the *next* assignment on the released slot.
         name = peer.directory.parent.name
         rounds = [1] if name == "observe_reuse" else [0]
@@ -416,11 +488,11 @@ class Window:
                 timestamps = self.intervals[wave]
                 start = max(t[0] for t in timestamps.values())
                 end = min(t[1] for t in timestamps.values())
-                if len(timestamps) != len(SLOTS) or end <= start:
-                    raise ValueError("No verified four-way overlap")
+                if len(timestamps) != len(self.slots) or end <= start:
+                    raise ValueError("No verified simultaneous overlap across the entire pool")
                 write_json(self.root / f"overlap-{wave}.json",
                            {"jobs": sorted(timestamps), "start_ns": start, "end_ns": end,
-                            "distinct_udp_peers": len(SLOTS), **stamp()})
+                            "distinct_udp_peers": len(self.slots), **stamp()})
             self.rendezvous()
 
 
@@ -448,8 +520,6 @@ class Team:
         with self.dispatch_lock:
             self.revoked = True
         self.barrier.abort()
-        if self.window.pairs:
-            self.window.pairs.abort()
 
     def issue(self, peer):
         # No receive or barrier wait under this lock. The first send
@@ -476,18 +546,6 @@ class Team:
         _, lower = peer.sample(0)
         self.live[peer.slot] = (peer.port, lower)
         self.sync()
-        if self.window.pairs:
-            with self.window.lock:
-                if peer.port in self.window.ports:
-                    raise ValueError("Duplicate connected game socket")
-                self.window.ports.add(peer.port)
-            # Only for two independent, fully approved peer pairs. A missing
-            # peer cannot strand the other pair or be counted as four.
-            try:
-                self.window.pairs.wait(timeout=80)
-            except BrokenBarrierError:
-                pass
-            self.window.guard()
         peer.send("available")
         self.ready[peer.slot] = peer.receive("available", 5).get("ready") is True
         self.sync()
@@ -515,6 +573,28 @@ class Team:
         peer.record("interaction", **result)
         self.sync()
         return result
+
+
+class SightTeam(Team):
+    """One reciprocal, passive pair. Never issue a menu or a game action."""
+
+    def interact(self, peer):
+        self.sync()
+        _, start = peer.sample(0)
+        self.live[peer.slot] = peer.port
+        for sample in range(2):
+            peer.send("available")
+            reply = peer.receive("available", 5)
+            status = reply["diagnostic"]
+            peer.record("action_preflight", **status)
+            if reply.get("ready") is not True or status["blocked"] is not None:
+                raise ValueError("Unverified partner")
+            self.sync()
+            if sample == 0 and self.window.stop.wait(.5):
+                raise ValueError("Stopped during admission")
+        end, _ = peer.sample(1)
+        self.sync()
+        return dict(passed=len(set(self.live.values())) == 2, start_ns=start, end_ns=end)
 
 
 def run_team(job, tasks, window, node, library, profiles, emit, *, team=None):
@@ -586,6 +666,8 @@ def run_peer(job, window, node, library, profiles, emit, *, team=None, role=None
     finally:
         try:
             opts = {"window":window} if team and team.tasks[role].get("kind") == "action" else {}
+            if isinstance(team, SightTeam):
+                opts = {"window":window}
             if peer and peer.close() and verify_release(folder, slot, emit, **opts):
                 row.update(cleanup_failed=False, released=stamp())
                 write_json(folder / "released.json", {"slot": slot, **row["released"]})
@@ -617,6 +699,7 @@ def preflight(queue, path):
 
 
 def run_node(queue, path, workspace, emit):
+    slots = tuple(queue.clients)
     node = runtime()
     path = Path(path).absolute()
     results = {}
@@ -633,14 +716,25 @@ def run_node(queue, path, workspace, emit):
         write_json(root / "queue.json", plan)
         write_json(root / "module-hashes.json", HASHES)
         owner = {"operation": root.name, "pid": os.getpid(), "server_sha256": permit["server_sha256"],
-                 "slots": list(SLOTS), **stamp()}
+                 "pool": list(slots), **stamp()}
         # The private one-use permit and persistent lease fence independent
         # attempts. Never recover an interrupted operator window automatically.
         write_json(path.with_name(path.name + ".used"), owner)
         LEASE.mkdir(mode=0o700)
         write_json(LEASE / "owner.json", owner)
         write_json(root / "owner.json", owner)
-        if not validate:
+        admitting = plan["mode"] == "admit"
+        if "approved_slots" in permit:
+            try:
+                current = profile_set(path.parent, slots)
+                if current != profiles or admissions(path.parent, permit, current) != permit["approved_slots"]:
+                    raise ValueError("Slot admissions changed before dispatch")
+            except Exception:
+                if read_json(LEASE / "owner.json") == owner:
+                    (LEASE / "owner.json").unlink()
+                    LEASE.rmdir()
+                raise
+        elif not (validate or admitting):
             # An independent workspace might have completed a validation
             # while this operation was preparing its manifest. Recheck the
             # generation under the realm lease, before any worker can start.
@@ -654,25 +748,26 @@ def run_node(queue, path, workspace, emit):
             # Once a new validation has claimed the realm, even a cancelled
             # or interrupted attempt must invalidate the previous generation.
             write_json(path.parent / "validated.json", {"invalidated_by": root.name}, replace=True)
-        emit({"event": "batch_started", "runs": len(queue.jobs), "max_workers": len(SLOTS),
-              "clients": list(SLOTS), "backend": BACKEND, "evidence": str(root)})
+            for slot in slots:
+                write_json(admission_file(path.parent, slot), {"invalidated_by": root.name}, replace=True)
+        emit({"event": "batch_started", "runs": len(queue.jobs), "max_workers": len(slots),
+              "clients": list(slots), "backend": BACKEND, "evidence": str(root)})
 
         def cancelled():
             if (root / "cancel").is_file():
                 cancel.set()
             return cancel.is_set()
 
-        window = Window(root, validate, cancelled, permit["expires"])
+        window = Window(root, validate, cancelled, permit["expires"], slots)
         window.visibility = plan["mode"] == "visibility"
-        if plan["mode"] in ("gameplay", "actions"):
-            eligible = [j for j in queue.jobs if j["id"] in tasks]
-            if (len(eligible) == 2 and all(j["suite"]["id"] == "peer_menu" and not
-                    (j["exclusive"] or j["resources"] or j["depends_on"]) for j in eligible)
-                    and {s for j in eligible for s in j["bindings"].values()} == set(SLOTS)):
-                window.pairs = Barrier(len(SLOTS))
 
         def run(job):
             try:
+                if admitting and len(slots) == 2:
+                    views = {role: dict(kind="peer", partnerId=profiles[slots[1-i]]["characterId"])
+                             for i, role in enumerate(("first", "second"))}
+                    return run_team(job, views, window, node, permit["web_client"], profiles,
+                                    emit, team=SightTeam(views, window))
                 if "action" in job:
                     from .action_run import execute
                     return execute(job, tasks[job["id"]], window, node, permit["web_client"],
@@ -701,20 +796,38 @@ def run_node(queue, path, workspace, emit):
             error = "Unverified release. W1 must reconcile the retained realm lease."
         elif stopped() and not cancelled():
             error = "Local Node window expired or observation failed"
-        report = write_report(root, queue.jobs, results, not cancelled(), len(SLOTS), error=error)
+        if admitting and clean and not error:
+            try:
+                unchanged = generation(profile_set(path.parent, slots), permit["server_sha256"]) == binding
+            except (OSError, TypeError, ValueError):
+                unchanged = False
+            if not unchanged:
+                error = "Profile or worker generation changed during admission"
+        report = write_report(root, queue.jobs, results, not cancelled(), len(slots), error=error)
         if clean:
-            if window.pairs and all(results[j["id"]]["passed"] for j in eligible):
+            # Measure genuine overlap after the fact. Independent jobs do
+            # not wait for each other to start or release.
+            eligible = [j for j in queue.jobs if j["suite"]["id"] == "peer_menu"]
+            if len(eligible) == 2 and all(results[j["id"]]["passed"] for j in eligible):
                 pairs = [results[j["id"]] for j in eligible]
                 lower = max(r["start_ns"] for r in pairs)
                 upper = min(r["end_ns"] for r in pairs)
                 if upper > lower:
                     report["pair_overlap_ns"] = upper - lower
                     write_json(root / "pair-overlap.json", {"jobs": [r["id"] for r in pairs],
-                               "start_ns": lower, "end_ns": upper, "slots": list(SLOTS)})
+                               "start_ns": lower, "end_ns": upper,
+                               "slots": sorted({slot for row in pairs for slot in row["clients"].values()})})
+            if admitting and not error and report["passed"]:
+                report["admitted"] = list(slots)
+                for i, slot in enumerate(slots):
+                    record = dict(operation=root.name, expires=permit["expires"],
+                                  partner=slots[1-i] if len(slots) == 2 else None,
+                                  binding=generation({slot:profiles[slot]}, permit["server_sha256"]))
+                    write_json(admission_file(path.parent, slot), record, replace=True)
             if validate and report["passed"]:
                 visible = []
                 if window.visibility:
-                    for a, b in (("alpha", "beta"), ("gamma", "delta")):
+                    for a, b in zip(slots[::2], slots[1::2]):
                         if all(results["observe_" + ("reuse" if slot == "alpha" and wave else slot)]
                                ["visibility"].get(wave) is True for slot in (a, b) for wave in (0, 1)):
                             visible.append([a, b])
