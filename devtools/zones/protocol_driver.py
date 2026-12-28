@@ -26,6 +26,7 @@ from prepare_stage5_client_fixture64 import inspect_project
 from studio_tool_bundle import TOOLS_ROOT
 sys.path.insert(0, str(TOOLS_ROOT / 'manage'))
 from service import operation_lock
+from studio_locks import coordinator_lock, replay_lock
 
 
 def identity(value):
@@ -393,7 +394,11 @@ def main():
     parser.add_argument('--expect-scene', help='assert scene after the terminal confirmation')
     parser.add_argument('--expect-family', choices=('npe_space_station', 'npe_space_dungeon'), help='assert settled public-content destination (Gamma is npe_space_dungeon)')
     parser.add_argument('--require-hosted-public-instance', action='store_true', help='require explicit complete positive-host fixture and independently current native world evidence for this saved login')
+    parser.add_argument('--studio-locks', nargs=2, type=int, help=argparse.SUPPRESS)
     args = parser.parse_args()
+    if args.studio_locks and (args.create or args.clone_scene or args.terminal or
+                              args.position_terminal_only or args.require_hosted_public_instance):
+        parser.error('Unsupported coordinated session')
     if args.clone_scene and (args.create or args.stage_station or args.prepare_terminal or args.position_terminal_only or args.terminal or args.disconnect):
         parser.error('Clone recovery is a separate original-menu and normal-logout lifecycle')
     if args.create and (args.stage_station or args.prepare_terminal or args.position_terminal_only or args.terminal):
@@ -415,7 +420,7 @@ def main():
     except (ValueError, OSError) as exc:
         parser.error(str(exc))
     os.umask(0o077)
-    with operation_lock(REPO / 'StarWarsGalaxies'):
+    with replay_lock(REPO / 'StarWarsGalaxies', args.folder, args.studio_locks, [args.bot]):
         project, schema, services = fixture(args.folder)
         hosted_worlds = None
         if args.require_hosted_public_instance:
@@ -435,6 +440,8 @@ def main():
             registry.write_text(json.dumps(bot, indent=2) + '\n')
         else:
             parser.error('Unknown bot; first run requires --create')
+        if args.studio_locks and not (bot.get('player') and bot.get('station')):
+            parser.error('Coordinated sessions require an existing registered character')
         if bot.get('player') and bot.get('station'):
             unloaded(project, bot)
         operation = datetime.now(timezone.utc).strftime('%Y%m%dT%H%M%S') + '-' + secrets.token_hex(3)
@@ -460,9 +467,14 @@ def main():
             player = scene['character']
             if bot.get('player') and bot['player'] != player:
                 raise RuntimeError('Retained character identity changed')
-            bot['player'] = player
-            bot['station'] = next(e['station_id'] for e in session.events if e['event'] == 'authenticated')
-            registry.write_text(json.dumps(bot, indent=2) + '\n')
+            station = next(e['station_id'] for e in session.events if e['event'] == 'authenticated')
+            if args.studio_locks:
+                if bot.get('player') != player or bot.get('station') != str(station):
+                    raise RuntimeError('Coordinated login identity changed')
+            else:
+                bot['player'] = player
+                bot['station'] = station
+                registry.write_text(json.dumps(bot, indent=2) + '\n')
             report['login'] = scene
             report['login_settled'] = settled(project, bot)
             if hosted_worlds is not None:
@@ -558,11 +570,19 @@ def main():
             if session:
                 report['events'] = session.events
                 session.close()
+                if args.studio_locks and 'login' in report and not report.get('fully_unloaded'):
+                    try:
+                        unloaded(project, bot)
+                        report['fully_unloaded'] = True
+                    except Exception as exc:
+                        report['cleanup_error'] = str(exc)
             (folder / 'result.json').write_text(json.dumps(report, indent=2) + '\n')
             print('Evidence: ' + str(folder), flush=True)
             # Only this operation's temporary peer/config are removed. Evidence and bot persist.
             run(['docker', 'exec', container, 'rm', '-f', destination + '/driver', destination + '/driver.cfg'])
             run(['docker', 'exec', container, 'rmdir', destination])
+            if args.studio_locks and report.get('fully_unloaded'):
+                print('STUDIO_RELEASE ' + args.bot, flush=True)
 
 
 if __name__ == '__main__':

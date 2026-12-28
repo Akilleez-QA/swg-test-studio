@@ -101,7 +101,7 @@ individual test. A partially checked group shows a mixed checkbox. You can
 check tests across multiple groups and use **Run selected** to run exactly
 that selection. Server tests still use the original SWG server tools.
 
-Selected Studio tests share one Docker server startup and run in Library
+By default, selected Studio tests share one Docker server startup and run in Library
 order. **Run & Results** shows elapsed time and completed tests. The Library
 shows a spinner for the active test, a green check on pass, and a red X on
 failure. The run retains combined and per-test reports.
@@ -121,12 +121,96 @@ python3 swg-tests.py --collection swg-regression-collection.json run-selected \
   --suite login_relogin --suite ord_round_trip --environment environment.json
 ```
 
-## Run suites concurrently
+## Coordinate protocol clients on one test galaxy
+
+In **Library**, select one prepared server, check the gameplay tests, enable
+**Coordinate checked tests on one server**, choose the client count and click
+**Run selected**. The same option is available on the CLI.
+
+```bash
+python3 swg-tests.py run-selected --coordinate --test-server swg-cold-test-0123abcd \
+  --suite login_relogin --suite gamma_shuttle
+```
+
+Studio uses **four** protocol clients by default. Use `--coordinate 2` for two.
+Each slot uses one of the first 1–5 bindings in the registered environment, in
+file order. Give each a distinct retained registry with an existing account,
+character, player ID and station ID. For example, set the environment's
+`bindings` to `{"alpha":"first","beta":"second","gamma":"third","delta":"fourth"}`
+using your own registry keys. Studio checks the requested roster before
+startup and refuses an incomplete or aliased pool. It never creates accounts
+or silently reduces the pool. Managed selections share one startup and
+shutdown. The existing **Keep test server running** option applies.
+
+For explicit assignments, dependencies or repeated suites, save a queue
+alongside an environment file for an **already running** server. Select
+**Preview queue** or **Run queue** in **Run & Results**, or use the CLI.
+
+```bash
+python3 swg-tests.py queue-template > queue.json
+python3 swg-tests.py plan-queue --file queue.json
+python3 swg-tests.py run-queue --file queue.json
+```
+
+The preview checks the suite definitions, queue and profile offline. The run
+also verifies the actual fixture, registry identities and driver. A queue can
+name the exact clients instead of specifying a count.
+
+```json
+{
+  "schema_version": 1,
+  "environment": "environment.json",
+  "clients": [
+    {"id": "alpha", "kind": "protocol", "roles": ["actor", "pilot"]},
+    {"id": "beta"}, {"id": "gamma"}, {"id": "delta"}
+  ],
+  "runs": [
+    {"id": "login", "suite": "login_relogin", "bindings": {"actor": "alpha"}},
+    {"id": "shuttle", "suite": "gamma_shuttle", "resources": ["station_terminal"]},
+    {"id": "repeat", "suite": "login_relogin", "depends_on": ["login"],
+     "bindings": {"actor": "alpha"}},
+    {"id": "alone", "suite": "login_relogin", "exclusive": true}
+  ]
+}
+```
+
+- Each submission is one finite queue of up to 64 entries. The first
+  compatible waiting suite takes free clients for all its roles together.
+  Client `roles` restricts eligibility. Omit it for unrestricted roles.
+  Run `bindings` pins specific roles to slot IDs. Use pins for tests that
+  require a particular saved location, ship or prior character state.
+- Dependencies reference earlier run IDs and require a pass. Runs sharing a
+  resource ID cannot overlap. Ord flight uses `ord_space` automatically.
+  Affinity scenarios, `exclusive: true`, and the resource IDs `deployment`,
+  `restart`, `db_reset` and `global_event` drain earlier runs and block
+  later ones. These labels only constrain scheduling. They never execute
+  management commands. Keep external world changes outside the queue.
+- One coordinator holds the checkout management lock and project lock
+  through server cleanup. Only its assigned replay processes inherit those
+  locks. Ordinary runs, recording and management cannot join it. An active
+  recording blocks replay. Use ordinary runs for creation and unit suites.
+  Action sequences and ship/group scenarios still require the driver's
+  reviewed preservation fixture. The coordinator checks this before startup.
+- Each suite gets a private workspace, bound environment and JSON/JUnit
+  reports under `batches/<operation>/<run-id>/`. The driver creates separate
+  sessions, configurations and peer logs for each actor. See `queue.json`
+  for the plan and `batch-result.json` for role assignments and outcomes.
+  A slot becomes available after the whole suite exits with verified cleanup.
+  Failed dependencies are skipped. Unverified cleanup stops dispatch.
+- **Cancel queue**, Ctrl+C or SIGTERM stops new assignments. Active suites
+  finish and clean up before the CLI returns 130. On Windows, use the
+  desktop button to cancel through the shared evidence directory.
+- Windows dispatches protocol replay to WSL. Graphical clients and desktop
+  input automation are unsupported and rejected. A future graphical adapter
+  would need isolated client profiles and exclusive input per desktop.
+  Protocol results never establish visual acceptance.
+
+## Run independent suites and batches
 
 From **Library** or **Edit**, submit another run while a test is active. Studio
 starts compatible runs immediately and queues tests that share a Docker test
 server or source checkout. A driver unit test can run alongside gameplay
-because it uses no characters. For parallel gameplay, choose a different
+because it uses no characters. For independent parallel gameplay, choose a different
 source checkout and its own prepared Docker test server before submitting.
 Studio retains the source, server, and test selection from each submission.
 Use the **Run** selector in **Run & Results** to see each run’s progress and
@@ -149,7 +233,7 @@ python3 swg-tests.py --workspace "$RUNNER_TEMP/studio" --collection swg-regressi
 
 The limit is 1–8 workers and the CLI defaults to one. Suites sharing a server
 checkout or a fixture project run in file order. A failure is reported while
-the remaining suites are still run. Real overlap requires separate prepared
+the remaining suites are still run. In this batch mode, overlap requires separate prepared
 fixture projects and independent server checkouts. For GitHub Actions, a
 matrix with one isolated runner and fixture per shard also provides
 parallelism while retaining the existing management lock on each runner.

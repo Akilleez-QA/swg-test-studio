@@ -24,7 +24,7 @@ class RecordingStartTests(unittest.TestCase):
                      dict(Destination='/teststudio-capture',Source=str(self.folder/'fixture/teststudio'),RW=True)]
         self.driver=SimpleNamespace(REPO=self.folder,fixture=Mock(return_value=(
             'swg-cold-test-0123abcd','WGC_012345ABCDEF',dict(game=dict(Mounts=self.mounts)))),
-            identity=lambda value:value,operation_lock=lambda _:contextlib.nullcontext())
+            identity=lambda value:value,replay_lock=lambda *_:contextlib.nullcontext())
         self.stack=contextlib.ExitStack();self.addCleanup(self.stack.close)
         self.stack.enter_context(patch.object(recording,'driver_modules',return_value=(self.driver,None)))
         self.stack.enter_context(patch.object(recording,'studio_lock',side_effect=lambda _:contextlib.nullcontext()))

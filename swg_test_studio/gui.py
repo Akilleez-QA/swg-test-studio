@@ -14,6 +14,7 @@ from tkinter import filedialog, messagebox, simpledialog, ttk
 from .backend import local_path
 from .batch import MAX_JOBS, MAX_RUNS, batch_template
 from .collection import FORMAT as COLLECTION_FORMAT, MAX_BYTES, Collection, is_driver_suite, validate_entry
+from .coordinator import DEFAULT_CLIENTS, MAX_CLIENTS
 from .groups import UNGROUPED, group_membership, move_test, validate_groups
 from .model import loads, validate
 from .result_icons import icons
@@ -67,6 +68,7 @@ class DesktopJob:
     unit: str = "cases"
     final_message: str = ""
     error: str = ""
+    cancel_file: Path | None = None
 
     def conflicts(self, other):
         if "control" in self.resources and "control" in other.resources:
@@ -99,6 +101,8 @@ class Studio:
         self.server = tk.StringVar()
         self.server_choices = {}
         self.keep_running = tk.BooleanVar(value=False)
+        self.coordinate = tk.BooleanVar(value=False)
+        self.client_count = tk.IntVar(value=DEFAULT_CLIENTS)
         self.progress_text = tk.StringVar(value="No operation running")
         self.removed_path = self.library.workspace / "removed-tests.json"
         self.groups_path = self.library.workspace / "library-groups.json"
@@ -201,7 +205,13 @@ class Studio:
             ttk.Button(groups, text=text, command=callback).pack(side="left", padx=(0, 6))
         self.run_selected_button = ttk.Button(groups, text="Run selected (0)", command=self.run_checked)
         self.run_selected_button.pack(side="right")
-        ttk.Label(library, text="Check tests to run together. Right-click a test for actions, or drag it to another group.").pack(anchor="w")
+        queue_options = ttk.Frame(library)
+        queue_options.pack(fill="x")
+        ttk.Checkbutton(queue_options, text="Coordinate checked tests on one server",
+                        variable=self.coordinate).pack(side="left")
+        ttk.Combobox(queue_options, textvariable=self.client_count, values=tuple(range(1, MAX_CLIENTS + 1)),
+                     state="readonly", width=3).pack(side="left", padx=5)
+        ttk.Label(queue_options, text="protocol clients · Each needs a prepared character.").pack(side="left")
         ttk.Label(editor, text="Edit the typed JSON below. Give example copies a new ID. Each session includes logout and full save checks.").pack(anchor="w")
         self.editor = tk.Text(editor, wrap="none", undo=True, font=("Consolas", 11))
         self.editor.pack(fill="both", expand=True, pady=8)
@@ -256,6 +266,9 @@ class Studio:
         report_actions.pack(fill="x", pady=(6, 0))
         ttk.Button(report_actions, text="View test results…", command=self.view_run_results).pack(side="left")
         ttk.Button(report_actions, text="Open saved report…", command=self.open_result_report).pack(side="left", padx=6)
+        for text, command in (("Preview queue…", "plan-queue"), ("Run queue…", "run-queue")):
+            ttk.Button(report_actions, text=text, command=lambda cmd=command: self.submit_queue(cmd)).pack(side="left", padx=3)
+        ttk.Button(report_actions, text="Cancel queue", command=self.cancel_queue).pack(side="left", padx=3)
         self.output = tk.Text(results, wrap="word", font=("Consolas", 10), state="disabled")
         self.output.pack(fill="both", expand=True, pady=8)
         status_row = ttk.Frame(shell)
@@ -577,6 +590,8 @@ class Studio:
             if not 1 <= len(names) <= MAX_RUNS:
                 raise ValueError(f"Check between 1 and {MAX_RUNS} Studio tests.")
             args = ["run-selected", *self.server_argument()]
+            if self.coordinate.get():
+                args.extend(("--coordinate", str(self.client_count.get())))
             if self.keep_running.get():
                 args.append("--keep-running")
             for name in names:
@@ -838,6 +853,30 @@ class Studio:
             if jobs is not None:
                 self.job(command, "--file", path, "--jobs", str(jobs))
 
+    def submit_queue(self, command):
+        path = filedialog.askopenfilename(parent=self.root, filetypes=[("Protocol queue JSON", "*.json")])
+        if path:
+            self.guarded(lambda: self.job(command, "--file", path))
+
+    def cancel_queue(self):
+        job = self.jobs.get(self.current_job.get())
+        if not job or job.exit_code is not None or not (job.command == "run-queue" or "--coordinate" in job.argv):
+            self.status.set("Select a running or queued protocol queue.")
+        elif job.started is None:
+            job.final_message = "Queue cancelled before startup."
+            self.finish_job(job, 130)
+            self.start_jobs()
+            self.show_job()
+        elif job.cancel_file is None:
+            self.status.set("Waiting for the coordinator to open its queue.")
+        else:
+            def cancel():
+                if not job.cancel_file.exists():
+                    write_json(job.cancel_file, {})
+                job.message = "Cancellation requested. Waiting for active clients to finish and clean up."
+                self.show_job()
+            self.guarded(cancel)
+
     def scheduled_tests(self, scope):
         return {name for job in self.jobs.values() if job.exit_code is None and job.scope == scope
                 for name in job.states}
@@ -875,7 +914,7 @@ class Studio:
             args += ("--source", self.source_path)
             states = dict.fromkeys(names, "Queued")
             title = suites[0]["title"] if len(suites) == 1 else f"{len(suites)} selected tests"
-        elif command == "run-batch":
+        elif command in ("run-batch", "run-queue"):
             # The CLI batch can use several fixtures and allocates its own worker pool.
             resources = {"exclusive"}
             argv.extend(("--run-workspace", str(workspace / "desktop-runs" / secrets.token_hex(16))))
@@ -885,7 +924,7 @@ class Studio:
             resources = {"exclusive"}
             if command == "record-start":
                 args += ("--source", self.source_path)
-        if collection and command in ("plan", "run", "run-selected", "plan-batch", "run-batch"):
+        if collection and command in ("plan", "run", "run-selected", "plan-batch", "run-batch", "plan-queue", "run-queue"):
             argv.extend(("--collection", str(collection)))
         label = f"{len(self.jobs) + 1}. {title}"
         job = DesktopJob(argv + list(args), command, scope, resources, states, "Queued",
@@ -1135,15 +1174,25 @@ class Studio:
             item = job.message + "\n"
         elif event == "batch_started":
             job.total, job.unit = value["runs"], "tests"
+            if "clients" in value and "--run-workspace" in job.argv:
+                workspace = Path(job.argv[job.argv.index("--run-workspace") + 1])
+                directory = local_path(value["evidence"])
+                if directory.resolve().parent == (workspace / "batches").resolve():
+                    job.cancel_file = directory / "cancel"
+                job.message = "Protocol clients available · " + ", ".join(value["clients"])
+                item = job.message + "\n"
         elif event in ("batch_job_started", "batch_job_finished", "case_started", "case_finished"):
             batch = event.startswith("batch")
             name = value["suite" if batch else "id"]
             label = name.replace("_", " ")
+            if value.get("clients"):
+                roster = ", ".join(f"{role}={client}" for role, client in value["clients"].items())
+                label += f" [{value['id']} · {roster}]"
             if event.endswith("started"):
                 state = "Running"
                 job.message = "Running " + label + "…"
             else:
-                state = "Passed" if value["passed"] else "Failed"
+                state = "Not run" if value.get("skipped") else "Passed" if value["passed"] else "Failed"
                 job.completed += 1
                 duration = "" if batch else f" ({value.get('seconds', 0):.1f} seconds)"
                 job.message = f"{label.capitalize()} {state.lower()}{duration}."
@@ -1152,7 +1201,7 @@ class Studio:
                 if event == "batch_job_finished":
                     job.results[value.get("id", name)] = value
             item = job.message + "\n"
-            if state == "Failed" and value.get("error"):
+            if state in ("Failed", "Not run") and value.get("error"):
                 item += (value["action"] + "\n" if value.get("action") else "") + value["error"] + "\n"
         elif event in ("run_finished", "batch_finished"):
             if event == "run_finished":
@@ -1161,12 +1210,15 @@ class Studio:
                 self.mark_test(job, suite, "Passed" if value["passed"] else "Failed")
                 job.results[suite] = dict(value, suite=suite, result=value["evidence"].rstrip("/") + "/result.json")
             else:
-                job.final_message = ("All selected tests passed." if value["passed"] else
+                job.final_message = ("Queue cancelled. Active runs finished." if value.get("interrupted") else
+                                     "All selected tests passed." if value["passed"] else
                                      "The run ended with failures. Review the test reports.")
+            if value.get("error"):
+                job.error = job.final_message = value["error"]
             item = job.final_message + "\nReports saved in " + str(local_path(value["evidence"])) + "\n"
         if value.get("state") == "armed_waiting_for_server_events":
             self.capture_ranges.set("")
-        if "id" in value and len(str(value["id"])) == 32:
+        if not event and "id" in value and len(str(value["id"])) == 32:
             self.recording.set(value["id"])
         if "events" in value or value.get("state") == "armed_waiting_for_server_events":
             self.timeline.configure(state="normal")

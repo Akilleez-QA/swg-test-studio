@@ -302,12 +302,12 @@ def finish_incomplete_shutdown(rows):
 
 
 @contextlib.contextmanager
-def active_server(env, *, keep_running, emit, login_only=False):
+def active_server(env, *, keep_running, emit, login_only=False, locks=None):
     require_docker()
     driver, folder, _, _, _, _ = container_set(env)
     lock = driver.REPO / "StarWarsGalaxies"
     started = []
-    with driver.operation_lock(lock):
+    with driver.replay_lock(lock, folder, locks):
         _, _, rows, state, stage, _ = container_set(env)
         project = folder.parent.name
         emit({"event": "test_server", "state": state, "project": project})
@@ -344,6 +344,6 @@ def active_server(env, *, keep_running, emit, login_only=False):
         yield
     finally:
         if started and not keep_running:
-            with driver.operation_lock(lock):
+            with driver.replay_lock(lock, folder, locks):
                 stop_started(rows, started)
                 emit({"event": "test_server", "state": "Stopped", "project": project})

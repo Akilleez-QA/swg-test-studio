@@ -8,6 +8,8 @@ import sys
 
 from .backend import environment, environment_template, plan, run_suite
 from .batch import MAX_JOBS, batch_template, prepare_batch, run_batch, run_selected
+from .coordinator import (DEFAULT_CLIENTS, MAX_CLIENTS, prepare_queue, prepare_selection,
+                          queue_template, run_queue)
 from .collection import Collection, export_regression, is_driver_suite
 from .setup import automatic_environment, creation_roles, register_setup, select_source
 from .model import loads, validate
@@ -67,6 +69,7 @@ def main(argv=None):
         target.add_argument("--test-server", help="Choose a verified Docker test server for the saved source folder")
         if action == "run":
             child.add_argument("--keep-running", action="store_true")
+            child.add_argument("--studio-locks", nargs=2, type=int, help=argparse.SUPPRESS)
             child.add_argument("--source", type=Path, help="Use this source folder instead of the saved selection")
     child = commands.add_parser("select-source", help="Choose the SWG source folder")
     child.add_argument("--source", type=Path, required=True)
@@ -81,7 +84,13 @@ def main(argv=None):
         child = commands.add_parser(action, help="Preview or run a batch of Studio suites")
         child.add_argument("--file", type=Path, required=True)
         child.add_argument("--jobs", type=int, default=1, choices=range(1, MAX_JOBS + 1))
+    commands.add_parser("queue-template", help="Print a single-galaxy protocol queue")
+    for action in ("plan-queue", "run-queue"):
+        child = commands.add_parser(action, help="Preview or run a single-galaxy protocol queue")
+        child.add_argument("--file", type=Path, required=True)
     child = commands.add_parser("run-selected", help="Run an ordered selection of Studio tests")
+    child.add_argument("--coordinate", type=int, nargs="?", const=DEFAULT_CLIENTS,
+                       choices=range(1, MAX_CLIENTS + 1), help="Use a shared protocol queue (default 4 clients)")
     child.add_argument("--suite", action="append", required=True, help="Test ID. Repeat for each selected test.")
     target = child.add_mutually_exclusive_group()
     target.add_argument("--environment", type=Path, help="Explicit CI or test-operator profile")
@@ -108,7 +117,7 @@ def main(argv=None):
         from .gui import launch
         launch(args.workspace, args.collection)
         return 0
-    linux_commands = ("run", "run-selected", "plan-batch", "run-batch", "select-source", "test-servers",
+    linux_commands = ("run", "run-selected", "run-queue", "plan-batch", "run-batch", "select-source", "test-servers",
                       "register-test-server", "docker-check")
     if os.name == "nt" and (args.command in linux_commands or args.command.startswith("record-") or
                             args.command == "plan" and not args.environment):
@@ -158,6 +167,25 @@ def main(argv=None):
             return int(not result["passed"])
         elif args.command == "batch-template":
             emit(batch_template())
+        elif args.command == "queue-template":
+            emit(queue_template())
+        elif args.command in ("run-queue", "plan-queue") or (
+                args.command == "run-selected" and args.coordinate is not None):
+            managed = False
+            if args.command == "run-selected":
+                managed = args.environment is None
+                queue = prepare_selection(args.suite, args.coordinate, library, args.workspace,
+                                          profile=environment(args.environment) if args.environment else None,
+                                          project=args.test_server, source=args.source)
+            else:
+                queue = prepare_queue(args.file, library)
+            if args.command == "plan-queue":
+                emit(queue.preview())
+            else:
+                result = run_queue(queue, run_workspace, emit, managed=managed,
+                                   keep_running=getattr(args, "keep_running", False))
+                emit(result)
+                return 130 if result["interrupted"] else int(not result["passed"])
         elif args.command == "run-selected":
             profile = environment(args.environment) if args.environment else None
             result = run_selected(args.suite, library, args.workspace, project=args.test_server,
@@ -186,8 +214,10 @@ def main(argv=None):
             if args.command == "plan":
                 emit(plan(suite, env))
             else:
+                if args.studio_locks and not args.environment:
+                    raise ValueError("Coordinated workers require an assigned environment")
                 if args.environment or not suite["roles"]:
-                    result = run_suite(suite, env, run_workspace, emit)
+                    result = run_suite(suite, env, run_workspace, emit, locks=args.studio_locks)
                 else:
                     from .docker_runtime import active_server, plain_login
                     with active_server(env, keep_running=args.keep_running, emit=emit, login_only=plain_login(suite)):

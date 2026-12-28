@@ -5,9 +5,13 @@ import re
 from protocol_driver import sql
 
 
-def snapshot(project, schema):
+def require_scope(project, schema):
     if project != 'swg-cold-test-d9d6e6af' or schema != 'WGC_AE80ACB41011':
         raise ValueError('Original-character preservation scope requires the reviewed retained fixture')
+
+
+def snapshot(project, schema):
+    require_scope(project, schema)
     roots = '1785924018,2231922704,2421959299,2421960571,2421959297,2421960569'
     hierarchy = sql(project, schema, f"""select distinct json_object('id' value to_char(object_id))
         from {schema}.objects start with object_id in ({roots})

@@ -81,7 +81,7 @@ class SetupTests(unittest.TestCase):
             assign_roles(preferred, roster, ["leader", "member", "witness"])
 
     def test_running_server_is_reused_and_never_stopped(self):
-        driver = SimpleNamespace(REPO=Path("/source"), operation_lock=lambda _: contextlib.nullcontext(),
+        driver = SimpleNamespace(REPO=Path("/source"), replay_lock=lambda *_: contextlib.nullcontext(),
                                  fixture=lambda _: None)
         info = (driver, Path("/tmp/test/client"), {}, "Running", {}, {})
         with patch.object(docker_runtime, "require_docker"), patch.object(docker_runtime, "container_set", return_value=info), \
@@ -91,7 +91,7 @@ class SetupTests(unittest.TestCase):
             docker.assert_not_called()
 
     def test_only_started_services_are_stopped_central_first(self):
-        driver = SimpleNamespace(REPO=Path("/source"), operation_lock=lambda _: contextlib.nullcontext(),
+        driver = SimpleNamespace(REPO=Path("/source"), replay_lock=lambda *_: contextlib.nullcontext(),
                                  fixture=lambda _: None)
         roles = ("log", "taskmanager", "database", "chat", "local_chat", "planet", "game",
                  "connection", "metrics", "commodities", "central", "login", "oracle")

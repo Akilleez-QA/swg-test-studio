@@ -450,9 +450,9 @@ def command(case, bindings, folder, binary, native=None, console=None, retiremen
     return result
 
 
-def execute(argv, log, timeout=1200, env=None):
+def execute(argv, log, timeout=1200, env=None, *, pass_fds=()):
     """Interrupt a timed-out backend so its guarded cleanup can finish."""
-    process = subprocess.Popen(argv, stdout=log, stderr=subprocess.STDOUT, env=env)
+    process = subprocess.Popen(argv, stdout=log, stderr=subprocess.STDOUT, env=env, pass_fds=pass_fds)
     try:
         return process.wait(timeout=timeout), False
     except (subprocess.TimeoutExpired, KeyboardInterrupt) as interrupted:

@@ -98,10 +98,9 @@ def operation_lock(deployment):
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except BlockingIOError:
             raise ManagementError("Another management operation is running. Wait for it to finish.") from None
-        try:
-            yield
-        finally:
-            fcntl.flock(lock, fcntl.LOCK_UN)
+        # Close releases the lock after the last explicitly inherited copy
+        # closes too. LOCK_UN here would revoke an active worker's protection.
+        yield lock.fileno()
 
 
 def atomic_json(path, value):

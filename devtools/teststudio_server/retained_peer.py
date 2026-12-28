@@ -15,15 +15,15 @@ PROTOCOL_PEER_VERSION = 1
 
 
 @contextmanager
-def open_peer(folder, binary, registry):
-    from protocol_driver import (REPO, Session, fixture, identity, operation_lock, run,
+def open_peer(folder, binary, registry, *, locks=None):
+    from protocol_driver import (REPO, Session, fixture, identity, replay_lock, run,
                                  settled, unloaded, saved, assert_saved_point, finish_peer, validate_binary)
     if not isinstance(registry, str) or not re.fullmatch('[a-z]{3,16}', registry):
         raise ValueError('A dedicated retained registry key is required')
     binary, proof = validate_binary(Path(binary))
     folder = Path(folder).resolve(strict=True)
     os.umask(0o077)
-    with operation_lock(REPO/'StarWarsGalaxies'):
+    with replay_lock(REPO/'StarWarsGalaxies', folder, locks, [registry]):
         project, schema, services = fixture(folder)
         if any((folder/'fixture/teststudio').glob('*.control')):
             raise ValueError('Stop recording before automated replay')
@@ -113,5 +113,7 @@ def open_peer(folder, binary, registry):
                 except (OSError,RuntimeError) as exc:
                     report['cleanup_errors'].append(str(exc));report['passed']=False
             (evidence/'result.json').write_text(json.dumps(report,indent=2)+'\n')
+            if locks and 'login' in report and report['fully_unloaded'] and not report['cleanup_errors']:
+                print('STUDIO_RELEASE ' + registry, flush=True)
         if not report['passed'] or not report['fully_unloaded']:
             raise RuntimeError('Replay cleanup or preservation failed; see '+str(evidence))

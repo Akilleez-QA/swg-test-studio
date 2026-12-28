@@ -133,6 +133,8 @@ def open_saved_report(path):
     if not isinstance(report, dict) or not isinstance(report.get("runs"), list):
         raise ValueError("Choose a Studio test result.json or a batch-result.json report.")
     sources = {}
+    if report.get("error"):
+        sources["Run setup or cleanup"] = ResultSource(error=str(report["error"]))
     for run in report["runs"]:
         name = run["id"]
         if not STEP_ID.fullmatch(name):

@@ -17,7 +17,7 @@ import time
 
 from studio_tool_bundle import zone_tool_hashes
 from protocol_driver import (REPO, Session, bot_query, fixture, identity,
-                             operation_lock, run, saved, settled, unloaded)
+                             replay_lock, run, saved, settled, unloaded)
 
 
 def matching_group(a, b, leader, expected_size=2):
@@ -731,7 +731,10 @@ def main():
     parser.add_argument('--offline-evidence-sha256',help='immutable setup artifact digest')
     from world_runtime_policy import eligible as world_definitions
     parser.add_argument('--world-family',choices=sorted(world_definitions()))
+    parser.add_argument('--studio-locks', nargs=2, type=int, help=argparse.SUPPRESS)
     args = parser.parse_args()
+    if args.studio_locks and args.scenario not in ('ship_group', 'group_affinity_ord', 'group_affinity_rryatt'):
+        parser.error('Unsupported coordinated scenario')
     studio_plan = None
     if args.studio_actions:
         if (args.scenario != 'ship_group' or args.heroic_family is not None or args.world_family is not None or
@@ -770,7 +773,7 @@ def main():
             proof.get('source_sha256') != digest or proof.get('companion_header_sha256') != hashlib.sha256(Path(__file__).with_name('ProtocolCompanionRoster.h').read_bytes()).hexdigest() or proof.get('binary_sha256') != hashlib.sha256(raw).hexdigest()):
         parser.error('Fresh matching ELF64 driver build required')
     os.umask(0o077)
-    with operation_lock(REPO / 'StarWarsGalaxies'):
+    with replay_lock(REPO / 'StarWarsGalaxies', args.folder, args.studio_locks, args.bots):
         project, schema, services = fixture(args.folder)
         if studio_plan is not None and any((args.folder / 'fixture/teststudio').glob('*.control')):
             raise ValueError('Stop the active recording before replay')
@@ -830,7 +833,7 @@ def main():
                 scene = session.wait('scene_ready', 90)
                 if scene['character'] != bot['player']:
                     raise RuntimeError('Retained bot identity changed')
-                if studio_plan is not None:
+                if studio_plan is not None or args.studio_locks:
                     auth = next(e for e in session.events if e['event'] == 'authenticated')
                     if str(auth['station_id']) != bot['station']:
                         raise RuntimeError('Retained Studio station identity changed')
@@ -1058,6 +1061,10 @@ def main():
             for name in ['driver', *(key + '.cfg' for key in configs)]:
                 run(['docker', 'exec', container, 'rm', '-f', destination + '/' + name])
             run(['docker', 'exec', container, 'rmdir', destination])
+            if (args.studio_locks and report.get('fully_unloaded') and report.get('original_characters_unchanged')
+                    and not report.get('close_errors') and not report.get('studio_cleanup_error')
+                    and (report['passed'] or report.get('studio_started_solo'))):
+                print('STUDIO_RELEASE ' + ' '.join(sorted(bots)), flush=True)
         if not report['passed']:
             raise RuntimeError('Scenario cleanup did not verify full unload')
 

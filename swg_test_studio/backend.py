@@ -109,7 +109,20 @@ def studio_lock(workspace):
         os.close(fd)
 
 
-def run_suite(suite, env, workspace, emit=print):
+def release_receipt(case, bindings):
+    # Issued by the guarded driver only after peer close, unload and temporary
+    # file removal. A failed assertion can still have a clean release.
+    options = case["options"]
+    if case["kind"] == "studio_action_sequence":
+        roles = options["roles"]
+    elif case["kind"] in ("protocol_session", "studio_journey"):
+        roles = [options["role"]]
+    else:
+        roles = [options[key] for key in ("leader", "member", "filler") if key in options]
+    return "STUDIO_RELEASE " + " ".join(sorted(bindings[role] for role in roles))
+
+
+def run_suite(suite, env, workspace, emit=print, *, locks=None):
     from .results import failed_action, failure_reason, log_tail
 
     selected = plan(suite, env)
@@ -121,7 +134,7 @@ def run_suite(suite, env, workspace, emit=print):
     operation = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S") + "-" + secrets.token_hex(4)
     output = Path(workspace) / "runs" / operation
     with studio_lock(workspace):
-        # Existing backends retain their own management lock and full isolation checks.
+        # Coordinated cases verify inherited locks in the driver. Ordinary cases acquire their own.
         if any(Path(env["folder"]).joinpath("fixture/teststudio").glob("*.control")):
             raise ValueError("Stop the active recording before replaying test characters")
         output.mkdir(parents=True, mode=0o700)
@@ -132,6 +145,8 @@ def run_suite(suite, env, workspace, emit=print):
                   "manifest_sha256": hashlib.sha256((output / "manifest.json").read_bytes()).hexdigest(),
                   "application_sha256": {p.name: hashlib.sha256(p.read_bytes()).hexdigest()
                                          for p in Path(__file__).parent.glob("*.py")}}
+        if locks is not None:
+            report["coordinated_bindings"] = selected["bindings"]
         try:
             emit({"event": "run_preparing", "operation": operation, "cases": len(manifest["tests"])})
             report["source_hashes"] = legacy.source_hashes()
@@ -153,7 +168,8 @@ def run_suite(suite, env, workspace, emit=print):
                     if case["kind"] == "studio_journey":
                         from .journey import run_live
                         with case_log.open("x") as log, contextlib.redirect_stdout(log):
-                            row["artifact"] = run_live(case["options"], env, selected["bindings"][case["options"]["role"]])
+                            key = selected["bindings"][case["options"]["role"]]
+                            row["artifact"] = run_live(case["options"], env, key, locks=locks)
                         row.update(exit_code=0, timed_out=False, passed=True)
                     else:
                         if case["kind"] == "studio_action_sequence":
@@ -161,13 +177,23 @@ def run_suite(suite, env, workspace, emit=print):
                             argv = command(case["options"], env, selected["bindings"], output, case["id"])
                         else:
                             argv = legacy.command(case, selected["bindings"], Path(env["folder"]), Path(env["binary"]))
+                        extra = {}
+                        if locks is not None and case["kind"] != "driver_unit":
+                            argv.extend(["--studio-locks", *map(str, locks)])
+                            extra["pass_fds"] = tuple(locks)
                         with case_log.open("x") as log:
-                            code, timed_out = legacy.execute(argv, log, timeout=2400, env=tool_environment(driver.REPO))
+                            code, timed_out = legacy.execute(argv, log, timeout=2400,
+                                                            env=tool_environment(driver.REPO), **extra)
                         row.update(exit_code=code, timed_out=timed_out, passed=code == 0 and not timed_out)
                         if row["passed"] and case["kind"] != "driver_unit":
                             row["artifact"] = legacy.runtime_artifact(case_log, Path(env["folder"]))
                 except (Exception, KeyboardInterrupt) as exc:
                     row.update(passed=False, error=type(exc).__name__ + ": " + str(exc))
+                if locks is not None and case["kind"] != "driver_unit":
+                    receipt = release_receipt(case, selected["bindings"])
+                    row["cleanup_verified"] = receipt in log_tail(case_log).splitlines()
+                    if row["passed"] and not row["cleanup_verified"]:
+                        row.update(passed=False, error="Missing coordinated client release receipt")
                 if not row["passed"]:
                     log = log_tail(case_log)
                     row["error"] = failure_reason(row, log)

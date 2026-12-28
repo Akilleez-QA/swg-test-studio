@@ -200,7 +200,7 @@ class Journey:
         return after
 
 
-def run_live(options, env, registry):
+def run_live(options, env, registry, *, locks=None):
     validate(options, [options["role"]])
     from .backend import driver_modules
     from .server_tools import load_tool
@@ -209,7 +209,7 @@ def run_live(options, env, registry):
     retained_peer = load_tool("teststudio_server/retained_peer.py")
     if getattr(retained_peer, "PROTOCOL_PEER_VERSION", None) != 1:
         raise ValueError("Unexpected retained-peer adapter")
-    with retained_peer.open_peer(env["folder"], env["binary"], registry) as peer:
+    with retained_peer.open_peer(env["folder"], env["binary"], registry, locks=locks) as peer:
         engine = Journey(peer, lambda command: driver.bot_query(peer.project, peer.bot, command),
                          complete_arrival=driver.complete_ground_arrival)
         engine.run(options, trace=lambda state, index, label: print(f"STUDIO_STEP {state} {index} {label}", flush=True))

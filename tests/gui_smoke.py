@@ -223,6 +223,11 @@ with tempfile.TemporaryDirectory() as workspace:
         app.run_checked()
         command = calls[-1]
         assert command[:3] == ("run-selected", "--test-server", project)
+        assert "--coordinate" not in command
+        app.coordinate.set(True)
+        app.run_checked()
+        assert calls[-1][3:5] == ("--coordinate", "4")
+        app.coordinate.set(False)
         assert [command[i + 1] for i, value in enumerate(command) if value == "--suite"] == (
             groups["Login checks"][2:] + groups["Travel checks"][1:])
         app.drag = ("studio:login_02", 10, 10)

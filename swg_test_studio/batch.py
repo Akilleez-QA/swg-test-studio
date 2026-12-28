@@ -61,9 +61,11 @@ def prepare_batch(path, library):
     return prepared
 
 
-def run_one(root, job):
+def run_one(root, job, *, locks=None):
     folder = root / job["id"]
     row = {"id": job["id"], "suite": job["suite"]["id"], "passed": False, "folder": str(folder)}
+    if locks is not None:
+        row["cleanup_failed"] = True
     try:
         folder.mkdir(mode=0o700)
         write_json(folder / "environment.json", job["env"])
@@ -73,9 +75,15 @@ def run_one(root, job):
         argv = [sys.executable, str(Path(__file__).with_name("entry.py")),
                 "--workspace", str(folder), "--collection", str(collection.path),
                 "run", row["suite"], "--environment", str(folder / "environment.json")]
+        options = {}
+        if locks is not None:
+            argv.extend(["--studio-locks", *map(str, locks)])
+            # The coordinator drains in-flight suites on cancellation. Terminal
+            # signals must not interrupt the children during their cleanup.
+            options.update(pass_fds=locks, start_new_session=True)
         log = folder / "cli.jsonl"
         with log.open("xb") as output:
-            process = subprocess.run(argv, stdin=subprocess.DEVNULL, stdout=output, stderr=subprocess.STDOUT)
+            process = subprocess.run(argv, stdin=subprocess.DEVNULL, stdout=output, stderr=subprocess.STDOUT, **options)
         row.update(exit_code=process.returncode, log=str(log))
         reports = list((folder / "runs").glob("*/result.json"))
         if len(reports) == 1:
@@ -84,12 +92,20 @@ def run_one(root, job):
             if junit.is_file():
                 row.update(result=str(report), junit=str(junit))
                 result = read_json(report, max_bytes=2 * 1024 * 1024)
-                row["passed"] = (process.returncode == 0 and result.get("passed") is True and
-                                 result.get("suite") == row["suite"])
+                matches = result.get("suite") == row["suite"]
+                if locks is not None:
+                    cases = result.get("cases", [])
+                    matches = (matches and result.get("coordinated_bindings") == job["env"]["bindings"]
+                               and process.returncode in (0, 1) and bool(cases)
+                               and all(case.get("cleanup_verified") is True for case in cases))
+                    row["cleanup_failed"] = not matches
+                row["passed"] = process.returncode == 0 and result.get("passed") is True and matches
         if process.returncode == 0 and not row["passed"]:
             row["error"] = "Suite did not produce a matching passing JSON and JUnit report"
     except Exception as exc:
         row["error"] = type(exc).__name__ + ": " + str(exc)
+    if row.get("cleanup_failed"):
+        row.setdefault("error", "Client cleanup could not be verified. See the suite log.")
     return row
 
 
@@ -127,24 +143,34 @@ def schedule(prepared, workers, run, results, emit):
     return True
 
 
-def write_report(root, prepared, results, completed, workers):
+def write_report(root, prepared, results, completed, workers, *, error=None):
     rows = [results.get(job["id"], {"id": job["id"], "suite": job["suite"]["id"],
                                     "passed": False, "skipped": True}) for job in prepared]
-    passed = completed and all(row["passed"] for row in rows)
+    passed = error is None and completed and all(row["passed"] for row in rows)
     report = {"schema_version": 1, "passed": passed, "interrupted": not completed,
               "max_workers": workers, "runs": rows}
+    if error:
+        report["error"] = error
     write_json(root / "batch-result.json", report)
     junit = ET.Element("testsuite", name="swg_test_studio_batch", tests=str(len(rows)),
                        failures=str(sum(not row["passed"] and not row.get("skipped") for row in rows)),
                        skipped=str(sum(bool(row.get("skipped")) for row in rows)))
+    if error:
+        junit.set("tests", str(len(rows) + 1))
+        junit.set("errors", "1")
+        node = ET.SubElement(junit, "testcase", name="Coordinator")
+        ET.SubElement(node, "error", message=error)
     for row in rows:
         case = ET.SubElement(junit, "testcase", name=row["id"], classname=row["suite"])
         if row.get("skipped"):
-            ET.SubElement(case, "skipped", message="Batch interrupted before the suite started")
+            ET.SubElement(case, "skipped", message=row.get("error", "Batch interrupted before the suite started"))
         elif not row["passed"]:
             ET.SubElement(case, "failure", message=row.get("error", "See the suite's retained logs"))
     ET.ElementTree(junit).write(root / "batch-junit.xml", encoding="utf-8", xml_declaration=True)
-    return {"event": "batch_finished", "passed": passed, "interrupted": not completed, "evidence": str(root)}
+    event = {"event": "batch_finished", "passed": passed, "interrupted": not completed, "evidence": str(root)}
+    if error:
+        event["error"] = error
+    return event
 
 
 def run_batch(prepared, workspace, workers, emit):
