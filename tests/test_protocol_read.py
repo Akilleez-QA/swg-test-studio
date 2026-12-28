@@ -50,7 +50,7 @@ class ProtocolTests(unittest.TestCase):
             hashes[name]=hashlib.sha256(f.read_bytes()).hexdigest()
         write_json(p/'meta',dict(hashes=hashes,lease=str(p/'lease')))
         base=[sys.executable,'-c',CHILD,p/'meta']
-        procs=[]
+        launches=[]
         for who,key,slot in [('W3','W7-636-city-banners','beta'),('W2','W3-185-redeed','gamma')]:
             s.request(key,kind='protocol',roles={'actor':[slot]})
             j=s.take(who)
@@ -77,6 +77,11 @@ def prior_policy(*args, **kwargs):
     return original(*args, **kwargs)
 pull.operate = prior_policy
 sys.exit(cli.main""")
+            launches.append((args,env,folder,j))
+        # Finish both negative CLI checks for each assignment before starting
+        # either observation. A cold interpreter can outlast the first peer.
+        procs=[]
+        for args,env,folder,j in launches:
             proc=subprocess.Popen(args,cwd=ROOT,text=True,env=env,stdout=subprocess.PIPE,stderr=subprocess.PIPE)
             procs.append((proc,folder,env,args,j))
             self.addCleanup(proc.communicate,timeout=8)

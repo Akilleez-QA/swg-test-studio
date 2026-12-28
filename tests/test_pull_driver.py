@@ -45,7 +45,13 @@ class WorkerDriverTests(unittest.TestCase):
         hashes = {}
         for key, text in MODULES.items():
             if key == "lib/world.js":
-                text = text.replace(")),20)", ")),this.user === 'synthetic2' ? 1800 : 20)")
+                # Hold only the slow synthetic peer until the replacement has
+                # exited. CLI startup time must not decide whether jobs overlap.
+                tick = "()=>this.peer.clock("
+                self.assertEqual(text.count(tick), 1)
+                text = "import {existsSync} from 'node:fs'\n" + text.replace(
+                    tick, "()=>(this.user !== 'synthetic2' || "
+                    "!existsSync(new URL('../pause-beta', import.meta.url))) && this.peer.clock(")
             f = self.base/key
             f.parent.mkdir(exist_ok=True)
             f.write_text(text)
@@ -121,7 +127,10 @@ class WorkerDriverTests(unittest.TestCase):
     def test_two_workers_overlap_backfill_and_reject_replay(self):
         slow = self.prepare("W2","W5-slow","beta")
         fast = self.prepare("W3","W5-fast","alpha")
+        pause = self.base/"pause-beta"
+        pause.touch()
         b = self.launch(slow)
+        self.addCleanup(pause.unlink, missing_ok=True)
         self.wait_for(slow,b,"ready")
         a = self.launch(fast)
         self.wait_for(fast,a,"ready")
@@ -135,6 +144,7 @@ class WorkerDriverTests(unittest.TestCase):
         reuse = self.prepare("W3","W6-reuse","alpha")
         second = self.release(reuse,self.launch(reuse))
         self.assertIsNone(b.poll())
+        pause.unlink()
         long = self.release(slow,b)
         self.assertLess(long["ready"],first["ready"])
         self.assertLess(first["loggedOut_and_exited"],second["ready"])
