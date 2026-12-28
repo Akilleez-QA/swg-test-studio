@@ -205,11 +205,11 @@ name the exact clients instead of specifying a count.
   would need isolated client profiles and exclusive input per desktop.
   Protocol results never establish visual acceptance.
 
-## Local parity Node observations on macOS
+## Local parity Node checks on macOS
 
 The CLI has a separate opt-in backend for a single, already running, isolated
-`swg` realm. It supports **read-only in-world observations** plus ordinary
-login and logout. It has no account creation, deployment, server control,
+`swg` realm. It supports passive observations, explicitly approved menu and
+Examine requests, and ordinary login and logout. It has no account creation, deployment, server control,
 desktop input, combat, travel or arbitrary command support. The normal
 Studio queue, Docker and Stage 5 checks are unchanged.
 
@@ -298,7 +298,137 @@ or more runs with suite `observe`. Standard queue IDs, actor bindings,
 dependencies, resources and exclusive barriers apply. A fresh permit and
 the successful validation receipt for the same roster, build and worker
 are required. Report only what the observation actually measures.
-Keep gameplay and visual checks on their existing authorized drivers.
+
+### Paired and inventory checks
+
+Use `node-template --visibility` instead of `node-template` for the first
+five jobs when peer interactions are intended. This adds no requests to
+the server. Alpha and beta, then gamma and delta, must see each other at
+both samples in both waves. The two actors must be ready on the same
+exterior scene within 6 m. Beta must see the original alpha disappear
+and a fresh one appear after release. Review `visibility.json` separately
+from the connection result. Missing visibility leaves the pair blocked.
+
+Prepare a **new** gameplay queue and permit after the first window has
+fully released. No game or desktop process is created by these commands.
+
+```sh
+python3 swg-tests.py gameplay-template > jobs.json
+# Edit jobs.json down to the authorized steps. Keep the bindings for peer pairs.
+python3 swg-tests.py plan-node --file jobs.json
+(umask 077; set -C; python3 swg-tests.py gameplay-fixtures --file jobs.json > "$PRIVATE/fixtures.json")
+```
+
+For just the two reciprocal peer checks the complete queue is
+
+```json
+{
+  "schema_version": 1, "backend": "local-parity-node", "mode": "gameplay",
+  "runs": [
+    {"id": "first_pair", "suite": "peer_menu", "bindings": {"first": "alpha", "second": "beta"}},
+    {"id": "second_pair", "suite": "peer_menu", "bindings": {"first": "gamma", "second": "delta"}}
+  ]
+}
+```
+
+The manifest starts **unapproved**. W1 fills each approved job with the
+actual server SHA-256, scene, private evidence SHA-256, slot and character ID
+for each role. Verify the identities, eligibility, authoritative setup and
+loaded versions in that evidence before setting `approved` true. Leave the
+generated suite and source pin unchanged. Keep these details private.
+Missing jobs and unapproved fixtures are skipped. All-skipped plans refuse
+execution. Add `fixtures_sha256`, the SHA-256 of the exact file bytes, to
+a fresh, otherwise standard permit bound to this queue. Check the resulting
+eligibility table before execution.
+
+```sh
+python3 swg-tests.py plan-node --file jobs.json --permit "$PRIVATE/game.json"
+python3 swg-tests.py --workspace "$PRIVATE/evidence" run-node \
+  --file jobs.json --permit "$PRIVATE/game.json"
+```
+
+Each role has a separate process, evidence folder, result and independent
+save/removal confirmation as above. A pair is reserved together until
+**both** releases. Each role checks the current target and partner before
+either request. A changing lifetime, scene, ownership or distance invalidates
+the observation. One fresh server menu with matching target and sequence is
+required. A client default, translated label or timeout is insufficient.
+When two disjoint peer pairs are ready without resource or dependency
+barriers, Studio synchronizes the four before requesting menus. Only
+`pair-overlap.json` plus independent server corroboration establishes a
+common interval on all four. This measures connected sessions bracketing
+the requests. It makes no claim that four responses arrived simultaneously.
+
+| Suite | Allowed observation | W1 prerequisite |
+| --- | --- | --- |
+| `peer_menu` | One reciprocal type 7 Examine offer per direction | Same verified visible pair, dedicated disposable identities |
+| `bandolier_pair`, `bandolier_fresh`, `bandolier_saved` | SWG-738 type 157 and restriction flags | Two distinct empty Life Day bandoliers, fresh and retained controls, approved item table and removal script |
+| `deed_pair`, `deed_fresh`, `deed_saved` | SWG-185 type 157 and restriction flags | Matching compiled YT-2400 deed and a separate saved restricted control |
+| `scout_inventory` | SWG-1002 pending bio-link and No Trade on one reward | Approved table and eligible Imperial quest recipient |
+| `banner_place_menu` | SWG-636 type 111 and specified item attributes | Approved banner in the eligible mayor's inventory and reserved city |
+
+For items W1 supplies the exact held `itemId`, verified shared `template`,
+and `templates` mapping any numeric template CRCs on the containment path
+(including player and inventory) to verified names. A fresh, complete path
+through the actor's inventory is required. Use `checks` with exact raw
+`{"key":"no_trade","value":""}` or `{"key":"no_trade","absent":true}`
+pairs as appropriate. Retain required assertions, and include at least one
+independently established positive anchor per item. Never assume an attribute
+value from a different control. The one outstanding attribute request
+accepts only fresh raw rows for that target. There is no wire sequence for
+these rows. Duplicates, earlier unsolicited rows and ambiguous lifetimes
+invalidate the check. Item identifiers become anonymous scheduling claims.
+Use named resources for any additional shared fixture and exclusive barriers
+for incompatible world changes. Recheck eligibility on each new window.
+
+Neither offer nor Examine results certify trade, selection, equipment,
+placement, relog persistence or a visible label. The pinned library lacks
+typed trade and equip actions. Its menu selector supports only types 21 and
+26. Studio sends neither. Device Launch, rendered pilot motion and all
+Windows checks stay with the authorized sole operator. No combat, movement,
+privilege, grants, enrollment, reset or arbitrary game command is exposed.
+
+### Offline capture review
+
+`python3 swg-tests.py review-capture` accepts a single UTF-8 JSON object on
+standard input (maximum 1 MiB). Feed it from the approved private evidence
+normalizer. Never include raw logs or store decoded dialogue. It prints
+only an offline classification and returns zero for `match` or `crossed`.
+No client starts, slot is released or ticket is graded. W1 must establish
+provenance, authorization, full coverage, common attempt and build externally.
+The tool checks consistency and does not authenticate the stream.
+
+Supply exactly `family`, `attempt` (opaque alias), `build` (actual server
+SHA-256), `evidence_sha256` (private source evidence), `complete` (boolean)
+and `data`. Never supply inferred bindings, timestamps or missing values.
+Node 24 is needed for the last three readers. Synthetic input examples are
+included in the named tests.
+
+* `SWG-941-idle` or `SWG-941-active` uses `tests/test_capture.py::sample`.
+  `data` contains separate one-event `pilot` and `target` arrays, one
+  authoritative `impact`, `server` callback/queue/first-drain evidence,
+  and `cleanup` with five ordered records for each role. Use the same
+  attempt, hull, shooter, defender, weapon, projectile and unique mapping
+  between original and observer stamps. Bound clock offsets in microseconds
+  relative to the same window of up to four seconds. Use the authorized
+  sky67i build and the actual authority process ID as a scoped decimal token
+  for each lifecycle. Server handoffs, ambiguous joins or incomplete releases
+  preclude a match. A proven forwarded drain is recorded separately. A relay,
+  close timing or a later HP snapshot cannot establish application.
+* `SWG-726` uses `{recipient, holocron, messages}` as in `tests/comm.test.mjs`.
+  Both IDs are decimal strings. Feed ordered reassembled Comm game messages
+  as lowercase hex in memory from the single addressed activation. Require
+  the recipient session independently. Check the exact source and participants,
+  two Chronicles flags, ordered Veers and Ghost appearance CRCs and authored
+  literals. UI portraits and chat require separate Windows observations.
+* `SWG-1185` uses an authoritative Endor snapshot, header then all relevant
+  mobile records per `tests/outpost.test.mjs`. Compare registry-specific
+  marker, owner, profile, template, level and life state for the exact trio.
+  Preserve provenance of the visitor-first test layout separately.
+* `SWG-965` takes `{gate, samples}` per `tests/motion.test.mjs`. Bind one
+  actor, lifetime, session and common frame. Only an uninterrupted horizontal
+  corridor crossing is measured. A change of parent is invalid. Room-to-hall
+  portal passage still requires independent transforms or continuous visuals.
 
 ## Run independent suites and batches
 

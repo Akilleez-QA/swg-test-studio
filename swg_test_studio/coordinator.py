@@ -208,6 +208,10 @@ def dispatch(queue, run, results, emit, cancelled):
                     pending.remove(job)
                     skip(job, stopped)
                     continue
+                if job.get("blocked"):
+                    pending.remove(job)
+                    skip(job, job["blocked"])
+                    continue
                 # World changes are ordered barriers. No backfill across one.
                 if exclusive or job["exclusive"] and (active or pending[0] is not job):
                     break

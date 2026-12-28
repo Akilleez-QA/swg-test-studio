@@ -1,5 +1,6 @@
-// Private worker. The only game action is ordinary leave. No raw client events
+// Private worker. Only typed checks and ordinary leave. No raw client events
 // or exception text may enter the supervisor pipe.
+import { interaction } from './gameplay.mjs'
 import { createHash } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import { registerHooks } from 'node:module'
@@ -15,10 +16,11 @@ let started = false, ended = false, stopping = false, failed = false
 let world, phase, expected, count, socket, challenge, pending, leaving = false
 const used = new Set()
 const phases = ['connecting', 'authorizing', 'selecting', 'loading', 'ready']
-let step = 0
+let step = 0, game, checking = false
 
 function leave() {
   stopping = true
+  game?.stop()
   // A clock may be in flight during the ordinary logout countdown. Retire
   // its observation before changing World phase. Never disturb the peer.
   challenge = pending = undefined
@@ -50,7 +52,7 @@ function finish(reason) {
 
 // Observe only the existing clock exchange in this process. The source on
 // disk, transport, packet contents, validation branches and cadence are unchanged.
-function loadLibrary(root, hashes) {
+function loadLibrary(root, hashes, gameplay) {
   const base = pathToFileURL(root + '/')
   const files = new Map()
   for (const [path, digest] of Object.entries(hashes)) {
@@ -71,6 +73,23 @@ function loadLibrary(root, hashes) {
       source = source.replace(actorEvent, actorEvent +
         " if (event.type === 'object') globalThis.studioActor(event.present);")
     }
+    if (gameplay && path === 'lib/world.js') {
+      // The public World menu requires the graphical Scene. Use its same
+      // bounded serializers and sequence allocator on this assetless peer.
+      const receive = 'const event = wire.parseWorld(packet, this.#actor);'
+      const ready = "this.#phaseChange('ready', this.#scene);"
+      check(source.split(receive).length === 2 && source.split(ready).length === 2)
+      source = source.replace(receive, receive + ' if (event) globalThis.studioGame.receive(event);')
+        .replace(ready, ready + `
+          globalThis.studioGame.bind({
+            menu: (id, seq) => this.#peer.send(wire.menuRequest(this.#actor.id, id, seq)),
+            examine: id => {
+              const seq = ++this.#sequence;
+              this.#peer.send(wire.attributeRequest(this.#actor.id, id, seq));
+              return seq;
+            }
+          });`)
+    }
     files.set(url.href, source)
   }
   registerHooks({load(url, context, next) {
@@ -78,7 +97,8 @@ function loadLibrary(root, hashes) {
     check(files.has(url))
     return {format: 'module', source: files.get(url), shortCircuit: true}
   }})
-  return Promise.all([import(new URL('lib/exchange.js', base)), import(new URL('lib/world.js', base))])
+  return Promise.all([import(new URL('lib/exchange.js', base)), import(new URL('lib/world.js', base)),
+    gameplay ? import(new URL('lib/entities.js', base)) : null])
 }
 
 // A destroyed or replaced actor invalidates the ready generation even if
@@ -102,8 +122,9 @@ globalThis.studioReply = (peer, sent) => {
   challenge = pending = undefined
 }
 
-async function start({root, hashes, profile}) {
-  const [{exchange}, {World}] = await loadLibrary(root, hashes)
+async function start({root, hashes, profile, task}) {
+  const [{exchange}, {World}, entities] = await loadLibrary(root, hashes, !!task)
+  if (task) game = globalThis.studioGame = interaction(task, profile.characterId, entities.EntityIndex)
   const target = {host: '127.0.0.1', port: 44453}
   const credentials = {username: profile.username}
   if (stopping) return finish('cancelled')
@@ -146,7 +167,17 @@ input.on('line', line => {
       started = true
       start(JSON.parse(line)).catch(fail)
     } else if (line === 'leave') leave()
-    else {
+    else if (game && !stopping && phase === 'ready' && !challenge && !checking &&
+             ['available', 'replacement'].includes(line)) {
+      if (line === 'replacement') game.replacement()
+      mark('available', {ready:game.ready()})
+    } else if (game && !stopping && phase === 'ready' && !challenge && !checking && line === 'interact') {
+      check(game.authorized)
+      checking = true
+      game.run().then(result => { if (!stopping) mark('interaction', result) }).catch(fail)
+    } else if (game && !stopping && phase === 'ready' && line === 'verify') {
+      mark('verified', {stable:game.valid()})
+    } else {
       check(!stopping && phase === 'ready' && count > 0 && !challenge && /^[a-f0-9]{32}$/.test(line))
       challenge = line
     }

@@ -15,7 +15,9 @@ def main():
     sources = [root / name for name in ("README.md", "pyproject.toml", "swg-tests.py", "swg-tests.ps1",
                                         "build_release.py", "Dockerfile", ".dockerignore")]
     sources += sorted((root / "swg_test_studio").glob("*.py"))
-    sources += [root / "swg_test_studio" / name for name in ("parity_worker.mjs", "parity_modules.json")]
+    sources += [root / "swg_test_studio" / name for name in ("parity_modules.json",)]
+    sources += sorted((root / "swg_test_studio").glob("*.mjs"))
+    sources += sorted((root / "tests").glob("*.mjs"))
     sources += sorted((root / "swg_test_studio/examples").glob("*.json"))
     sources += sorted((root / "tests").glob("*.py"))
     sources += sorted((root / "swg_test_studio/collections").glob("*.json"))

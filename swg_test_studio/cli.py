@@ -94,12 +94,17 @@ def main(argv=None):
     child = commands.add_parser("confirm-node", help="W1 attestation after verifying save and unload")
     child.add_argument("--attempt", required=True, type=Path)
     child.add_argument("--verified-save-removal-sha256", required=True)
-    commands.add_parser("node-template", help="Print a local parity Node four-client check")
+    commands.add_parser("review-capture", help="Review one bounded W1 capture on stdin, offline only")
+    commands.add_parser("gameplay-template", help="Print a four-slot gameplay queue with case IDs")
+    child = commands.add_parser("gameplay-fixtures", help="Print a blank private control manifest")
+    child.add_argument("--file", type=Path, required=True)
+    child = commands.add_parser("node-template", help="Print a local parity Node four-client check")
+    child.add_argument("--visibility", action="store_true", help="Also check two approved peer pairs")
     for action in ("plan-node", "run-node"):
         child = commands.add_parser(action, help="Explicit local parity Node backend (W1 only for execution)")
         child.add_argument("--file", type=Path, required=True)
-        if action == "run-node":
-            child.add_argument("--permit", type=Path, required=True, help="Private one-use operator permit")
+        child.add_argument("--permit", type=Path, required=action == "run-node",
+                           help="Private W1 permit. Optional for offline planning.")
     commands.add_parser("queue-template", help="Print a single-galaxy protocol queue")
     for action in ("plan-queue", "run-queue"):
         child = commands.add_parser(action, help="Preview or run a single-galaxy protocol queue")
@@ -183,16 +188,30 @@ def main(argv=None):
             return int(not result["passed"])
         elif args.command == "batch-template":
             emit(batch_template())
+        elif args.command == "review-capture":
+            from .capture import review_stream
+            result = review_stream(sys.stdin.buffer)
+            emit(result)
+            return 0 if result["verdict"] in ("match", "crossed") else 1
+        elif args.command in ("gameplay-template", "gameplay-fixtures"):
+            from . import gameplay, parity
+            if args.command == "gameplay-template":
+                emit(gameplay.template())
+            else:
+                queue = parity.prepare_node(args.file)
+                if queue.env["mode"] != "gameplay":
+                    raise ValueError("Expected gameplay queue")
+                emit(gameplay.fixture_template(queue))
         elif args.command in ("node-template", "plan-node", "run-node", "confirm-node"):
             from . import parity
             if args.command == "confirm-node":
                 emit(parity.confirm(args.attempt, args.verified_save_removal_sha256))
             elif args.command == "node-template":
-                emit(parity.template())
+                emit(parity.template(visibility=args.visibility))
             else:
                 queue = parity.prepare_node(args.file)
                 if args.command == "plan-node":
-                    emit(parity.preview(queue))
+                    emit(parity.preflight(queue, args.permit))
                 else:
                     result = parity.run_node(queue, args.permit, run_workspace, emit)
                     emit(result)
