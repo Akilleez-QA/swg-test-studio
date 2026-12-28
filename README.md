@@ -205,6 +205,101 @@ name the exact clients instead of specifying a count.
   would need isolated client profiles and exclusive input per desktop.
   Protocol results never establish visual acceptance.
 
+## Local parity Node observations on macOS
+
+The CLI has a separate opt-in backend for a single, already running, isolated
+`swg` realm. It supports **read-only in-world observations** plus ordinary
+login and logout. It has no account creation, deployment, server control,
+desktop input, combat, travel or arbitrary command support. The normal
+Studio queue, Docker and Stage 5 checks are unchanged.
+
+1. Preview the first five jobs offline. No profiles or Node installation are
+   needed to plan. The first four are pinned. The fifth must wait for a
+   released slot.
+
+   ```sh
+   python3 swg-tests.py node-template > check.json
+   python3 swg-tests.py plan-node --file check.json
+   ```
+
+2. Only the designated local operator (W1) may run a released window. Verify
+   the current server build, local-only authentication, no competing operator,
+   sessions or reserved resources, and independent authoritative evidence of
+   save and unload. Keep other launchers out until the entire window closes.
+   Legacy tools do not honor Studio locks. Studio exclusively claims
+   `/private/tmp/swg-studio-node-swg-44453.lease` across all workspaces.
+   An existing or interrupted claim blocks launch. W1 must reconcile the
+   original owner, children, sessions and persisted actor state before
+   manually retiring an abandoned claim. Never take over an active window.
+
+3. Use Node v24.4.0 on PATH and the exact swg-web-client source pinned in
+   `swg_test_studio/parity_modules.json`. No shared files are edited.
+   Use a private, operator-owned 0700 folder (`$PRIVATE`) outside the
+   checkout and shared evidence. Supply distinct 0600 regular files
+   `alpha.json`, `beta.json`, `gamma.json` and `delta.json` for four
+   previously enrolled disposable one-character accounts. The three keys
+   are `username` (ASCII letters, digits, underscores or hyphens),
+   `characterId` (positive decimal string) and `scene` (such as
+   `tatooine` for `terrain/tatooine.trn`). Verify distinct station bindings
+   privately. No passwords, tokens or registration data go in a queue.
+   The operator alone can corroborate station ownership and server identity.
+
+4. In that folder create a fresh 0600 permit for this exact plan. Replace
+   both hashes, the absolute source directory and the expiry (Unix seconds,
+   at most one hour ahead). Set the flags only after the checks above.
+   Studio consumes each permit path once. Keep the private folder and its
+   evidence on the operator's machine.
+
+   ```json
+   {
+     "operator": "W1", "exclusive": true, "dedicated": true,
+     "expires": 0, "server_sha256": "actual loaded server SHA-256",
+     "queue_sha256": "queue_sha256 from plan-node",
+     "web_client": "/absolute/path/to/swg-web-client"
+   }
+   ```
+
+   ```sh
+   python3 swg-tests.py --workspace "$PRIVATE/evidence" run-node \
+     --file check.json --permit "$PRIVATE/window.json"
+   ```
+
+   Each process receives its own settings by private pipe in a new session
+   directory. Login is fixed to 127.0.0.1:44453. The game port must be 44463
+   or 44464 on the same host. The worker checks the selected character,
+   phase order, scene, valid position and positive object count. In memory,
+   it observes the pinned GamePeer's ordinary clock requests and accepted
+   replies. It sends no additional packets for measurement. Two rounds on
+   distinct game sockets bracket a common interval on the parent clock.
+   After alpha leaves, the other three stay connected through the next
+   assignment and repeat both rounds with the new peer.
+
+5. A `verify_save_and_unload` event follows ordinary logout, process exit
+   and session-directory removal. Within eight minutes of **each** event,
+   verify the same attempt's authoritative save, removal, no pending
+   transfer or reconnect and restored actor state. From another terminal
+   supply that event's exact attempt path and the SHA-256 of its retained
+   private evidence. This is W1's attestation. Studio cannot inspect the
+   server itself. Withhold confirmation if the evidence is incomplete.
+
+   ```sh
+   python3 swg-tests.py confirm-node --attempt "$ATTEMPT" \
+     --verified-save-removal-sha256 "$EVIDENCE_SHA256"
+   ```
+
+   Require both `overlap-0.json` and `overlap-1.json`, five clean results,
+   server corroboration and a released lease. Ctrl+C or a batch `cancel`
+   file stops dispatch and drains owned peers. Unverified cleanup retains
+   the lease. Review private per-attempt events and aggregate JSON and JUnit
+   in the reported batch folder. Share only sanitized summaries.
+
+For later approved observations change `mode` to `observe` and supply one
+or more runs with suite `observe`. Standard queue IDs, actor bindings,
+dependencies, resources and exclusive barriers apply. A fresh permit and
+the successful validation receipt for the same roster, build and worker
+are required. Report only what the observation actually measures.
+Keep gameplay and visual checks on their existing authorized drivers.
+
 ## Run independent suites and batches
 
 From **Library** or **Edit**, submit another run while a test is active. Studio

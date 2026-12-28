@@ -40,7 +40,8 @@ class Queue:
     jobs: list
 
     def preview(self):
-        return {"project": Path(self.env["folder"]).parent.name, "clients": self.clients,
+        project = self.env.get("project") or Path(self.env["folder"]).parent.name
+        return {"project": project, "clients": self.clients,
                 "max_workers": len(self.clients), "runs": [
                     dict(job, suite=job["suite"]["id"], roles=job["suite"]["roles"])
                     for job in self.jobs]}
@@ -87,9 +88,8 @@ def bind(env, assignment):
     return dict(env, bindings={role: env["bindings"][key] for role, key in assignment.items()})
 
 
-def prepare(env, clients, entries, library):
-    pool = client_pool(validate_environment(env), clients)
-    env = dict(env, bindings={key: env["bindings"][key] for key in pool})
+def queue_jobs(entries, pool, lookup):
+    """Validate the shared scheduling fields independently of the selected driver."""
     if not isinstance(entries, list) or not 1 <= len(entries) <= MAX_RUNS:
         raise ValueError(f"Select 1–{MAX_RUNS} queue entries")
     jobs, seen = [], set()
@@ -108,16 +108,34 @@ def prepare(env, clients, entries, library):
         if not set(job["depends_on"]) <= seen:
             raise ValueError("Dependencies must reference earlier queue IDs")
         seen.add(name)
-        suite = library.get(identifier(job["suite"]))
-        if is_driver_suite(suite) or not suite["roles"]:
-            raise ValueError("The coordinator requires Studio gameplay suites with character roles")
-        job["suite"] = validate(suite, runnable=True)
+        suite = lookup(identifier(job["suite"]))
+        job["suite"] = suite
         if (type(job["exclusive"]) is not bool or not isinstance(job["bindings"], dict) or
                 not set(job["bindings"]) <= set(suite["roles"])):
             raise ValueError("Expected a boolean exclusive flag and bindings from suite roles to client IDs")
         bound = assignment(job, pool, set())
         if bound is None:
             raise ValueError("No compatible client roster for " + name)
+        if WORLD.intersection(job["resources"]):
+            job["exclusive"] = True
+        jobs.append(job)
+    return jobs
+
+
+def prepare(env, clients, entries, library):
+    pool = client_pool(validate_environment(env), clients)
+    env = dict(env, bindings={key: env["bindings"][key] for key in pool})
+
+    def lookup(name):
+        suite = library.get(name)
+        if is_driver_suite(suite) or not suite["roles"]:
+            raise ValueError("The coordinator requires Studio gameplay suites with character roles")
+        return validate(suite, runnable=True)
+
+    jobs = queue_jobs(entries, pool, lookup)
+    for job in jobs:
+        suite = job["suite"]
+        bound = assignment(job, pool, set())
         selected = plan(suite, bind(env, bound))
         kinds = {case["kind"] for case in selected["manifest"]["tests"]}
         if selected["effects"]["creates_dedicated_character"] or not kinds <= SCENARIOS | {
@@ -130,9 +148,8 @@ def prepare(env, clients, entries, library):
                 if case["kind"] == "studio_action_sequence" for action in case["options"]["actions"]):
             resources.add("ord_space")
         job["resources"] = sorted(resources)
-        if resources & WORLD or kinds & {"group_affinity_ord", "group_affinity_rryatt"}:
+        if kinds & {"group_affinity_ord", "group_affinity_rryatt"}:
             job["exclusive"] = True
-        jobs.append(job)
     return Queue(env, pool, jobs)
 
 
@@ -177,6 +194,10 @@ def dispatch(queue, run, results, emit, cancelled):
 
     with ThreadPoolExecutor(max_workers=len(queue.clients)) as pool:
         while pending or active:
+            # Continue polling during active-only waits. A cancellation may
+            # need to wake an in-flight multi-client observation barrier.
+            if active and cancelled():
+                stopped = "Queue cancelled before assignment"
             busy = {key for _, bound in active.values() for key in bound.values()}
             resources = {key for job, _ in active.values() for key in job["resources"]}
             exclusive = any(job["exclusive"] for job, _ in active.values())

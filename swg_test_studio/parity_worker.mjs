@@ -1,0 +1,161 @@
+// Private worker. The only game action is ordinary leave. No raw client events
+// or exception text may enter the supervisor pipe.
+import { createHash } from 'node:crypto'
+import { readFileSync } from 'node:fs'
+import { registerHooks } from 'node:module'
+import { createInterface } from 'node:readline'
+import { pathToFileURL } from 'node:url'
+
+const input = createInterface({ input: process.stdin, crlfDelay: Infinity })
+const check = value => { if (!value) throw new Error('invalid parity observation') }
+const mark = (event, data = {}) => {
+  if (!process.stdout.destroyed) process.stdout.write(JSON.stringify({ event, ...data }) + '\n')
+}
+let started = false, ended = false, stopping = false, failed = false
+let world, phase, expected, count, socket, challenge, pending, leaving = false
+const used = new Set()
+const phases = ['connecting', 'authorizing', 'selecting', 'loading', 'ready']
+let step = 0
+
+function leave() {
+  stopping = true
+  // A clock may be in flight during the ordinary logout countdown. Retire
+  // its observation before changing World phase. Never disturb the peer.
+  challenge = pending = undefined
+  if (!ended && phase === 'ready' && !leaving) {
+    leaving = true
+    world.action({kind: 'leave'})
+  }
+}
+
+function fail() {
+  if (!failed) mark('failed')
+  failed = true
+  process.exitCode = 1
+  leave()
+  if (!world) finish('failure')
+}
+
+function finish(reason) {
+  if (ended) return
+  ended = true
+  clearTimeout(watchdog)
+  const clean = leaving && phase === 'leaving' && reason === 'loggedOut'
+  mark(clean ? 'loggedOut' : 'disconnected')
+  process.exitCode = clean && !failed ? 0 : 1
+  input.close()
+  process.stdin.destroy()
+  // The library closes UDP asynchronously after its terminate callback.
+}
+
+// Observe only the existing clock exchange in this process. The source on
+// disk, transport, packet contents, validation branches and cadence are unchanged.
+function loadLibrary(root, hashes) {
+  const base = pathToFileURL(root + '/')
+  const files = new Map()
+  for (const [path, digest] of Object.entries(hashes)) {
+    const url = new URL(path, base)
+    const bytes = readFileSync(url)
+    check(createHash('sha256').update(bytes).digest('hex') === digest)
+    let source = bytes.toString('utf8')
+    if (path === 'lib/game-peer.js') {
+      const send = 'this.#clockSent = now;'
+      const reply = 'this.#offset = packet.readUInt32BE(4) - (performance.now() + this.#clockSent) / 2;'
+      check(source.split(send).length === 2 && source.split(reply).length === 2)
+      source = source.replace(send, send + ' globalThis.studioSent(this.#socket, now);')
+        .replace(reply, reply + ' globalThis.studioReply(this.#socket, this.#clockSent);')
+    }
+    if (path === 'lib/world.js') {
+      const actorEvent = 'if (event.id === this.#actor.id) {'
+      check(source.split(actorEvent).length === 2)
+      source = source.replace(actorEvent, actorEvent +
+        " if (event.type === 'object') globalThis.studioActor(event.present);")
+    }
+    files.set(url.href, source)
+  }
+  registerHooks({load(url, context, next) {
+    if (url.startsWith('node:')) return next(url, context)
+    check(files.has(url))
+    return {format: 'module', source: files.get(url), shortCircuit: true}
+  }})
+  return Promise.all([import(new URL('lib/exchange.js', base)), import(new URL('lib/world.js', base))])
+}
+
+// A destroyed or replaced actor invalidates the ready generation even if
+// other objects remain visible and the transport is still alive.
+globalThis.studioActor = present => {
+  if (!stopping && (phase === 'ready' || (phase === 'loading' && !present))) queueMicrotask(fail)
+}
+globalThis.studioSent = (peer, now) => {
+  if (!socket) socket = peer
+  check(socket === peer)
+  const tag = Math.floor(now) & 65535
+  pending = challenge && !used.has(tag) ? now : undefined
+  used.add(tag)
+}
+globalThis.studioReply = (peer, sent) => {
+  if (stopping || !challenge || sent !== pending) return
+  const remote = peer.remoteAddress()
+  check(phase === 'ready' && count > 0 && socket === peer && performance.now() - sent < 60000)
+  check(remote.address === '127.0.0.1' && remote.port === expected)
+  mark('reply', {challenge, port: peer.address().port})
+  challenge = pending = undefined
+}
+
+async function start({root, hashes, profile}) {
+  const [{exchange}, {World}] = await loadLibrary(root, hashes)
+  const target = {host: '127.0.0.1', port: 44453}
+  const credentials = {username: profile.username}
+  if (stopping) return finish('cancelled')
+  const roster = await exchange(target, credentials)
+  const matches = roster.galaxies.filter(row => row.name === 'swg' && row.status === 'Online')
+  check(matches.length === 1 && roster.characters.length === 1)
+  const [actor] = roster.characters
+  check(actor.galaxyId === matches[0].id && String(actor.id) === profile.characterId)
+  if (stopping) return finish('cancelled')
+  const ticket = await exchange(target, credentials, {selection: actor})
+  check(ticket.galaxy.name === 'swg' && ticket.galaxy.status === 'Online' &&
+        ticket.galaxy.id === actor.galaxyId && ticket.character.galaxyId === actor.galaxyId &&
+        String(ticket.character.id) === profile.characterId && [44463, 44464].includes(ticket.gamePort))
+  if (stopping) return finish('cancelled')
+  expected = ticket.gamePort
+  world = new World(ticket, e => {
+    if (e.type === 'state') {
+      phase = e.phase
+      if (phase === 'leaving' && leaving) return mark('leaving')
+      const valid = phase === phases[step++] &&
+        (!['loading', 'ready'].includes(phase) ||
+          (e.scene === 'terrain/' + profile.scene + '.trn' && Array.isArray(e.position) &&
+           e.position.length === 3 && e.position.every(Number.isFinite)))
+      if (!valid) return fail()
+      mark(phase)
+      if (stopping) leave()
+    } else if (e.type === 'objects' && phase === 'ready') {
+      if (!Number.isSafeInteger(e.count) || e.count < 0 || (count && !e.count)) return fail()
+      if (!count && e.count) mark('objects', {count: e.count})
+      count = e.count
+    }
+  }, finish)
+  world.start({host: target.host, gamePort: expected})
+}
+
+const watchdog = setTimeout(fail, 30 * 60 * 1000)
+input.on('line', line => {
+  try {
+    if (!started) {
+      started = true
+      start(JSON.parse(line)).catch(fail)
+    } else if (line === 'leave') leave()
+    else {
+      check(!stopping && phase === 'ready' && count > 0 && !challenge && /^[a-f0-9]{32}$/.test(line))
+      challenge = line
+    }
+  } catch { fail() }
+})
+input.on('close', () => {
+  if (!ended) {
+    leave()
+    if (!started) finish('cancelled')
+  }
+})
+process.stdout.on('error', () => leave())

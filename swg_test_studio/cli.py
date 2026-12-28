@@ -84,6 +84,15 @@ def main(argv=None):
         child = commands.add_parser(action, help="Preview or run a batch of Studio suites")
         child.add_argument("--file", type=Path, required=True)
         child.add_argument("--jobs", type=int, default=1, choices=range(1, MAX_JOBS + 1))
+    child = commands.add_parser("confirm-node", help="W1 attestation after verifying save and unload")
+    child.add_argument("--attempt", required=True, type=Path)
+    child.add_argument("--verified-save-removal-sha256", required=True)
+    commands.add_parser("node-template", help="Print a local parity Node four-client check")
+    for action in ("plan-node", "run-node"):
+        child = commands.add_parser(action, help="Explicit local parity Node backend (W1 only for execution)")
+        child.add_argument("--file", type=Path, required=True)
+        if action == "run-node":
+            child.add_argument("--permit", type=Path, required=True, help="Private one-use operator permit")
     commands.add_parser("queue-template", help="Print a single-galaxy protocol queue")
     for action in ("plan-queue", "run-queue"):
         child = commands.add_parser(action, help="Preview or run a single-galaxy protocol queue")
@@ -167,6 +176,20 @@ def main(argv=None):
             return int(not result["passed"])
         elif args.command == "batch-template":
             emit(batch_template())
+        elif args.command in ("node-template", "plan-node", "run-node", "confirm-node"):
+            from . import parity
+            if args.command == "confirm-node":
+                emit(parity.confirm(args.attempt, args.verified_save_removal_sha256))
+            elif args.command == "node-template":
+                emit(parity.template())
+            else:
+                queue = parity.prepare_node(args.file)
+                if args.command == "plan-node":
+                    emit(parity.preview(queue))
+                else:
+                    result = parity.run_node(queue, args.permit, run_workspace, emit)
+                    emit(result)
+                    return 130 if result["interrupted"] else int(not result["passed"])
         elif args.command == "queue-template":
             emit(queue_template())
         elif args.command in ("run-queue", "plan-queue") or (
