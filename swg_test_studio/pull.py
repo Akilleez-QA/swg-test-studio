@@ -18,9 +18,9 @@ TTL = 900
 MODES = service.OFFLINE | service.SERVICE | service.PLAY
 RELEASE = ("sessions_closed", "saved_or_unchanged", "actors_restored",
            "items_restored", "input_released", "setup_restored", "leases_clear")
-MANAGEMENT = {"roster", "extend", "review-change", "assign", "idle", "withdraw", "authorize", "configure", "pause", "resume", "ready", "block",
+MANAGEMENT = {"detach", "roster", "extend", "review-change", "assign", "idle", "withdraw", "authorize", "configure", "pause", "resume", "ready", "block",
               "collect", "recover", "hold", "unhold", "advance"}
-WORK = {"protocol-spec", "protocol-launch", "protocol-check", "slot-proof", "prepare-738", "fixture-738", "bind-738", "rollback-proof", "begin-change", "end-change", "claim", "start", "heartbeat", "finish", "abandon", "reconcile", "node-launch", "node-ended", "node-proof", "node-check", "node-738", "fault", "hold-proof", "inspect-service", "refresh", "switch"}
+WORK = {"attest-exit", "protocol-spec", "protocol-launch", "protocol-check", "slot-proof", "prepare-738", "fixture-738", "bind-738", "rollback-proof", "begin-change", "end-change", "claim", "start", "heartbeat", "finish", "abandon", "reconcile", "node-launch", "node-ended", "node-proof", "node-check", "node-738", "fault", "hold-proof", "inspect-service", "refresh", "switch"}
 
 
 def message(value):
@@ -37,6 +37,12 @@ def names(items):
 
 def active(state):
     return [j for j in state["jobs"].values() if j["status"] in HELD]
+
+
+def occupied(state):
+    """Human occupancy only. All resource checks still use active()."""
+    return [j for j in active(state) if not (j["status"] in {"quarantined", "reconciled"}
+                                           and j.get("tester_detached"))]
 
 
 def change(job, status, **values):
@@ -75,7 +81,11 @@ def authorize(root, state, data):
     value = hex_digest(data["fingerprint"])
     require(value != state["manager"] and not any(w != who and m["fingerprint"] == value
             for w, m in state["members"].items()), "Credential reuse")
-    require(not any(j["tester"] == who for j in active(state)), "Cannot rebind a held tester")
+    require(not any(j["tester"] == who for j in occupied(state)), "Cannot rebind a held tester")
+    if any(j["tester"] == who for j in active(state)):
+        prior = state["members"][who]
+        require(prior["fingerprint"] == value and all(set(prior[k]) <= set(data[k])
+                for k in ("capabilities", "slots", "surfaces")), "Keep original recovery identity and scope")
     caps = names(data["capabilities"])
     names(data["slots"])
     names(data["surfaces"])
@@ -253,7 +263,7 @@ def choices(root, state, worker):
             why = state["paused"]
         elif actor == job["requester"]:
             why = "own request"
-        elif any(j["tester"] == actor for j in active(state)):
+        elif any(j["tester"] == actor for j in occupied(state)):
             why = "tester holds another case"
         if why:
             yield job, None, why
@@ -277,7 +287,7 @@ def assign(root, state, data):
         require(job["status"] == "ready" and type(selected["version"]) is int
                 and job["version"] == selected["version"], "Stale or duplicate assignment")
         require(actor != job["requester"], "No self-assignment")
-        require(not any(j["tester"] == actor for j in active(state)), "Tester already holds work")
+        require(not any(j["tester"] == actor for j in occupied(state)), "Tester already holds work")
         check_current(root, state, job)
         allocation, why = match(state, worker, job)
         require(allocation, why)
@@ -383,9 +393,9 @@ def process(root, con, state, actor, action, key, data, expected, attempt, reaso
         return pull_slots.attest(root, state, worker, **data)
     if action == "idle":
         held = {j["tester"]: {"id": j["id"], "status": j["status"], "attempt": j["attempt"],
-                              "deadline": j["deadline"]} for j in active(state)}
+                              "deadline": j["deadline"]} for j in occupied(state)}
         return {"idle": [who for who,m in state["members"].items() if m["capabilities"] and who not in held],
-                "occupied": held}
+                "occupied": held, "retained": [j["id"] for j in active(state) if j.get("tester_detached")]}
     if action == "why":
         answer = {}
         for who, member in state["members"].items():
@@ -401,7 +411,7 @@ def process(root, con, state, actor, action, key, data, expected, attempt, reaso
                 "fault": state.get("fault"), "paused": state["paused"], "epoch": state["epoch"], "holds": state["holds"],
                 "manifest": state["manifest"], "jobs": [
                     {k: j[k] for k in ("id", "version", "status", "requester", "reason", "tester",
-                                       "deadline", "bindings", "report_sha256") if k in j}
+                                       "deadline", "bindings", "report_sha256", "tester_detached") if k in j}
                     for j in jobs.values()]}
     if action == "audit":
         return list(con.execute("SELECT seq,stamp,actor,action,job,data FROM audit ORDER BY seq DESC LIMIT 100"))
@@ -509,14 +519,17 @@ def process(root, con, state, actor, action, key, data, expected, attempt, reaso
     if action in ("protocol-spec","protocol-launch","protocol-check"):
         from .protocol_read import operate as protocol_operation
         return protocol_operation(root, state, job, actor, attempt, data, action)
+    if action in ("attest-exit", "detach"):
+        from . import pull_exit
+        return pull_exit.process(root, state, job, actor, action, attempt, data, expected, reason)
     if action == "node-proof":
         require(job["status"] in ("running", "quarantined") and job["tester"] == actor
-                and job["attempt"] == attempt and job["driver_active"]
+                and job["attempt"] == attempt and job["driver_active"] and not job.get("exit_proof")
                 and job["driver_owner"]["operation"] == data, "Wrong worker receipt or operation")
         return {"verified": True}
     if action == "node-ended":
         require(job["status"] in ("running", "quarantined") and job["tester"] == actor
-                and job["attempt"] == attempt and job["driver_active"]
+                and job["attempt"] == attempt and job["driver_active"] and not job.get("exit_proof")
                 and job["driver_owner"] == data["owner"] and os.getpid() == data["owner"]["pid"],
                 "Not the current Node supervisor")
         if data["clean"] is True:
@@ -565,7 +578,7 @@ def process(root, con, state, actor, action, key, data, expected, attempt, reaso
                                    switches=job.get("switches", []), checked=job.get("checked")))
         for field in ("attempt", "report", "tester", "started", "deadline", "bindings",
                       "report_sha256", "plan", "review", "recovery", "service_check", "inspection", "checked",
-                      "driver_owner", "node_passed", "node_digest", "admitting", "admitted", "phase", "pending", "initial_generation",
+                      "protocol_driver", "exit_proof", "tester_detached", "driver_owner", "node_passed", "node_digest", "admitting", "admitted", "phase", "pending", "initial_generation",
                       "transitions", "interrupted", "rollback_proof", "recovered_realm", "switches", "locks", "world"):
             job.pop(field, None)
         change(job, "blocked", reason=message(reason), amendment=data)
@@ -699,8 +712,8 @@ def process(root, con, state, actor, action, key, data, expected, attempt, reaso
                    report_sha256=fingerprint(data), reason="" if clean else "Uncertain release")
     elif action == "reconcile":
         require(job["status"] == "quarantined" and job["attempt"] == attempt
-                and actor != job["requester"] and (actor == job["tester"] or
-                ("recovery" in worker["capabilities"] and not any(j["tester"] == actor for j in active(state)))),
+                and actor != job["requester"] and (actor == job["tester"] or "recovery" in worker["capabilities"])
+                and not any(j["tester"] == actor and j["id"] != key for j in occupied(state)),
                 "Recovery needs the original tester or independent authorized verification")
         require(validate_result(root, state, job, data, actor, recovery=True), "Incomplete recovery")
         if "window" in job["plan"] and (job["transitions"] or job.get("pending")):
@@ -721,7 +734,7 @@ def process(root, con, state, actor, action, key, data, expected, attempt, reaso
             state.update(realm=job["recovered_realm"], fault=None, epoch=state["epoch"]+1)
         recovery = job["recovery"]
         validate_result(root, state, job, recovery, recovery["tester"], recovery=True)
-        job["history"].append({k: job.get(k) for k in ("attempt", "tester", "report", "recovery")})
+        job["history"].append({k: job.get(k) for k in ("attempt", "tester", "report", "recovery", "exit_proof", "tester_detached")})
         change(job, "submitted", report=recovery, report_sha256=fingerprint(recovery), reason=message(reason))
     elif action == "collect":
         require(job["status"] == "submitted" and expected == job["report_sha256"],

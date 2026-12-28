@@ -14,11 +14,11 @@ def roster(state):
 
 def attest(root, state, worker, slot, directory):
     """Registration metadata only. The tester never grants a new playing slot."""
-    from .pull import active
+    from .pull import occupied
     scope = roster(state)
     who = worker["actor"]
     require("slot_proof" in worker["capabilities"] and slot in worker["slots"]
-            and slot in parity.POOL and not any(j["tester"] == who for j in active(state)),
+            and slot in parity.POOL and not any(j["tester"] == who for j in occupied(state)),
             "Need an idle named tester authorized for this exact profile")
     path = Path(directory).absolute()
     require(path.resolve() == path and path != root and root not in path.parents,

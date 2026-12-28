@@ -12,6 +12,7 @@ OPERATIONS = {
     "bind-738": "id attempt slot directory", "rollback-proof": "id attempt file", "begin-change": "id attempt file", "end-change": "id attempt file",
     "review-change": "id attempt expect reason",
     "authorize": "file", "why": "", "fault": "id attempt reason", "inspect-service": "id attempt file", "refresh": "id attempt file", "switch": "id attempt file", "status": "", "audit": "", "show": "id",
+    "attest-exit": "id attempt directory file", "detach": "id attempt expect reason",
     "protocol-observe": "id attempt directory library",
     "extend": "file", "roster": "", "slot-proof": "slot directory",
     "configure": "file", "pause": "reason", "resume": "file",
@@ -49,6 +50,15 @@ def execute(args):
         return make_key(args.out)
     require(args.board, "Set --board or SWG_PULL_BOARD")
     board = args.board.resolve(strict=True)
+    if action in ("attest-exit", "detach"):
+        try:
+            data = (dict(directory=args.directory, report=read_json(args.file))
+                    if action == "attest-exit" else None)
+            return pull.operate(board, args.actor, args.key_file, action, key=args.id,
+                                attempt=args.attempt, data=data, expected=getattr(args,"expect",None),
+                                reason=getattr(args,"reason",None))
+        except (KeyError, OSError, UnicodeError, TypeError, IndexError):
+            raise ValueError("Exit evidence or protected membership unavailable. Preserve the hold.") from None
     if action == "protocol-observe":
         from .protocol_read import run
         try:
