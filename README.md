@@ -795,6 +795,28 @@ The live Ord recording and replay gate passed for one dedicated pilot. Group
 recording and replay have component coverage. Live group acceptance requires a
 second available dedicated actor.
 
+## Check system message routing
+
+Use this optional check with a **trusted local client-tools checkout** and
+a C++ compiler. The command builds and runs native code from that checkout
+with your privileges. Review the source and toolchain before running it.
+Set `CXX` to a single executable if needed. For MSVC use a Developer Command
+Prompt.
+
+```text
+python -m swg_test_studio.client_routing --client-checkout /path/to/client-tools
+```
+
+The check uses the checkout's receiver and message header with a small UI
+test double. It verifies the chat channel, number of writes and formatted
+text for leaderboard notices, quest messages and ordinary messages. Run it
+against each revision to compare results. Exit codes are 0 for a pass, 1 for
+a routing mismatch and 2 for setup or compilation errors. The regular unit
+suite uses synthetic fixtures and does not compile the checkout.
+
+Verify live delivery separately with a sender, a recipient and an unrelated
+observer. Record the build and the chat tabs that actually received the notice.
+
 ## Verify and coverage limits
 
 ```text
