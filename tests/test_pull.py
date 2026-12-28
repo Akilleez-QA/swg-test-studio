@@ -199,6 +199,7 @@ class PullTest(unittest.TestCase):
             s.call("W1","advance",key,**advance,data=s.file("approvals/mismatch.json",
                                                          dict(amendments,requester="W6")))
         updated=s.call("W1","advance",key,**advance,data=s.file("approvals/next.json",amendments))
+        self.assertEqual(updated["history"][-1]["status"],"acknowledged")
         realm=s.call("W1","status")["realm"]
         plan=dict(j["plan"],kind="manual",roles={"owner":["beta"]},sequence=["beta","alpha"],
                   world=True,generation=realm["generation"],scenes=["tatooine"])
@@ -324,6 +325,52 @@ class PullTest(unittest.TestCase):
         self.assertEqual(realm["generation"],current)
         self.assertEqual(realm["setup"],old["setup"])
         self.assertEqual(realm["scenes"],old["scenes"])
+
+    def test_collection_completes_and_advances_without_a_requester_action(self):
+        s=self.make()
+        key="W4-426-theed-strafe"
+        s.request(key,kind="preflight",designated="W2")
+        j=s.take("W2")
+        done=s.finish(j)
+        scope=dict(id=key,requester="W4",prior_attempt=j["attempt"],report_sha256=done["report_sha256"],
+                   scope="Use the approved remaining step",authority="Synthetic only")
+        ref=s.file("approvals/next.json",scope)
+        args=["advance","--id",key,"--file",s.root.parent/"pin.json","--reason","Reviewed","--expect"]
+        args[4].write_text(json.dumps(ref))
+        command(s,"W1",*args,str(done["version"]),ok=False)
+        receipt=command(s,"W1","collect","--id",key,"--expect",done["report_sha256"],"--reason","Verified")
+        self.assertEqual(receipt["requester"],"W4")
+        original=(s.root/receipt["return"]).read_bytes()
+        prior=command(s,"W1","show","--id",key)
+        self.assertEqual(prior["status"],"collected")
+        version=str(prior["version"])
+        command(s,"W2",*args,version,ok=False)
+        command(s,"W1",*args,str(done["version"]),ok=False)
+        bad=s.file("approvals/wrong.json",dict(scope,prior_attempt="9"*32))
+        with self.assertRaisesRegex(ValueError,"Wrong collected phase"):
+            s.call("W1","advance",key,expected=version,reason="Wrong phase",data=bad)
+        current=command(s,"W1",*args,version)
+        self.assertEqual((current["requester"],current["status"]),("W4","blocked"))
+        history=current["history"][-1]
+        self.assertEqual(history["status"],"collected")
+        self.assertEqual(history["report"],done["report"])
+        self.assertEqual(history["report_sha256"],scope["report_sha256"])
+        self.assertEqual((s.root/receipt["return"]).read_bytes(),original)
+        command(s,"W1",*args,version,ok=False)
+        s.call("W1","ready",key,expected=str(current["version"]),data=j["plan"])
+        self.assertNotEqual(s.take("W2")["attempt"],j["attempt"])
+
+    def test_collected_final_gameplay_cannot_be_advanced(self):
+        s=self.make()
+        key="W6-final"
+        s.request(key)
+        j=s.take("W2")
+        done=s.finish(j)
+        s.call("W1","collect",key,expected=done["report_sha256"],reason="Final")
+        current=s.call("W1","show",key)
+        with self.assertRaisesRegex(ValueError,"unresolved work"):
+            s.call("W1","advance",key,expected=str(current["version"]),reason="No new work")
+        self.assertEqual(current,s.call("W1","show",key))
 
     def test_dependency_rechecked_after_assignment_and_legacy_launcher_blocked(self):
         import os

@@ -150,6 +150,7 @@ def rehearse():
         done = sim.finish(job)
         delivery = sim.call("W1", "collect", job["id"], expected=done["report_sha256"],
                             reason="Synthetic receipts checked")
-        ack = sim.call("W5", "ack", job["id"], expected=delivery["receipt"])
+        require(sim.call("W5", "deliver", job["id"]) == delivery, "Wrong requester return")
+        completed = sim.call("W1", "show", job["id"])
         return {"offline": True, "worker": job["tester"], "requester": delivery["requester"],
-                "status": ack["status"], "live_clients": 0}
+                "status": completed["status"], "live_clients": 0}

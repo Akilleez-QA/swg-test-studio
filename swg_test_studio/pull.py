@@ -15,6 +15,8 @@ from .pull_board import (HELD, MANAGER, TESTERS, audit, case_name, fingerprint,
 from .store import read_json
 
 TTL = 900
+# A requester receipt is optional. Neither status holds a tester or a resource.
+COLLECTED = frozenset({"collected", "acknowledged"})
 MODES = service.OFFLINE | service.SERVICE | service.PLAY
 RELEASE = ("sessions_closed", "saved_or_unchanged", "actors_restored",
            "items_restored", "input_released", "setup_restored", "leases_clear")
@@ -325,7 +327,7 @@ def check_current(root, state, job):
     require(validate_plan(root, state, job, job["plan"]) == job["node_digest"], "Stale Node plan")
     for dep in job["plan"]["depends"]:
         other = state["jobs"][dep]
-        require(other["status"] in {"collected", "acknowledged"} and other["report"]["outcome"] == "pass",
+        require(other["status"] in COLLECTED and other["report"]["outcome"] == "pass",
                 "requires collected pass for " + dep)
         verify(root, other["report"]["evidence"], {"evidence"})
         if "release" in other["report"]:
@@ -640,23 +642,25 @@ def process(root, con, state, actor, action, key, data, expected, attempt, reaso
         require(job["status"] in {"blocked", "ready", "claimed", "running"}, "Cannot block completed work")
         change(job, "quarantined" if job["status"] in HELD else "blocked", reason=message(reason))
     elif action == "advance":
+        require(job["status"] in COLLECTED, "W1 must collect the previous result first")
         require(not job.get("temporary738"), "Do not repeat an armed single-item operation")
         require(not ("window" in job["plan"] and (job.get("transitions") or job.get("pending"))),
                 "Never repeat a spent or uncertain activation")
-        require(job["status"] == "acknowledged" and (job["plan"]["kind"] in service.OFFLINE | {"health"}
-                or job["report"]["outcome"] in ("blocked", "aborted", "partial")),
-                "Only acknowledged prerequisites or unresolved work can advance")
+        require(job["plan"]["kind"] in service.OFFLINE | {"health"}
+                or job["report"]["outcome"] in ("blocked", "aborted", "partial"),
+                "Only collected prerequisites or unresolved work can advance")
         verify(root, data, {"approvals"})
         amendment = read_json(root / data["path"])
         exact(amendment, ("id", "requester", "prior_attempt", "report_sha256", "scope", "authority"),
               "approved scope change")
         require(all(amendment[k] == job[k] for k in ("id", "requester", "report_sha256"))
-                and amendment["prior_attempt"] == job["attempt"], "Wrong signed-off phase")
+                and amendment["prior_attempt"] == job["attempt"], "Wrong collected phase")
         message(amendment["scope"])
         message(amendment["authority"])
         require(data["sha256"] not in [h.get("change") for h in job["history"]],
                 "This scope change has already been applied")
         job["history"].append(dict(attempt=job["attempt"], plan=job["plan"], change=data["sha256"],
+                                   status=job["status"], report_sha256=job["report_sha256"],
                                    report=job["report"], review=job["review"], amendment=data,
                                    switches=job.get("switches", []), checked=job.get("checked"),
                                    checkpoints=job.get("checkpoints", []), ticket_close=job.get("ticket_close"), exit_proof=job.get("exit_proof"),
@@ -854,7 +858,7 @@ def process(root, con, state, actor, action, key, data, expected, attempt, reaso
                 and delivered(root, job)["receipt"] == expected, "Only intended requester can acknowledge")
         change(job, "acknowledged")
     elif action == "deliver":
-        require(job["status"] in {"collected", "acknowledged"} and actor in (MANAGER, job["requester"]),
+        require(job["status"] in COLLECTED and actor in (MANAGER, job["requester"]),
                 "No reviewed return for this actor")
         return delivered(root, job)
     else:

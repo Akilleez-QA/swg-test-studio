@@ -20,7 +20,7 @@ recording and visual acceptance remain pending.
 
 The optional [single-item SWG-738 procedure](SWG738.md) includes a test-only source renderer and a one-session Node observer. Only the assigned tester can start the scoped client after approval. The observer reads the exact receipted item and waits through verified removal. It cannot issue or remove an item, install code or start the service.
 
-Use [named worker assignments](PULL.md) for the persistent shared SWG service. W1 coordinates and sends each named tester a specific case. Only the assigned tester runs it. The queue records each result, clean release, manager review and requester acknowledgement. Use the local CLI in a shell configured for that board. The desktop and automatic server lifecycle below are for independent Studio projects. Never use them to start another service for a board case.
+Use [named worker assignments](PULL.md) for the persistent shared SWG service. W1 coordinates and sends each named tester a specific case. Only the assigned tester runs it. The queue records each result, clean release, manager review and addressed return. W1 communicates each result and may advance eligible work immediately upon collection. Requester acknowledgement is optional. Use the local CLI in a shell configured for that board. The desktop and automatic server lifecycle below are for independent Studio projects. Never use them to start another service for a board case.
 
 ## Start
 

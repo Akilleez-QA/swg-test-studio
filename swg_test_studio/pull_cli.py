@@ -37,8 +37,14 @@ def parser(commands):
     child.add_argument("--actor", default=os.getenv("SWG_PULL_ACTOR"))
     child.add_argument("--key-file", type=Path, default=os.getenv("SWG_PULL_KEY_FILE"))
     subs = child.add_subparsers(dest="operation", required=True)
+    descriptions = {
+        "collect": "W1 reviews and completes a result for delivery to its requester.",
+        "advance": "W1 advances eligible collected or acknowledged work with the current version and approved scope.",
+        "ack": "Optional requester receipt. Collection already permits eligible work to advance.",
+    }
     for action, fields in OPERATIONS.items():
-        cmd = subs.add_parser(action)
+        description = descriptions.get(action)
+        cmd = subs.add_parser(action, **({"help": description, "description": description} if description else {}))
         if action == "fixture-738":
             cmd.add_argument("--proof", type=Path)
         for field in fields.split():

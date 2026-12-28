@@ -49,10 +49,11 @@ class BannerTest(unittest.TestCase):
         self.assertNotIn("studio738",source)
         done=s.finish(pre)
         sent=s.call("W1","collect",key,expected=done["report_sha256"],reason="Offline")
-        ack=s.call("W7","ack",key,expected=sent["receipt"])
+        self.assertEqual(sent["requester"],"W7")
+        reviewed=s.call("W1","show",key)
         ref=s.file("approvals/next.json",dict(id=key,prior_attempt=pre["attempt"],requester="W7",
             report_sha256=done["report_sha256"],scope="Nonmayor",authority="Synthetic only"))
-        nxt=s.call("W1","advance",key,expected=str(ack["version"]),data=ref,reason="Synthetic")
+        nxt=s.call("W1","advance",key,expected=str(reviewed["version"]),data=ref,reason="Synthetic")
         self.old=s.call("W1","status")["realm"]
         self.target=dict(realm.baseline(self.old),setup="7"*64,build="8"*64)
         self.plan=dict(pre["plan"],kind="protocol",world=True,roles={"actor":["beta"]},
