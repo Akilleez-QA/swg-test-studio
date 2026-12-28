@@ -126,3 +126,11 @@ print(result["peak_actions"], result["passed_jobs"], result["failed_jobs"], resu
 A failed check followed by a passing retry with clean exit yields one qualifying outcome, zero passed outcomes and two attempts. `peak_actions` requires overlapping, command-specific progress. `eligible_wait_ms` sums waits per job. `free_surface_wait_ms` counts each free surface with eligible waiting work once per millisecond. Two waiting surfaces can contribute at the same time. Check frame progress and intentional pauses separately before diagnosing a dispatch delay.
 
 Under the [review workflow](TICKET-WORKFLOW.md), publish the complete, reviewed implementation after focused checks, verify the remote commit, link it in Jira and report the actual game coverage. Keep the ticket **In Progress** and add later evidence against the verified revision.
+### Read a capacity bar across several rows
+
+On a first-open regression check, the same character showed 0% (1/250) before and after a layout fix. Integer division truncates the percentage. Both labels were correct. The earlier build showed no fill in three samples. Two clients on the corrected build each showed one yellow column in three initial samples. The second kept it after a tab cycle.
+
+* Preserve the earliest capture and two later frames with advancing render and draw counters. Record delays from the submitted command. An initial capture hundreds of milliseconds later can establish what was visible on first open. A claim about the first presented frame needs a presentation trace.
+* Keep the native canvas, displayed viewport and screenshot dimensions separate. Record the label, inner trough, heading and tab landmarks in original screenshot coordinates. A translucent outside edge moved by one classified pixel with changing scene colors while the track stayed fixed.
+* Inspect the full stroke. The single yellow column crossed two four-row bands with a gap through the center. A center-only check missed it. Confirm the same column independently with a second color threshold. Keep ambiguous results open.
+* Check the return to a clean HUD. Test the quota boundary and persistence separately. A correct label and fill cannot establish what the server accepts.
