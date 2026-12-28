@@ -177,6 +177,14 @@ class ReceiptTests(unittest.TestCase):
         self.assertIsNone(result.minimum_mib)
         self.assertEqual(result.errors, dict.fromkeys(range(2), "memory reserve reached"))
 
+    def test_only_known_disk_reasons_survive_report_import(self):
+        for reason in ("disk telemetry unavailable", "invalid disk budget", "disk reserve reached",
+                       "disk runway exhausted", "disk reserve reached PRIVATE"):
+            result = _reduce([dict(event="complete", results=[], clean=True, error=reason)], code=1)
+            self.assertFalse(result.valid)
+            self.assertTrue(result.clean)
+            self.assertEqual(result.error, "Web probe failed" if "PRIVATE" in reason else reason)
+
     def test_higher_operator_reserve_applies_to_every_slot(self):
         rows = _events()
         for reserve in (2999, 3000):

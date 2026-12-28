@@ -98,6 +98,7 @@ def _reason(message):
     """Keep untrusted command strings, paths and remote output out of portable artifacts."""
     reasons = {
         "memory reserve reached", "memory telemetry unavailable", "cohort timeout",
+        "invalid disk budget", "disk reserve reached", "disk telemetry unavailable", "disk runway exhausted",
         "browser admission deferred", "browser guard blocked launch", "worker already busy",
         "worker admission refused", "browser exit unconfirmed", "cleanup unconfirmed",
         "MULTI host telemetry unavailable", "MULTI gateway navigation failed",

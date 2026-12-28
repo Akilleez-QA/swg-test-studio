@@ -6,7 +6,7 @@
  */
 import { spawn, execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { accessSync, constants, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { accessSync, constants, mkdtempSync, readFileSync, rmSync, statfsSync } from "node:fs";
 import { isIPv4 } from "node:net";
 import { isAbsolute, join } from "node:path";
 import { homedir, tmpdir } from "node:os";
@@ -357,13 +357,9 @@ export function availableMiB(platform = process.platform, read = f => readFileSy
 // up to the nominal RSS of those slots, never the safety margin or the cost
 // of another launch. This bounded estimate uses aggregate headroom, not PID
 // attribution. A rebound or completion retires the corresponding credit.
-export function memoryAdmission(c, rows, read = availableMiB) {
-  const reserve = c.reserve_mib ?? 2048, rss = c.rss_per_client_mib ?? 0;
+function startupForecast(rows, cost) {
   let previous, unfinished = rows.length, credit = 0;
-  return () => {
-    const observed = read();
-    check(Number.isFinite(observed), "memory telemetry unavailable");
-    const free = Math.floor(observed);
+  return free => {
     let remaining = 0, pending = 0;
     for (const row of rows) {
       if (row.ended != null || row.first_frame != null) continue;
@@ -372,11 +368,65 @@ export function memoryAdmission(c, rows, read = availableMiB) {
     }
     const count = remaining + pending;
     const spent = (previous ?? free) - free;
-    const retired = (unfinished - count) * rss;
-    credit = Math.max(0, Math.min(pending * rss, credit + spent - retired));
+    const retired = (unfinished - count) * cost;
+    credit = Math.max(0, Math.min(pending * cost, credit + spent - retired));
     previous = free;
     unfinished = count;
+    return { count, credit };
+  };
+}
+
+export function memoryAdmission(c, rows, read = availableMiB) {
+  const reserve = c.reserve_mib ?? 2048, rss = c.rss_per_client_mib ?? 0;
+  const forecast = startupForecast(rows, rss);
+  return () => {
+    const observed = read();
+    check(Number.isFinite(observed), "memory telemetry unavailable");
+    const free = Math.floor(observed);
+    const { count, credit } = forecast(free);
     check(free >= reserve + Math.ceil(4 * count * rss / 3) - credit, "memory reserve reached");
+    return free;
+  };
+}
+
+// Measure the volume backing the disposable profile as the worker account.
+// bavail excludes privileged blocks and BigInt avoids rounding up a byte short.
+export function profileMiB(stat = statfsSync) {
+  const { bavail, bsize } = stat(tmpdir(), { bigint: true });
+  check(typeof bavail === "bigint" && bavail >= 0n && typeof bsize === "bigint" && bsize > 0n,
+    "disk telemetry unavailable");
+  return Number(bavail * bsize / BigInt(MiB));
+}
+
+// Both modes share one profile and reservation. Measure the trend in space
+// left *after* startup commitments, so a write already forecast for a pending
+// slot neither debits it twice nor inflates the projected rate of loss.
+export function diskAdmission(rows, { read = profileMiB, clock = epoch, env = process.env } = {}) {
+  const reserve = env.SWG_WEB_DISK_RESERVE_MIB ?? "2048";
+  const perClient = env.SWG_WEB_DISK_PER_CLIENT_MIB ?? "64";
+  const valid = v => typeof v === "string" && /^[1-9][0-9]{0,9}$/.test(v) && Number(v) <= 2147483647;
+  let forecast, anchor, last, runway = 0;
+  return () => {
+    check(valid(reserve) && Number(reserve) >= 2048 && valid(perClient), "invalid disk budget");
+    forecast ??= startupForecast(rows, Number(perClient));
+    let free, now;
+    try { free = read(); now = clock(); }
+    catch { throw new ProbeError("disk telemetry unavailable"); }
+    check(Number.isSafeInteger(free) && free >= 0 && Number.isFinite(now) && now >= 0 && now >= (last ?? 0),
+      "disk telemetry unavailable");
+    last = now;
+    const { count, credit } = forecast(free);
+    const spare = free - Number(reserve) - (count * Number(perClient) - credit);
+    check(spare >= 0, "disk reserve reached");
+    // Do not extrapolate a single block change across adjacent launch calls.
+    // Retain the last complete interval's forecast through a burst of starts.
+    anchor ??= { now, spare };
+    const elapsed = now - anchor.now;
+    if (elapsed >= 1) {
+      runway = Math.ceil(10 * Math.max(0, anchor.spare - spare) / elapsed);
+      anchor = { now, spare };
+    }
+    check(spare >= runway, "disk runway exhausted");
     return free;
   };
 }
@@ -577,15 +627,16 @@ function defaultRun({ c, rows, pipe, pin, signal, emit, admission }) {
 // The driver's entry point selects a trusted implementation at import time.
 // An input request can never specify executable code, paths, URLs or flags.
 export async function probe(request, emit, { launch = openBrowser, admission: readMemory = availableMiB, run = defaultRun,
-                                             verify = preflight, controller = new AbortController() } = {}) {
+                                             disk, verify = preflight, controller = new AbortController() } = {}) {
   const c = validate(request);
   const rows = slots(c);
   const { signal } = controller;
   setMaxListeners(c.clients + 12, signal);
   const stop = reason => controller.abort(new ProbeError(reason));
   const gate = memoryAdmission(c, rows, readMemory);
+  const storage = diskAdmission(rows, disk);
   const admission = () => {
-    try { return gate(); }
+    try { storage(); return gate(); }
     catch (error) { stop(diagnostic(error)); throw error; }
   };
   const budget = setTimeout(() => stop("cohort timeout"), c.timeout_s * 1000);

@@ -416,7 +416,7 @@ test("the worker checks the operator-pinned build before dispatch", async t => {
   let dispatched = false;
   t.mock.method(globalThis, "fetch", fixture());
   const result = await multiProbe({ ...request, wasm_sha256: "2".repeat(64) }, () => {}, {
-    admission: () => 32000, launch: () => { dispatched = true; },
+    admission: () => 32000, disk: { read: () => 65536, env: {} }, launch: () => { dispatched = true; },
   });
   assert.equal(result.clean, true);
   assert.equal(result.error, "WASM build mismatch");
@@ -553,4 +553,14 @@ test("a lost graphics context after the shared hold vetoes the apparent all-pane
   const run=fakeRun({failAudit:true});
   await assert.rejects(run.execute(),/MULTI host telemetry unavailable/);
   assert.equal(run.pipe.disposed,1);
+});
+
+test("MULTI checks disk before gateway access and a shared context allocation", async () => {
+  let dispatched = false;
+  const result = await multiProbe(request, () => {}, {
+    admission: () => 32000, disk: { read: () => 2175, env: {} }, launch: () => { dispatched = true; },
+  });
+  assert.equal(result.clean, true);
+  assert.equal(result.error, "disk reserve reached");
+  assert.equal(dispatched, false);
 });
