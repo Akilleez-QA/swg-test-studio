@@ -29,6 +29,18 @@ def emit(value):
         print(line, flush=True)
 
 
+def _inside_board(path, board):
+    if ".." in path.parts:
+        # mkdir(parents=True) can create an intermediate directory before '..'.
+        raise ValueError("Use a direct path outside the shared board")
+    destination = path.resolve()
+    if destination.is_relative_to(board):
+        return True
+    # A case-insensitive volume can resolve different spellings to one inode.
+    return board.exists() and any(
+        entry.exists() and entry.samefile(board) for entry in (destination, *destination.parents))
+
+
 def windows_relay(args, workspace):
     """Array-only WSL dispatch; the UI never supplies shell text or a plan."""
     distro = os.environ.get("SWG_WSL_DISTRO", "Ubuntu-24.04")
@@ -60,6 +72,10 @@ def main(argv=None):
     commands = parser.add_subparsers(dest="command")
     from . import pull_cli
     pull_cli.parser(commands)
+    from . import ticket_workflow
+    from .web_fleet import cli as fleet_cli
+    fleet_cli.register(commands)
+    ticket_workflow.register(commands)
     commands.add_parser("gui", help="Open the local graphical application")
     commands.add_parser("list", help="List bundled examples and your saved tests")
     for action in ("show", "validate"):
@@ -162,7 +178,9 @@ def main(argv=None):
         # and Stage 5 lifecycle commands are outside that operational scope.
         restricted = {None, "gui", "run", "run-selected", "run-batch", "run-queue", "record-start",
                       "record-stop", "docker-check", "test-servers", "register-test-server", "select-source"}
-        if args.command in restricted:
+        independent_fleet = (args.command == "web-fleet" and
+                             args.fleet_action in {"run", "recover", "rehearse"})
+        if args.command in restricted or independent_fleet:
             emit({"event": "error", "error": "Shared board forbids independent runtime operations"})
             return 1
         if getenv("SWG_PULL_ACTOR") == "W1" and args.command in {
@@ -182,9 +200,25 @@ def main(argv=None):
         except (OSError, subprocess.CalledProcessError):
             emit({"event": "error", "error": "Studio needs its WSL Linux environment and Docker Desktop integration on Windows."})
             return 1
-    library = Collection(args.collection) if args.collection else Library(args.workspace)
-    run_workspace = args.run_workspace or args.workspace
     try:
+        if getenv("SWG_PULL_BOARD") and args.command in {"web-fleet", "ticket-workflow"}:
+            # Reading claims and tickets also initializes a local database.
+            board = Path(getenv("SWG_PULL_BOARD")).resolve()
+            writes = []
+            if getattr(args, "fleet_action", None) == "claims":
+                writes.append(args.workspace / "web-fleet" / "claims.sqlite3")
+            if args.command == "ticket-workflow" and args.ticket_action != "template":
+                writes.append(args.workspace / "ticket-workflow" / "ledger.sqlite3")
+            if getattr(args, "output", None) is not None:
+                writes.append(args.output)
+            if any(_inside_board(path, board) for path in writes):
+                raise ValueError("Keep reports and local ledgers outside the shared board")
+        if args.command == "web-fleet":
+            return fleet_cli.execute(args, args.workspace, emit)
+        if args.command == "ticket-workflow":
+            return ticket_workflow.execute(args, args.workspace, emit)
+        library = Collection(args.collection) if args.collection else Library(args.workspace)
+        run_workspace = args.run_workspace or args.workspace
         if args.command == "list":
             emit({"suites": library.list()})
         elif args.command == "show":
