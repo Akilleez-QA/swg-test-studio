@@ -31,11 +31,17 @@ async function edition(){
   proof=replace(proof,"supportsScout236(pin.piece)","pin.piece==='gloves_camo'")
   proof=replace(proof,"tag('W3-1002-scout:70e:W7:eta:'+actor)","tag(JSON.stringify(['object',actor]))")
   proof=replace(proof,"linked?'eta'","linked?'wearer'")
+  // The prompt is a fresh stock message on the one outstanding transfer.
+  // A ranged position or different item cannot authorize the ordinary Yes.
+  proof=replace(proof,"e.template==='Script.messageBox'&&",`
+    e.template==='Script.messageBox'&&Array.isArray(e.location)&&e.location.length===3&&
+    [0,1,2].every(i=>e.location[i]===Math.fround(3.4028234663852886e38))&&`)
   proof=splice(proof,"  async function action(stage,v)","  return Object.freeze({raw,receive,stop",`
   async function equip(v) {
     const report={action:'worn',piece:pin.piece,item:v.item,previous:v.receipt}
     if (running||!valid()||refs)return {issue:'unavailable'}
     running=true
+    let checkpoint='entry'
     try{
       need(v.action==='setup'&&v.piece===pin.piece&&digest(v.receipt)&&digest(v.item)&&
            v.type===1&&v.faction===-615855020&&v.level===90&&v.pending===true&&
@@ -50,12 +56,23 @@ async function edition(){
       need(!open.size,'page-open')
       active={expectPage:true,results:new Map()}
       report.transfer_attempted=true
-      await completion(ops.equip(refs.id,pin.piece),()=>!!active.page)
+      checkpoint='transfer-send'
+      const seq=ops.equip(refs.id,pin.piece)
+      checkpoint='transfer-wait'
+      try{await completion(seq,()=>!!active.page)}
+      finally{
+        report.command=active.results.has(seq)?(active.results.get(seq)===0?'accepted':'refused'):'unknown'
+        report.page_seen=!!active.page
+      }
+      checkpoint='ownership'
       snapshot(false)
+      checkpoint='prompt'
       const page=active.page,reply=prompt(page,refs.id,true,sui)
+      checkpoint='answer-gate'
       const pageTag=tag(pin.attempt+':'+page.page)
       await requireApproval(report,false,'answer',{page:pageTag,reply:'Yes'})
       need(open.size===1&&open.has(page.page),'page-changed')
+      checkpoint='answer-send'
       active.answered=true
       active.destination=pin.actor
       active.arrangement=index
@@ -65,15 +82,23 @@ async function edition(){
       report.page=pageTag
       report.reply='Yes'
       report.prompt_binding=page.object==='0'?'correlated':'object'
+      checkpoint='regular-parent'
       await wait(()=>active.moved)
       const after=snapshot(true)
       previous={parent:refs.t.parent,arrangement:refs.t.arrangement}
       report.regular_slots=[...after.regular_slots]
+      checkpoint='worn-examine'
       report.after=await inspect(true)
       need(report.after.link==='wearer'&&report.after.no_trade&&valid()&&!open.size,'wearer')
       return {...report,wearer_matches:true,no_trade:true,no_open_prompts:true,
               no_transfer:true,exclusive_clean_ordinary:true}
-    }catch{stop();return {...report,issue:'unverified'}}
+    }catch(err){
+      const detail=['association','callback','buttons','response','sequence','command','page-changed',
+        'ownership','lifetime','unsafe','pending','wearer','incomplete','authorization'].includes(err?.message)
+          ?err.message:'unknown'
+      stop()
+      return {...report,issue:'unverified',checkpoint,detail}
+    }
     finally{active=null}
   }
 `)
@@ -163,6 +188,25 @@ async function edition(){
   // Close-before-create is stale even when it races the equip response.
   notices=replace(notices,'if(!prior.has(e.page))return peer.receive(e)',`
       if(!prior.has(e.page)){
+        // A late display is never a candidate for the item. Preserve its
+        // identity across closes. Unknown choices and updates still stop.
+        if(e.type==='page'){
+          if(channel.has(e.page))return block('prompt-stale')
+          const handler=e.commands?.[0]?.narrow?.[2]
+          if(handler!=='handleEquipBioLinkSui'){
+            const passivePage=loginPages({expertiseReset:true})
+            if(e.update!==false||!passivePage.receive(e,true)||!passivePage.diagnostic()?.inert||
+               !notices.receive(e,true)||prior.size>=1024)return block('prompt-unrelated')
+            if(handler==='handleSUI'){
+              if(expertiseSeen)return block('prompt-stale')
+              expertiseSeen=true
+            }
+            prior.add(e.page)
+            passive.add(e.page)
+            return
+          }
+          channel.add(e.page)
+        }
         if(e.type==='pageClose'){
           prior.add(e.page)
           if(prior.size>1024)return block('prompt-unsupported')
@@ -170,7 +214,8 @@ async function edition(){
         return peer.receive(e)
       }`)
   notices=replace(notices,'  let startup=true,blocked',`
-  let startup=true,blocked,reminder
+  const channel=new Set()
+  let startup=true,blocked,reminder,expertiseSeen=false
   const independent=()=>reminder!==undefined&&notices.pending()
   const observed=row=>independent()?{...row,veteran_unanswered:true}:row
   const obstacle=()=>blocked||(notices.blocked()?promptReason(notices.diagnostic()):
@@ -182,6 +227,7 @@ async function edition(){
       }
       if(e.type==='pageClose'&&passive.delete(e.page))return`)
   notices=splice(notices,'      if(!accepted||','      passive.add(e.page)',`
+      if(accepted&&e.commands?.[0]?.narrow?.[2]==='handleSUI')expertiseSeen=true
       if(!accepted){
         if(e.page===reminder||!['consequential','unknown-callback'].includes(d?.reason))block(promptReason(d))
         return
@@ -210,7 +256,7 @@ async function edition(){
     if(obstacle())return {issue:'unavailable'}
     startup=false
     const result=await peer.advance(data,authorize)
-    return blocked?{issue:'unverified'}:observed(result)
+    return blocked?{issue:'unverified',checkpoint:'channel',detail:blocked,command:result?.command}:observed(result)
   }
 `)
   const modules=new Map([[armor,proof],[session,base],[pages,notices],[combat,stream]].map(([file,code])=>[path(file+'?fresh766').href,code]))
@@ -242,6 +288,10 @@ import {isDeepStrictEqual} from 'node:util'
 const expectedHashes=${hashes}
 `)
   code=splice(code, "      if (gameplay === 'compare209')", "        source=source.replace(receive,receive+' globalThis.studioGame.raw(packet);", '')
+  // ClientCommandQueue.cpp increments visible commands by 32 and tags a
+  // normal command with bit 30. Keep the exact sequence for the CM279.
+  code=replace(code,'equip:(item,piece)=>{const seq=++this.#sequence;',
+    'equip:(item,piece)=>{const seq=0x40000000|((++this.#sequence*32)&0x3fffffff);')
   code=splice(code,'              store:(item,bag)=>','              attributes:item=>','')
   code=splice(code,"      } else if (gameplay === 'direct194')",'    files.set(url.href, source)','    }\n')
   code=replace(code,'globalThis.studioGame.raw(packet);','globalThis.studioGame.raw(packet,event);')

@@ -1,7 +1,10 @@
+burst825.py
+cache825.py
 comm_client289.mjs
 enter616.py
 equipment484.mjs
 expertise756.mjs
+fresh826.py
 fresh_build.py
 fresh_capacity.py
 fresh_create.mjs
@@ -23,6 +26,7 @@ fresh_scout.py
 fresh_service.py
 fresh_site.py
 fresh_volume.py
+intake825.py
 jedi442.mjs
 jedi_arrival707.mjs
 jedi_deferred501.mjs
@@ -64,7 +68,10 @@ tests/fresh_create.mjs
 tests/fresh_jedi.mjs
 tests/notices113.mjs
 tests/owner103.mjs
+tests/test_burst825.py
+tests/test_cache825.py
 tests/test_enter616.py
+tests/test_fresh826.py
 tests/test_fresh_arrival804.mjs
 tests/test_fresh_capacity.py
 tests/test_fresh_create.py
@@ -81,6 +88,7 @@ tests/test_fresh_requirements.py
 tests/test_fresh_scout.mjs
 tests/test_fresh_scout.py
 tests/test_fresh_service810.py
+tests/test_intake825.py
 tests/test_login780.mjs
 tests/test_medic725.py
 tests/test_medic766.mjs

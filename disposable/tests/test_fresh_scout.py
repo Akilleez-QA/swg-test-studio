@@ -130,3 +130,32 @@ class FreshScout(unittest.TestCase):
         self.task["slot"]="eta"
         self.assertEqual(self.operate()["issue"],"scope")
         self.assertFalse(self.sent)
+
+class TransferStops(unittest.TestCase):
+    def test_exclusive_receipt_without_delivery_or_wear(self):
+        for reason in ("association", "callback", "buttons", "prompt-unrelated", "incomplete", "private"):
+            f=FreshScout()
+            f.setUp()
+            f.queue[2]=dict(event="step",issue="unverified",checkpoint="prompt",detail=reason,
+                            command="accepted",page_seen=True,payload="private",page="private")
+            row=f.operate()
+            self.assertEqual(row["issue"],"confirm")
+            self.assertEqual(row["control_step"],"terminal")
+            self.assertEqual(row["transfer_checkpoint"],"prompt")
+            self.assertEqual(row["transfer_command"],"accepted")
+            self.assertTrue(row["transfer_page_seen"])
+            self.assertNotIn("private",json.dumps(row))
+            self.assertFalse(row["confirm_authorized"])
+            self.assertIsNone(row["wearer_matches"])
+            self.assertEqual(f.sent.count("scout-yes"),1)
+            self.assertEqual(f.record.call_count,1)
+
+    def test_post_grant_uncertainty_keeps_authorization_spent(self):
+        f=FreshScout()
+        f.setUp()
+        f.peer.quiet=Mock(side_effect=[True, True, True, True, True, True, False])
+        row=f.operate()
+        self.assertTrue(row["confirm_authorized"])
+        self.assertEqual(row["control_step"],"send-guard")
+        self.assertEqual(f.sent.count("scout-yes"),1)
+        self.assertFalse(row["measured"])

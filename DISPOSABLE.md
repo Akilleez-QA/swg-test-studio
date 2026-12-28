@@ -138,6 +138,41 @@ An explicit empty roster is required. A missing roster never establishes that
 the account is empty. If creation is uncertain, isolate that identity and
 retain the receipt. Never repeat a creation packet or gameplay action.
 
+## One remaining Scout observation
+
+For the signed L822 partial only, W1 may use the one authorized continuation
+on the accepted C810 service. Run in the same release as the tester.
+
+```sh
+python3 -B fresh.py scout826 --case W3-1002-scout --expected 29badbf699b818ad3d9cd6f31ee9bd26d151e7601a7c47ad00618032e340c9b4
+```
+
+This operation checks v31, collection, ordinary exit, actor creation and the
+single spent equip authorization. It preserves the retired report and assigns
+W7 one fresh disposable. Use the ordinary run and collection steps above on
+that new offer. No action is permitted on the old player or item.
+
+The client correlates the exact new Pending glove and its regular inventory
+with the transfer command and its own fresh, stock BioLink prompt. It leaves
+verified display-only notices unanswered. Unknown choices, conflicting pages,
+uncertain delivery and custody changes stop the operation. A verdict needs
+the post-confirmation wearer, actual regular gloves slot and No Trade together.
+
+## Additional signed requests
+
+The existing SWG-400 and SWG-68 test documents can supply W1 requests directly.
+From the repository root run the applicable command once.
+
+```sh
+PYTHONPATH=. python3 -B disposable/intake825.py request --case Controller-P09-400 --expected ad19cbde5eadab9b83d288317f7d072ff283f1e49d847c075d41b7e744e098e5
+PYTHONPATH=. python3 -B disposable/intake825.py request --case Controller-P09-68 --expected cfea65260d98047d4774933e45ce8d635d0b83f18be1669eadc7bca0c01e2656
+```
+
+W2 requires one Medic and one ally together for both Burst distances.
+W7 uses one fresh Cache player per branch, Imperial followed by Rebel.
+Each queued receipt preserves the original source and request hash. C810
+does not implement these setups. Intake alone allocates no actors or service.
+
 ## Offline checks
 
 Run from this source tree with Python 3.11 or newer, Node with module hook support

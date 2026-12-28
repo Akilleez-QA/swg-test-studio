@@ -38,7 +38,7 @@ class Index extends Map {
 function page(n,associated=false) {
   const property=(key,what,v)=>({code:3,narrow:[key,what],wide:[v]})
   return {type:'page',page:n,update:false,template:'Script.messageBox',object:associated?'33':'0',
-    range:associated?16:0,commands:[
+    range:associated?16:0,location:[0,1,2].map(()=>Math.fround(3.4028234663852886e38)),commands:[
       ...[9,10].map(t=>({code:5,narrow:['',String.fromCharCode(t),'handleEquipBioLinkSui'],wide:[]})),
       property('Prompt.lblPrompt','Text','@sui:bio_link_item_prompt'),
       property('bg.caption.lblTitle','Text','@sui:bio_link_item_title'),
@@ -63,7 +63,7 @@ const sui={
   pageValues(_,event){return {index:event.event,values:[],close:true}}
 }
 function setup(options={}){
-  const api=freshScout(task,'11',Index,{Reader,opcode},sui)
+  const api=freshScout(task,'11',Index,options.reader??{Reader,opcode},options.sui??sui)
   const send=api.receive,events=[],answers=[]
   send({type:'scene',scene:'terrain/tatooine.trn'})
   for (const [id,parent,template] of [['11','0','self'],
@@ -77,8 +77,8 @@ function setup(options={}){
   api.raw(frame(cat(u(18,2),z(12),u(0,1),z(28),z(8),u(5,2),z(62))))
   api.raw(frame(cat(u(2,2),u(23,2),u(1),u(9),u(0,1),u(0,2),u(2,2),u(0,1)),true))
   let seq=0,linked=false
-  function ack(){
-    api.raw(cat(u(5,2),u(0x80ce5e46),u(11),u(279),net(11),u(0),u(++seq),u(0),u(0),u(0)))
+  function ack(result=0){
+    api.raw(cat(u(5,2),u(0x80ce5e46),u(11),u(279),net(11),u(0),u(++seq),u(0),u(result),u(0)))
     return seq
   }
   api.bind({armor:{
@@ -87,10 +87,17 @@ function setup(options={}){
       assert.equal(item,'33');assert.equal(key,'gloves_camo')
       events.push('equip')
       if(options.intermediate)send(options.intermediate)
-      const box=page(4,true)
+      const box=page(4,options.associated!==false)
       if(options.foreign)box.object='44'
-      send(box)
-      return ack()
+      options.change?.(box)
+      const deliver=()=>options.wire?options.wire(box,api):send(box)
+      if(options.earlyReceipt){
+        const n=ack(options.command)
+        queueMicrotask(deliver)
+        return n
+      }
+      deliver()
+      return ack(options.command)
     },
     attributes(item){
       assert.equal(item,'33');events.push('read')
@@ -536,4 +543,82 @@ test('generated Scout imports and pinned protocol loader resolve without startin
   const child=spawnSync(process.execPath,['--input-type=module'],{
     cwd:new URL('../swg_test_studio/',import.meta.url),input:script,encoding:'utf8'})
   assert.equal(child.status,0,child.stderr)
+})
+
+test('C826 independent late notices cannot take the transfer page slot',async()=>{
+  for(const timing of ['intermediate','beforeConfirm']){
+    for(const notice of [info(17),quest(18),reset(19),chronicles(20)]){
+      const f=setup({[timing]:notice,associated:false})
+      f.api.receive(announcement(9))
+      const row=await f.go()
+      assert.equal(row.prompt_binding,'correlated',JSON.stringify(row))
+      assert.equal(row.wearer_matches,true)
+      assert.deepEqual(f.answers,[{page:4,index:0,values:[]}])
+    }
+  }
+})
+test('C826 raw stock message box, zero association, CM279 before or after the page',{skip:!library},async()=>{
+  const sui=await import(library+'/lib/sui.js')
+  const raw=await import(library+'/lib/world-messages.js')
+  const reader=await import(library+'/lib/login.js')
+  const txt=s=>cat(u(s.length,2),Buffer.from(s))
+  const wide=s=>cat(u(s.length),Buffer.from(s,'utf16le'))
+  const list=(values,encode)=>cat(u(values.length),...values.map(encode))
+  function wire(e,api){
+    const packet=cat(u(2,2),u(reader.opcode('SuiCreatePageMessage')),u(e.page),txt(e.template),
+      list(e.commands,r=>cat(u(r.code,1),list(r.wide,wide),list(r.narrow,txt))),
+      net(+e.object),...e.location.map(()=>u(0x7f7fffff)),u(e.range?0x41800000:0))
+    const decoded=raw.parseWorld(packet,{id:'11'})
+    assert.deepEqual(decoded,e)
+    api.raw(packet,decoded)
+    api.receive(decoded)
+  }
+  for(const associated of [false,true])for(const earlyReceipt of [false,true]){
+    const f=setup({sui,wire,associated,earlyReceipt})
+    const row=await f.go()
+    assert.equal(row.wearer_matches,true,JSON.stringify(row))
+    assert.equal(row.prompt_binding,associated?'object':'correlated')
+    assert.deepEqual(f.answers,[{page:4,index:0,values:[]}])
+    assert.equal(raw.pageResponse(4,0,[]).subarray(6).toString('hex'),'04000000000000000000000000000000')
+  }
+})
+test('C826 refusal, missing association, stale close, duplicate and callback mismatch stay unanswered',async()=>{
+  for(const opts of [{command:1},{intermediate:close(4)},{intermediate:info(4)},
+           {intermediate:page(4,true)},{intermediate:choice(45)},
+           {beforeConfirm:close(4)},{beforeConfirm:page(4,true)},
+           ...[p=>p.location[0]=0,p=>p.commands[0].narrow[2]='unknown',p=>p.commands[1].narrow[1]='x',
+               p=>p.update=true,p=>p.commands.pop(),p=>p.object='44',p=>p.range=0].map(change=>({change}))]){
+    const f=setup(opts)
+    const result=await f.go()
+    assert.equal(result.issue,'unverified')
+    assert.equal(typeof result.checkpoint,'string')
+    assert.equal(typeof result.detail,'string')
+    if(opts.command)assert.equal(result.command,'refused')
+    assert.equal(f.events.filter(x=>x==='equip').length,1)
+    assert.deepEqual(f.answers,[])
+    assert.ok((await f.go()).issue)
+    assert.deepEqual(f.answers,[])
+  }
+})
+test('C826 generated worker uses native visible normal transfer sequence, then native target and body',async()=>{
+  const line=program().match(/equip:\(item,piece\)=>\{const seq=([^;]+);/)
+  assert.ok(line)
+  const next=new Function('return new class{#sequence=1;run(){return '+line[1]+'}}')()
+  const seq=next.run()
+  assert.equal(seq,0x40000040)
+  if(!library)return
+  const {readFileSync}=await import('node:fs')
+  const {extendArmor236}=await import('../swg_test_studio/armor236.mjs')
+  const file=library+'/lib/world-messages.js'
+  const raw=readFileSync(file,'utf8')
+  assert.equal(hash(raw),'4ee89c325183e72a29d2c68af002e4e84b2c42888e5b6aae38c053dd3656c311')
+  const src=extendArmor236(raw).replaceAll("from './","from 'file://"+library+"/lib/")
+  const {equip236}=await import('data:text/javascript;base64,'+Buffer.from(src).toString('base64'))
+  const frame=equip236('4100000111','5100000112','gloves_camo',seq)
+  assert.equal(frame.readUInt32LE(10),278)
+  assert.equal(frame.readBigInt64LE(14),4100000111n)
+  assert.equal(frame.readUInt32LE(26),seq)
+  assert.equal(frame.readUInt32LE(30),0x18726ca1)
+  assert.equal(frame.readBigInt64LE(34),5100000112n)
+  assert.equal(frame.subarray(46).toString('utf16le'),' 4100000111 0 0.000000 0.000000 0.000000')
 })

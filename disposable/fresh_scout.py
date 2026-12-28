@@ -45,6 +45,26 @@ def _stage(task, r, receipt):
                 pending=r["pending"], no_trade=r["no_trade"])
 
 
+def _checkpoint(out, row):
+    """Only categorical, post-transfer evidence can cross the private pipe."""
+    if type(row) is not dict or row.get("event") != "step":
+        return
+    fields = {
+        "checkpoint": ("entry", "transfer-send", "transfer-wait", "ownership", "prompt",
+                       "answer-gate", "answer-send", "regular-parent", "worn-examine", "channel"),
+        "detail": ("association", "callback", "buttons", "response", "sequence", "command",
+                   "page-changed", "ownership", "lifetime", "unsafe", "pending", "wearer",
+                   "incomplete", "authorization", "prompt-unrelated", "prompt-unsupported",
+                   "prompt-stale", "unknown"),
+        "command": ("accepted", "refused", "unknown"),
+    }
+    for key, allowed in fields.items():
+        if type(row.get(key)) is str and row[key] in allowed:
+            out["transfer_" + key] = row[key]
+    if type(row.get("page_seen")) is bool:
+        out["transfer_page_seen"] = row["page_seen"]
+
+
 def run(task, peer, exchange, record):
     """After the two ordinary clocks. The supervisor owns all lifecycle decisions."""
     t = dict(task)
@@ -99,22 +119,32 @@ def run(task, peer, exchange, record):
         fixed.update(event="scout_gate", action="worn", actorHash=t["actor_binding"], piece=PIECE,
                      item=item["item"], previous=item["receipt"])
         for stage, step in (("equip","transfer"), ("confirm","answer")):
+            pipe = "receive-gate"
             row = peer.receive(("scout_gate", "step"), 18)
+            _checkpoint(out, row)
+            pipe = "terminal" if row.get("event") == "step" else "gate-match"
             gate = dict(fixed, step=step)
             if step == "answer":
                 require(_digest(row.get("page")), ERR)
                 gate.update(page=row["page"], reply="Yes")
             require(row == gate, ERR)
+            pipe = "guard"
             guard()
+            pipe = "reserve"
             require(record(stage, dict(item=item["item"], receipt=item["receipt"],
                                        step=step, page=gate.get("page"))) is not False, ERR)
-            guard()
             out[stage+"_authorized"] = True
+            pipe = "send-guard"
+            guard()
             if step == "transfer":
                 out["pending"] = True
+            pipe = "send"
             peer.send("scout-yes")
         stage = "wear"
+        pipe = "receive-wear"
         row = peer.receive("step", 18)
+        _checkpoint(out, row)
+        pipe = "wear-evidence"
         require(row["event"] == "step" and row.get("issue") is None and row["action"] == "worn"
                 and row["piece"] == PIECE and row["item"] == item["item"] and row["previous"] == item["receipt"]
                 and row["reply"] == "Yes" and row["page"] == gate["page"]
@@ -128,6 +158,8 @@ def run(task, peer, exchange, record):
                    wearer_matches=True, prompt_binding=row["prompt_binding"])
     except (ValueError, KeyError, TypeError, TimeoutError, OSError):
         out["issue"] = stage
+        if stage in ("equip", "confirm", "wear"):
+            out["control_step"] = pipe
         if stage == "owner":
             out["owner_step"] = owner_step
     return out
