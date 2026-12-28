@@ -51,8 +51,16 @@ export function actionClient(task, actor, EntityIndex, retire) {
       objects.clear()
     } else if (indexed.has(event.type)) {
       if (event.type === 'object' && (event.id === actor || event.id === partner)) pvp = undefined
+      // Another visible wearer can equip between this role's inventory
+      // observation and the W1 receipt. Track both sides of a move into or
+      // out of this actor's attachments or bag, including removed rows.
+      const affected = row => row && (row.id === actor || row.id === item ||
+        row.id === inventory || row.parent === actor || row.parent === inventory)
+      const wasOurs = affected(objects.get(event.id))
       objects.apply(event)
-      if (['object','baselines','parent'].includes(event.type)) revision++
+      if (action === 'equip' && (wasOurs || affected(objects.get(event.id))) &&
+          (['object','baselines','parent'].includes(event.type) ||
+           (event.type === 'details' && Object.hasOwn(event.fields,'count')))) revision++
       if (frozen && identity() !== frozen) fault = true
     }
     if (armed && (fault || (action === 'trade' && !holds(round === 1)))) veto()

@@ -37,6 +37,12 @@ class Scenario {
   }
 
   drain() {
+    if (!this.notify && this.file.includes('nearby') && existsSync('../../witness')) {
+      this.notify = true
+      const parent = this.file.includes('interference') ? this.me : this.other
+      this.receive(entity({type:'object', id:'888',present:true,template:bouquet,parent,arrangement:4}))
+      appendFileSync('../../witness_seen',this.me)
+    }
     if (!this.injected && this.me === '1' && existsSync('../../money')) {
       this.injected = true
       this.receive(hex('0200e87e52d100000000'))

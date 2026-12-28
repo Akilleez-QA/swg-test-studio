@@ -404,3 +404,25 @@ class TestActions(unittest.TestCase):
         self.assertFalse(self.execute())
         self.assertTrue(self.rows["gift"]["cleanup_failed"])
         self.assertTrue(self.f.lease.exists())
+
+    def check_nearby_change(self, name, expected):
+        self.prepare(run(name,"equip_return","alpha"))
+        original = self.emit
+        def notify(event):
+            if event.get("stage") == "ready":
+                parent = Path(event["attempt"]).parent
+                (parent/"witness").touch()
+                end = time.monotonic()+2
+                while time.monotonic()<end and not (parent/"witness_seen").exists():
+                    time.sleep(.01)
+                self.assertTrue((parent/"witness_seen").exists())
+            original(event)
+        self.emit = notify
+        self.assertEqual(self.execute(),expected)
+        self.assertEqual((self.root/(name+".jsonl")).exists(),expected)
+
+    def test_unrelated_wearer_change_does_not_retire_bound_hand_observation(self):
+        self.check_nearby_change("nearby",True)
+
+    def test_attachment_change_to_bound_wearer_retires_hand_before_send(self):
+        self.check_nearby_change("nearby_interference",False)
