@@ -12,10 +12,10 @@ def main():
     parser.add_argument("--output", type=Path, required=True)
     args = parser.parse_args()
     root = Path(__file__).resolve().parent
-    sources = [root / name for name in ("README.md", "pyproject.toml", "swg-tests.py", "swg-tests.ps1",
+    sources = [root / name for name in ("README.md", "ACTION_TESTS.md", "pyproject.toml", "swg-tests.py", "swg-tests.ps1",
                                         "build_release.py", "Dockerfile", ".dockerignore")]
     sources += sorted((root / "swg_test_studio").glob("*.py"))
-    sources += [root / "swg_test_studio" / name for name in ("parity_modules.json",)]
+    sources += [root / "swg_test_studio" / name for name in ("parity_modules.json", "window.swift")]
     sources += sorted((root / "swg_test_studio").glob("*.mjs"))
     sources += sorted((root / "tests").glob("*.mjs"))
     sources += sorted((root / "swg_test_studio/examples").glob("*.json"))

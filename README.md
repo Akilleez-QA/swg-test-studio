@@ -200,17 +200,19 @@ name the exact clients instead of specifying a count.
 - **Cancel queue**, Ctrl+C or SIGTERM stops new assignments. Active suites
   finish and clean up before the CLI returns 130. On Windows, use the
   desktop button to cancel through the shared evidence directory.
-- Windows dispatches protocol replay to WSL. Graphical clients and desktop
-  input automation are unsupported and rejected. A future graphical adapter
-  would need isolated client profiles and exclusive input per desktop.
+- Windows dispatches ordinary protocol replay to WSL. This queue rejects
+  graphical clients. The separate [action queue](ACTION_TESTS.md) can
+  reserve an approved graphical surface alongside local protocol actors.
   Protocol results never establish visual acceptance.
 
 ## Local parity Node checks on macOS
 
 The CLI has a separate opt-in backend for a single, already running, isolated
 `swg` realm. It supports passive observations, explicitly approved menu and
-Examine requests, and ordinary login and logout. It has no account creation, deployment, server control,
-desktop input, combat, travel or arbitrary command support. The normal
+Examine requests, and ordinary login and logout. The separate opt-in
+[typed action workflow](ACTION_TESTS.md) adds reversible trade, equipment,
+bounded duel and scoped rendering checks. No account creation, deployment,
+server control, travel or arbitrary command support. The normal
 Studio queue, Docker and Stage 5 checks are unchanged.
 
 1. Preview the first five jobs offline. No profiles or Node installation are
@@ -407,8 +409,15 @@ Neither offer nor Examine results certify trade, selection, equipment,
 placement, relog persistence or a visible label. The pinned library lacks
 typed trade and equip actions. Its menu selector supports only types 21 and
 26. Studio sends neither. Device Launch, rendered pilot motion and all
-Windows checks stay with the authorized sole operator. No combat, movement,
-privilege, grants, enrollment, reset or arbitrary game command is exposed.
+Windows checks stay with the authorized sole operator. Menu checks do
+not enable mutation. Use the explicit [action queue](ACTION_TESTS.md)
+for Studio's typed extensions and offline window-only image review.
+
+```sh
+python3 swg-tests.py actions-template > actions.json
+python3 swg-tests.py plan-node --file actions.json
+python3 swg-tests.py gameplay-fixtures --file actions.json
+```
 
 ### Offline capture review
 

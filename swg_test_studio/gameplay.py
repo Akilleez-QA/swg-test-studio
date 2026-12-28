@@ -3,6 +3,7 @@ from copy import deepcopy
 import hashlib
 import re
 
+from . import actions
 from .model import exact, loads
 
 
@@ -55,6 +56,8 @@ def template():
 
 
 def lookup(name):
+    if name in actions.CATALOG:
+        return {"id": name, "roles": list(actions.CATALOG[name][2])}
     if name not in CASES:
         raise ValueError("Unknown gameplay check")
     return {"id": name, "roles": list(CASES[name][2])}
@@ -62,6 +65,9 @@ def lookup(name):
 
 def describe(jobs):
     for job in jobs:
+        if job["suite"]["id"] in actions.CATALOG:
+            actions.annotate(job)
+            continue
         case, pin, roles = CASES[job["suite"]["id"]]
         job.update(case=case, source=pin, menu=deepcopy(roles))
         if case in ITEMS:
@@ -108,6 +114,9 @@ def fixture_template(queue):
     """Explicitly incomplete until W1 binds private actor and item controls."""
     fixtures = {}
     for job in queue.jobs:
+        if "action" in job:
+            fixtures[job["id"]] = actions.control(job)
+            continue
         name = job["suite"]["id"]
         members = {}
         for role in job["suite"]["roles"]:
@@ -239,11 +248,28 @@ def eligible(queue, path, permit, profiles):
         raise ValueError("Invalid private fixture manifest") from None
     require(isinstance(fixtures, dict) and set(fixtures) <= {job["id"] for job in queue.jobs},
             "Unknown private fixture job")
-    prepared, tasks, claims = deepcopy(queue), {}, {}
+    prepared, tasks, claims, consents = deepcopy(queue), {}, {}, {}
+    blocked = set()
     for job in prepared.jobs:
         key = job["id"]
         try:
-            tasks[key] = bind_job(job, fixtures.get(key), permit, profiles, claims)
+            require(not blocked.intersection(job["depends_on"]), "Prerequisite is blocked")
+            if "action" in job:
+                require(permit.get("authorized_actions", {}).get(key) == job["suite"]["id"],
+                        "No action-specific operator approval")
+                plan = actions.bind(job, fixtures.get(key), permit, profiles, claims)
+                proofs = {member["consent_sha256"]: plan["roles"][role]
+                          for role, member in fixtures[key]["members"].items()}
+                require(all(consents.get(proof,actor) == actor for proof,actor in proofs.items()),
+                        "Consent was already assigned to another actor")
+                consents.update(proofs)
+                tasks[key] = plan
+            else:
+                members = bind_job(job, fixtures.get(key), permit, profiles, claims)
+                require(all(prepared.clients[s]["kind"] == "protocol" for s in job["bindings"].values()),
+                        "A graphical actor cannot be assigned to a protocol session")
+                tasks[key] = members
         except ValueError as exc:
+            blocked.add(key)
             job["blocked"] = str(exc)
     return prepared, tasks

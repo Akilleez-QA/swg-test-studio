@@ -94,6 +94,13 @@ def main(argv=None):
     child = commands.add_parser("confirm-node", help="W1 attestation after verifying save and unload")
     child.add_argument("--attempt", required=True, type=Path)
     child.add_argument("--verified-save-removal-sha256", required=True)
+    child = commands.add_parser("review-frame", help="Review a private window-only capture offline")
+    child.add_argument("--file", required=True, type=Path)
+    child.add_argument("--approved-sha256", required=True, help="W1-approved digest of the exact receipt bytes")
+    commands.add_parser("actions-template", help="Preview an opt-in queue of typed reversible operations")
+    child = commands.add_parser("surface-once", help="Execute one approved local Win32 surface assignment")
+    child.add_argument("--attempt", type=Path, required=True)
+    child.add_argument("--approved-sha256", required=True)
     commands.add_parser("review-capture", help="Review one bounded W1 capture on stdin, offline only")
     commands.add_parser("gameplay-template", help="Print a four-slot gameplay queue with case IDs")
     child = commands.add_parser("gameplay-fixtures", help="Print a blank private control manifest")
@@ -188,6 +195,19 @@ def main(argv=None):
             return int(not result["passed"])
         elif args.command == "batch-template":
             emit(batch_template())
+        elif args.command == "review-frame":
+            from .graphical import offline
+            result = offline(args.file, args.approved_sha256)
+            emit(result)
+            return int(not result["passed"])
+        elif args.command == "actions-template":
+            from . import actions
+            emit(actions.template())
+        elif args.command == "surface-once":
+            from .graphical import serve
+            result = serve(args.attempt, args.approved_sha256)
+            emit(result)
+            return int(not result["passed"])
         elif args.command == "review-capture":
             from .capture import review_stream
             result = review_stream(sys.stdin.buffer)
@@ -199,7 +219,7 @@ def main(argv=None):
                 emit(gameplay.template())
             else:
                 queue = parity.prepare_node(args.file)
-                if queue.env["mode"] != "gameplay":
+                if queue.env["mode"] not in ("gameplay", "actions"):
                     raise ValueError("Expected gameplay queue")
                 emit(gameplay.fixture_template(queue))
         elif args.command in ("node-template", "plan-node", "run-node", "confirm-node"):

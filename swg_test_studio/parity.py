@@ -15,7 +15,7 @@ import sys
 from threading import Barrier, BrokenBarrierError, Event, Lock
 import time
 
-from . import gameplay
+from . import actions, gameplay
 from .backend import studio_lock
 from .batch import write_report
 from .coordinator import Queue, cancellation, client_pool, dispatch, queue_jobs
@@ -40,7 +40,7 @@ def prepare_node(path):
     data = read_json(path)
     exact(data, ("schema_version", "backend", "mode", "runs"), "local Node queue")
     if (type(data["schema_version"]) is not int or data["schema_version"] != 1
-            or data["backend"] != BACKEND or data["mode"] not in ("validate", "visibility", "observe", "gameplay")):
+            or data["backend"] != BACKEND or data["mode"] not in ("validate", "visibility", "observe", "gameplay", "actions")):
         raise ValueError("Expected an explicit local-parity-node v1 queue")
     if data["mode"] in ("validate", "visibility") and data != template(visibility=data["mode"] == "visibility"):
         raise ValueError("Validation needs the four pinned observations and one unbound reuse")
@@ -53,10 +53,18 @@ def prepare_node(path):
     env = {"project": BACKEND, "bindings": {key: key for key in SLOTS},
            "mode": data["mode"]}
     clients = client_pool(env, len(SLOTS))
-    playing = data["mode"] == "gameplay"
+    playing = data["mode"] in ("gameplay", "actions")
     jobs = queue_jobs(data["runs"], clients, gameplay.lookup if playing else lookup)
     if playing:
         gameplay.describe(jobs)
+        if any("action" in job for job in jobs) != (data["mode"] == "actions"):
+            raise ValueError("Typed actions require an explicit actions queue")
+        for job in jobs:
+            if job.get("action") == "graphical":
+                slot = job["bindings"]["viewer"]
+                clients[slot].update(kind="graphical", roles=["viewer"])
+                if any(slot in other["bindings"].values() for other in jobs if other is not job):
+                    raise ValueError("A dedicated graphical slot cannot be used by another session")
     elif data["mode"] == "visibility":
         for job in jobs:
             job["partner"] = PARTNER[job["bindings"].get("actor", "alpha")]
@@ -116,12 +124,25 @@ def profile_set(folder):
     return profiles
 
 
+def generation(profiles, server):
+    worker_code = {p.name: hashlib.sha256(p.read_bytes()).hexdigest()
+                   for p in WORKER.parent.iterdir() if p.suffix in (".mjs", ".swift", ".py")}
+    return digest([profiles, server, HASHES, worker_code])
+
+
 def operator(queue, path):
     private(path.parent, directory=True)
     permit = read_json(private(path))
     fields = ("operator", "exclusive", "dedicated", "expires", "server_sha256", "queue_sha256", "web_client")
-    if queue.env["mode"] == "gameplay":
+    if queue.env["mode"] in ("gameplay", "actions"):
         fields += ("fixtures_sha256", "visibility_operation")
+    if queue.env["mode"] == "actions":
+        fields += ("authorized_actions",)
+        expected = {job["id"]:job["suite"]["id"] for job in queue.jobs if "action" in job}
+        permitted = permit.get("authorized_actions")
+        if (not isinstance(permitted, dict) or not permitted or
+                any(k not in expected or expected[k] != v for k, v in permitted.items())):
+            raise ValueError("Bind each approved action ID to its exact operation")
     exact(permit, fields, "W1 permit")
     if (permit["operator"] != "W1" or permit["exclusive"] is not True or permit["dedicated"] is not True
             or type(permit["expires"]) is not int or not 0 < permit["expires"] - time.time() <= 3600
@@ -133,15 +154,13 @@ def operator(queue, path):
             hashlib.sha256((library / name).read_bytes()).hexdigest() != sha for name, sha in HASHES.items()):
         raise ValueError("Unverified web client module set")
     profiles = profile_set(path.parent)
-    worker_code = {name: hashlib.sha256(WORKER.with_name(name).read_bytes()).hexdigest()
-                   for name in (WORKER.name, "gameplay.mjs", "radial.mjs", "attributes.mjs", "containment.mjs")}
-    binding = digest([profiles, permit["server_sha256"], HASHES, worker_code])
+    binding = generation(profiles, permit["server_sha256"])
     proof = path.parent / "validated.json"
     if queue.env["mode"] not in ("validate", "visibility"):
         receipt = read_json(private(proof))
         if receipt.get("binding") != binding:
             raise ValueError("This build and roster require a successful four-client validation")
-        if queue.env["mode"] == "gameplay":
+        if queue.env["mode"] in ("gameplay", "actions"):
             operation = permit["visibility_operation"]
             if (not isinstance(operation, str) or not re.fullmatch("[a-f0-9]{32}", operation)
                     or receipt.get("operation") != operation or receipt.get("mode") != "visibility"
@@ -173,7 +192,7 @@ def confirm(attempt, proof):
     return {"event": "operator_confirmed", "job": request["job"], "slot": request["slot"]}
 
 
-def verify_release(folder, slot, emit):
+def verify_release(folder, slot, emit, *, window=None):
     request = {"operation": folder.parent.name, "job": folder.name, "slot": slot,
                "nonce": secrets.token_hex(16)}
     write_json(folder / "release-request.json", request)
@@ -188,7 +207,11 @@ def verify_release(folder, slot, emit):
                 time.sleep(.1)
                 continue
             proof = receipt.pop("evidence_sha256", None)
-            return receipt == request and isinstance(proof, str) and bool(SHA.fullmatch(proof))
+            if time.monotonic() >= deadline or receipt != request or not isinstance(proof, str) or not SHA.fullmatch(proof):
+                return False
+            if window:
+                window.claim_proof(proof)
+            return True
         time.sleep(.2)
     return False
 
@@ -305,7 +328,7 @@ class Peer:
         events = [json.loads(line)["event"] for line in (self.buffer + output).splitlines()]
         # A cancellation while loading or sampling can leave observations in
         # the pipe. Never treat a second exit, error or reconnect as a drain.
-        prior = {"connecting", "authorizing", "selecting", "loading", "ready", "objects", "reply", "available", "interaction", "verified"}
+        prior = {"connecting", "authorizing", "selecting", "loading", "ready", "objects", "reply", "available", "interaction", "verified", "step"}
         if child.returncode or events[-2:] != ["leaving", "loggedOut"] or not set(events[:-2]) <= prior:
             return False
         self.directory.rmdir()  # refuse unexpected residue
@@ -321,6 +344,7 @@ class Window:
         self.barrier = Barrier(len(SLOTS))
         self.lock = Lock()
         self.ports = set()
+        self.proofs = set()
         self.continuing = {}
         self.intervals = {}
         self.visibility = False
@@ -331,6 +355,12 @@ class Window:
         self.barrier.abort()
         if self.pairs:
             self.pairs.abort()
+
+    def claim_proof(self, proof):
+        with self.lock:
+            if not actions.sha(proof) or proof in self.proofs:
+                raise ValueError("Missing or reused independent evidence")
+            self.proofs.add(proof)
 
     def lost_peer(self):
         # While the three continuing slots are parked, no output is expected.
@@ -484,8 +514,8 @@ class Team:
         return result
 
 
-def run_team(job, tasks, window, node, library, profiles, emit):
-    team = Team(tasks, window)
+def run_team(job, tasks, window, node, library, profiles, emit, *, team=None):
+    team = team or Team(tasks, window)
 
     def member(role):
         slot = job["env"]["bindings"][role]
@@ -552,7 +582,8 @@ def run_peer(job, window, node, library, profiles, emit, *, team=None, role=None
             window.abort()
     finally:
         try:
-            if peer and peer.close() and verify_release(folder, slot, emit):
+            opts = {"window":window} if team and team.tasks[role].get("kind") == "action" else {}
+            if peer and peer.close() and verify_release(folder, slot, emit, **opts):
                 row.update(cleanup_failed=False, released=stamp())
                 write_json(folder / "released.json", {"slot": slot, **row["released"]})
                 (folder / "pending.json").unlink()
@@ -575,10 +606,10 @@ def preflight(queue, path):
     plan = preview(queue)
     if path is not None:
         permit, profiles, _ = operator(queue, path)
-        if queue.env["mode"] == "gameplay":
+        if queue.env["mode"] in ("gameplay", "actions"):
             prepared, _ = roster(queue, path, permit, profiles)
             plan["eligibility"] = [{"id": j["id"], "bindings": j["bindings"],
-                                    "blocked": j.get("blocked")} for j in prepared.jobs]
+                                    "resources":j["resources"], "blocked": j.get("blocked")} for j in prepared.jobs]
     return plan
 
 
@@ -591,7 +622,7 @@ def run_node(queue, path, workspace, emit):
         permit, profiles, binding = operator(queue, path)
         plan = preview(queue)
         validate = plan["mode"] in ("validate", "visibility")
-        if plan["mode"] == "gameplay":
+        if plan["mode"] in ("gameplay", "actions"):
             queue, tasks = roster(queue, path, permit, profiles)
             if not tasks:
                 raise ValueError("No eligible gameplay fixtures. Use plan-node --permit to review blockers.")
@@ -611,7 +642,7 @@ def run_node(queue, path, workspace, emit):
             # while this operation was preparing its manifest. Recheck the
             # generation under the realm lease, before any worker can start.
             receipt = read_json(private(path.parent / "validated.json"))
-            if (receipt.get("binding") != binding or (plan["mode"] == "gameplay" and
+            if (receipt.get("binding") != binding or (plan["mode"] in ("gameplay", "actions") and
                     receipt.get("operation") != permit["visibility_operation"])):
                 (LEASE / "owner.json").unlink()
                 LEASE.rmdir()
@@ -630,7 +661,7 @@ def run_node(queue, path, workspace, emit):
 
         window = Window(root, validate, cancelled, permit["expires"])
         window.visibility = plan["mode"] == "visibility"
-        if plan["mode"] == "gameplay":
+        if plan["mode"] in ("gameplay", "actions"):
             eligible = [j for j in queue.jobs if j["id"] in tasks]
             if (len(eligible) == 2 and all(j["suite"]["id"] == "peer_menu" and not
                     (j["exclusive"] or j["resources"] or j["depends_on"]) for j in eligible)
@@ -639,7 +670,11 @@ def run_node(queue, path, workspace, emit):
 
         def run(job):
             try:
-                if plan["mode"] == "gameplay":
+                if "action" in job:
+                    from .action_run import execute
+                    return execute(job, tasks[job["id"]], window, node, permit["web_client"],
+                                   profiles, emit, path.parent)
+                if plan["mode"] in ("gameplay", "actions"):
                     return run_team(job, tasks[job["id"]], window, node, permit["web_client"], profiles, emit)
                 return run_peer(job, window, node, permit["web_client"], profiles, emit)
             except Exception:

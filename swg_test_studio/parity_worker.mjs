@@ -1,8 +1,9 @@
 // Private worker. Only typed checks and ordinary leave. No raw client events
 // or exception text may enter the supervisor pipe.
+import { actionClient } from './action_client.mjs'
 import { interaction } from './gameplay.mjs'
 import { createHash } from 'node:crypto'
-import { readFileSync } from 'node:fs'
+import { readFileSync, renameSync } from 'node:fs'
 import { registerHooks } from 'node:module'
 import { createInterface } from 'node:readline'
 import { pathToFileURL } from 'node:url'
@@ -79,9 +80,15 @@ function loadLibrary(root, hashes, gameplay) {
       const receive = 'const event = wire.parseWorld(packet, this.#actor);'
       const ready = "this.#phaseChange('ready', this.#scene);"
       check(source.split(receive).length === 2 && source.split(ready).length === 2)
-      source = source.replace(receive, receive + ' if (event) globalThis.studioGame.receive(event);')
+      source = source.replace(receive, receive + ' globalThis.studioGame.raw?.(packet); if (event) globalThis.studioGame.receive(event);')
         .replace(ready, ready + `
           globalThis.studioGame.bind({
+            typed: encode => {
+              const seq = ++this.#sequence;
+              const packet = encode(seq);
+              this.#peer.send(packet);
+              return seq;
+            },
             menu: (id, seq) => this.#peer.send(wire.menuRequest(this.#actor.id, id, seq)),
             examine: id => {
               const seq = ++this.#sequence;
@@ -122,9 +129,26 @@ globalThis.studioReply = (peer, sent) => {
   challenge = pending = undefined
 }
 
+// A private random marker under this operation, never a supplied path.
+// Both independent Node processes share only this one local decision.
+function retire(token, sending) {
+  check(typeof token === 'string' && /^[0-9a-f]{32}$/.test(token))
+  const path = '../../' + token
+  try {
+    renameSync(path + '.pending', path + (sending ? '.spent' : '.revoked'))
+    return true
+  } catch (err) {
+    if (err.code === 'ENOENT') return false
+    throw err
+  }
+}
+
 async function start({root, hashes, profile, task}) {
   const [{exchange}, {World}, entities] = await loadLibrary(root, hashes, !!task)
-  if (task) game = globalThis.studioGame = interaction(task, profile.characterId, entities.EntityIndex)
+  if (task) {
+    const create = task.kind === 'action' ? actionClient : interaction
+    game = globalThis.studioGame = create(task, profile.characterId, entities.EntityIndex, retire)
+  }
   const target = {host: '127.0.0.1', port: 44453}
   const credentials = {username: profile.username}
   if (stopping) return finish('cancelled')
@@ -175,6 +199,8 @@ input.on('line', line => {
       check(game.authorized)
       checking = true
       game.run().then(result => { if (!stopping) mark('interaction', result) }).catch(fail)
+    } else if (game?.step && !stopping && phase === 'ready' && !challenge && line.startsWith('step ')) {
+      mark('step', game.step(JSON.parse(line.slice(5))))
     } else if (game && !stopping && phase === 'ready' && line === 'verify') {
       mark('verified', {stable:game.valid()})
     } else {
