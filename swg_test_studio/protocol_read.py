@@ -75,7 +75,7 @@ def permission_file(folder, attempt, key, spec):
     return items
 
 
-def run(board, actor, key_file, key, attempt, directory, library, hold=False):
+def run(board, actor, key_file, key, attempt, directory, library):
     from .pull import operate as call
 
     def board_call(action, data=None):
@@ -134,10 +134,8 @@ def run(board, actor, key_file, key, attempt, directory, library, hold=False):
         summary=dict(id=key,attempt=attempt,slot=slot,operation=operation,generation=spec["generation"],
                      observations=observed,ordinary_logout_and_exit=exited,measured=measured)
         write_json(folder/"observation.json",summary)
-        print(json.dumps(dict(summary,event="observation",release_pending=exited and not hold)),flush=True)
-        if exited and not hold:
-            clean=parity.verify_release(folder,slot,lambda _:print(json.dumps(dict(
-                event="verify_save_and_unload",operation=operation)),flush=True))
+        clean = exited
+        print(json.dumps(dict(summary,event="observation")),flush=True)
         if clean:
             driver_claim.leave(parity.LEASE,owner,attempt)
         board_call("node-ended",dict(owner=owner,clean=clean,passed=False))

@@ -18,7 +18,7 @@ TTL = 900
 MODES = service.OFFLINE | service.SERVICE | service.PLAY
 RELEASE = ("sessions_closed", "saved_or_unchanged", "actors_restored",
            "items_restored", "input_released", "setup_restored", "leases_clear")
-MANAGEMENT = {"detach", "roster", "extend", "review-change", "assign", "idle", "withdraw", "authorize", "configure", "pause", "resume", "ready", "block",
+MANAGEMENT = {"close-ticket", "detach", "roster", "extend", "review-change", "assign", "idle", "withdraw", "authorize", "configure", "pause", "resume", "ready", "block",
               "collect", "recover", "hold", "unhold", "advance"}
 WORK = {"attest-exit", "protocol-spec", "protocol-launch", "protocol-check", "slot-proof", "prepare-738", "fixture-738", "bind-738", "rollback-proof", "begin-change", "end-change", "claim", "start", "heartbeat", "finish", "abandon", "reconcile", "node-launch", "node-ended", "node-proof", "node-check", "node-738", "fault", "hold-proof", "inspect-service", "refresh", "switch"}
 
@@ -312,12 +312,16 @@ def check_current(root, state, job):
         require(other["status"] in {"collected", "acknowledged"} and other["report"]["outcome"] == "pass",
                 "requires collected pass for " + dep)
         verify(root, other["report"]["evidence"], {"evidence"})
-        verify(root, other["report"]["release"], {"evidence"})
+        if "release" in other["report"]:
+            verify(root, other["report"]["release"], {"evidence"})
 
 
 def validate_result(root, state, job, data, actor, recovery=False):
-    exact(data, ("id", "attempt", "tester", "bindings", "build", "outcome", "summary", "limits",
-                 "evidence", "release", "cleanup"), "worker report")
+    # Normal finish declares the assigned client(s) closed and scoped work
+    # complete. An actual outstanding change or active client must stay held.
+    legacy = "cleanup" in data or "release" in data
+    fields = ("id", "attempt", "tester", "bindings", "build", "outcome", "summary", "limits", "evidence")
+    exact(data, fields + (("release", "cleanup") if legacy else ()), "worker report")
     require(data["id"] == job["id"] and data["attempt"] == job["attempt"]
             and data["tester"] == actor and data["bindings"] == job["bindings"]
             and data["build"] == job["baseline"]["build"], "Stale or mismatched worker report")
@@ -339,6 +343,12 @@ def validate_result(root, state, job, data, actor, recovery=False):
                 verify(root, ref, {"evidence"})
     if job["plan"]["kind"] == "node" and data["outcome"] == "pass":
         require(job["node_started"] and job.get("node_passed"), "No passing Node invocation")
+    if not legacy:
+        ref = verify(root, data["evidence"], {"evidence"})
+        require(ref["path"].startswith("evidence/" + job["attempt"] + "/"),
+                "Use the current attempt's evidence directory")
+        require(not recovery, "Outstanding operations require explicit reconciliation")
+        return True
     exact(data["cleanup"], RELEASE, "release checks")
     require(all(type(v) is bool for v in data["cleanup"].values()), "Explicit cleanup checks required")
     for field in ("evidence", "release"):
@@ -354,7 +364,8 @@ def validate_result(root, state, job, data, actor, recovery=False):
     require(all(fingerprint(record[k]) == fingerprint(data[k]) for k in record if k != "observations"),
             "Release record is for another assignment")
     message(record["observations"])
-    return all(data["cleanup"].values())
+    # Legacy reports remain byte-for-byte intact, including unknown saves.
+    return all(data["cleanup"][k] for k in RELEASE if k != "saved_or_unchanged")
 
 
 def delivered(root, job):
@@ -519,6 +530,9 @@ def process(root, con, state, actor, action, key, data, expected, attempt, reaso
     if action in ("protocol-spec","protocol-launch","protocol-check"):
         from .protocol_read import operate as protocol_operation
         return protocol_operation(root, state, job, actor, attempt, data, action)
+    if action == "close-ticket":
+        from .pull_exit import close_ticket
+        return close_ticket(root, state, job, attempt, expected, reason)
     if action in ("attest-exit", "detach"):
         from . import pull_exit
         return pull_exit.process(root, state, job, actor, action, attempt, data, expected, reason)
@@ -575,10 +589,12 @@ def process(root, con, state, actor, action, key, data, expected, attempt, reaso
                 "This scope change has already been applied")
         job["history"].append(dict(attempt=job["attempt"], plan=job["plan"], change=data["sha256"],
                                    report=job["report"], review=job["review"], amendment=data,
-                                   switches=job.get("switches", []), checked=job.get("checked")))
+                                   switches=job.get("switches", []), checked=job.get("checked"),
+                                   ticket_close=job.get("ticket_close"), exit_proof=job.get("exit_proof"),
+                                   tester_detached=job.get("tester_detached")))
         for field in ("attempt", "report", "tester", "started", "deadline", "bindings",
                       "report_sha256", "plan", "review", "recovery", "service_check", "inspection", "checked",
-                      "protocol_driver", "exit_proof", "tester_detached", "driver_owner", "node_passed", "node_digest", "admitting", "admitted", "phase", "pending", "initial_generation",
+                      "protocol_driver", "exit_proof", "tester_detached", "ticket_close", "driver_owner", "node_passed", "node_digest", "admitting", "admitted", "phase", "pending", "initial_generation",
                       "transitions", "interrupted", "rollback_proof", "recovered_realm", "switches", "locks", "world"):
             job.pop(field, None)
         change(job, "blocked", reason=message(reason), amendment=data)
@@ -676,7 +692,7 @@ def process(root, con, state, actor, action, key, data, expected, attempt, reaso
                         "Need this attempt’s exact completed admission")
             require(not job["node_started"] and not job["driver_active"]
                     and (admitting or data["plan"] == job["node_digest"])
-                    and owner["server_sha256"] == conf["build"] and owner["pid"] == os.getpid()
+                    and owner["server_sha256"] == job["realm"]["build"] and owner["pid"] == os.getpid()
                     and sorted(owner["pool"]) == sorted(job["bindings"].values())
                     and data["profiles"] == {s:conf["slots"][s]["profile"] for s in owner["pool"]}
                     and (admitting or data["fixtures"] == job["plan"].get("fixtures"))

@@ -9,7 +9,7 @@ from .model import exact, loads, NAME
 from .store import read_json, write_json
 
 STAGES = ("ready", "worn", "stored", "pending", "mutual", "recovered", "received", "returned")
-CLEANUP = ("release","final")
+CLEANUP = ("final",)
 ENVELOPE = ("job", "attempt", "stage", "nonce")
 
 
@@ -42,29 +42,19 @@ def pending(root):
             if stage not in CLEANUP and any(p.exists() for p in
                     (root / "cancel", folder / "reconcile.json", folder / "final-request.json")):
                 continue
-            roles = request["roles"] if stage == "release" else [None]
-            for role in roles:
-                base = folder
-                if role and request["kind"] != "graphical":
-                    base = root / (folder.name + "-" + role)
-                challenge = base / (stage + "-request.json")
-                dest = base / ("action-receipt.json" if stage == "final" else stage + ".json")
-                if dest.exists() or not challenge.exists():
-                    continue
-                parity.private(base, directory=True)
-                ask = read(challenge)
-                require(ask["operation"] == root.name and ask["job"] == base.name, "Wrong stage window")
-                if stage != "release":
-                    require(ask["attempt"] == request["attempt"] and ask["stage"] == stage,
-                            "Wrong stage challenge")
-                tag = dict(job=folder.name, attempt=request["attempt"], stage=stage, nonce=ask["nonce"])
-                if role:
-                    tag.update(role=role, slot=ask["slot"])
-                # A revision is a correlation marker, never hand or item evidence.
-                if request["kind"] == "equip" and stage in STAGES:
-                    view = ask["state"]["view"]
-                    tag.update(generation=view["generation"], revision=view["revision"])
-                yield tag, request, ask, dest
+            challenge = folder / (stage + "-request.json")
+            dest = folder / ("action-receipt.json" if stage == "final" else stage + ".json")
+            if dest.exists() or not challenge.exists():
+                continue
+            ask = read(challenge)
+            require(ask["operation"] == root.name and ask["job"] == folder.name and
+                    ask["attempt"] == request["attempt"] and ask["stage"] == stage,
+                    "Wrong stage challenge")
+            tag = dict(job=folder.name, attempt=request["attempt"], stage=stage, nonce=ask["nonce"])
+            if request["kind"] == "equip" and stage in STAGES:
+                view = ask["state"]["view"]
+                tag.update(generation=view["generation"], revision=view["revision"])
+            yield tag, request, ask, dest
 
 
 def challenges(root):
@@ -79,17 +69,7 @@ def match(row, entry):
             and actions.sha(row["evidence_sha256"]), "Different action or missing proof")
     data = row["data"]
     stage = tag["stage"]
-    if stage == "release":
-        # Independent operator records. Save, removal and idle/exit evidence
-        # are distinct from the action itself and remain per authenticated role.
-        role = tag["role"]
-        facts = dict(role=role, slot=tag["slot"], actor=expected["roles"][role],
-                     saved=True, removed=True, no_pending=True, exited=True)
-        if expected["kind"] == "graphical":
-            facts.update(worker_exited=True, input_idle=True)
-        require(action_guard._same(data,facts), "Incomplete role release")
-        result = dict(ask)
-    elif stage == "final":
+    if stage == "final":
         require(type(data) is dict, "Missing independent final evidence")
         keys = ["baseline","outcome","action","final","settled","order"]
         if expected["kind"] == "trade":

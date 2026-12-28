@@ -19,10 +19,7 @@ def observation(tag):
                 arrangement=-1, hold_r=[])
     worn = dict(base,parent=number,arrangement=4,hold_r=["2"+number])
     stage = tag["stage"]
-    if stage == "release":
-        data = dict(actor=number,slot=tag["job"],role="wearer",exited=True,saved=True,
-                    removed=True,no_pending=True)
-    elif stage == "final":
+    if stage == "final":
         data = dict(baseline={"wearer":base},outcome="completed",final={"wearer":base},
                     settled=True,order=[1,2,3,4],action=dict(state={"wearer":worn},commands=1))
     else:
@@ -46,7 +43,7 @@ class OperatorInbox(unittest.TestCase):
         self.assertEqual(status,0,stream.getvalue())
         return json.loads(stream.getvalue())
 
-    def test_four_roles_five_concurrent_waves_with_no_automatic_writes(self):
+    def test_four_roles_four_concurrent_waves_with_no_automatic_writes(self):
         t = self.t
         t.prepare(*(simulation.run(slot,"equip_return",slot) for slot in parity.SLOTS))
         seen = []
@@ -54,7 +51,7 @@ class OperatorInbox(unittest.TestCase):
         handled = Barrier(4, timeout=6)
 
         def operator(event):
-            if event["event"] not in ("verify_action_stage","verify_save_and_unload","verify_action_and_restoration"):
+            if event["event"] not in ("verify_action_stage","verify_action_and_restoration"):
                 return
             root = Path(event["attempt"]).parent
             if waiting.wait() == 0:
@@ -80,7 +77,7 @@ class OperatorInbox(unittest.TestCase):
         t.emit = operator
         with patch.object(parity,"RELEASE_SECONDS",4):
             self.assertTrue(t.execute(),t.rows)
-        self.assertEqual(seen,["ready","worn","stored","release","final"])
+        self.assertEqual(seen,["ready","worn","stored","final"])
         self.assertTrue(all(row["restored"] for row in t.rows.values()))
 
     def test_unsent_pair_only_allows_recovery_with_original_balances(self):

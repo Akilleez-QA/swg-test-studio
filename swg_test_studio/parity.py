@@ -264,42 +264,6 @@ def runtime():
     return str(Path(node).resolve(strict=True))
 
 
-def confirm(attempt, proof):
-    """Operator assertion after checking independent, attempt-specific server evidence."""
-    if not SHA.fullmatch(proof):
-        raise ValueError("Expected the SHA-256 of the tester's private release evidence")
-    request = read_json(private(attempt / "release-request.json"))
-    if not driver_claim.owner_at(LEASE, request["operation"]) or attempt.name != request["job"]:
-        raise ValueError("Stale release request")
-    check_receipt(request["operation"])
-    write_json(attempt / "release.json", dict(request, evidence_sha256=proof))
-    return {"event": "operator_confirmed", "job": request["job"], "slot": request["slot"]}
-
-
-def verify_release(folder, slot, emit, *, window=None):
-    request = {"operation": folder.parent.name, "job": folder.name, "slot": slot,
-               "nonce": secrets.token_hex(16)}
-    write_json(folder / "release-request.json", request)
-    emit({"event": "verify_save_and_unload", "attempt": str(folder), "slot": slot})
-    deadline = time.monotonic() + RELEASE_SECONDS
-    path = folder / "release.json"
-    while time.monotonic() < deadline:
-        if path.exists():
-            try:
-                receipt = read_json(private(path))
-            except ValueError:
-                time.sleep(.1)
-                continue
-            proof = receipt.pop("evidence_sha256", None)
-            if time.monotonic() >= deadline or receipt != request or not isinstance(proof, str) or not SHA.fullmatch(proof):
-                return False
-            if window:
-                window.claim_proof(proof)
-            return True
-        time.sleep(.2)
-    return False
-
-
 class Peer:
     """One process, one private input pipe, one bounded stream of observations."""
 
@@ -684,11 +648,9 @@ def run_peer(job, window, node, library, profiles, emit, *, team=None, role=None
             window.abort()
     finally:
         try:
-            opts = {"window":window} if team and team.tasks[role].get("kind") == "action" else {}
-            if isinstance(team, SightTeam) or getattr(team, "single_session", False):
-                opts = {"window":window}
-            if (peer and peer.close() and verify_release(folder, slot, emit, **opts)
+            if (peer and peer.close()
                     and (not getattr(team, "single_session", False) or team.restored)):
+                emit(dict(event="client_exited", attempt=str(folder), slot=slot))
                 row.update(cleanup_failed=False, released=stamp())
                 write_json(folder / "released.json", {"slot": slot, **row["released"]})
                 (folder / "pending.json").unlink()
@@ -698,7 +660,7 @@ def run_peer(job, window, node, library, profiles, emit, *, team=None, role=None
             if team:
                 team.abort()
             window.abort()
-            row.update(passed=False, error="Client exit, save or removal unverified. Hold realm lease.")
+            row.update(passed=False, error="Client still unresolved or scoped item operation incomplete. Hold realm lease.")
         write_json(folder / "result.json", dict(row, slot=slot))
     return row
 

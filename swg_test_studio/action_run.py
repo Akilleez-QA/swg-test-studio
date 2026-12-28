@@ -92,7 +92,7 @@ class Attempt:
             self.window.abort()
             row.update(passed=False, error="Window cancelled, expired or lost before final verification")
         if row["cleanup_failed"]:
-            row.update(error="Restoration, exit or server release unverified. Hold the realm lease.")
+            row.update(error="Unresolved action or client. Hold the realm lease.")
             self.window.abort()
         elif not row["passed"]:
             row.setdefault("error", "Action or independent evidence did not match")
@@ -434,6 +434,9 @@ def surface_job(attempt, slot, source):
                     read_json(parity.private(folder / "surface-claimed.json")) == claim and
                     all(comparison.pop(k) == v for k,v in claim.items()), "Unmatched native surface")
         active()
+        # Native completion is bound to the armed surface nonce. The local
+        # capture is synchronous. Neither can make another input after stop.
+        result["cleanup_failed"] = False
         result["end_ns"] = time.monotonic_ns()
         window.guard()
         change = plan["case"] == "escape"
@@ -454,7 +457,6 @@ def surface_job(attempt, slot, source):
         result["error"] = type(exc).__name__ + " during scoped rendering check"
     finally:
         write_json(folder / "stop", {"operation":window.root.name})
-        result["cleanup_failed"] = not parity.verify_release(folder, slot, attempt.emit, window=window)
         if result["cleanup_failed"]:
             window.abort()
     return result

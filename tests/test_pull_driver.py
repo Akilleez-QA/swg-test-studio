@@ -109,10 +109,7 @@ class WorkerDriverTests(unittest.TestCase):
 
     def release(self, j, proc):
         folder = self.wait_for(j,proc,"loggedOut_and_exited")
-        cmd = [sys.executable,"-c",CHILD,self.meta,"confirm-node","--attempt",folder,
-               "--verified-save-removal-sha256","c"*64]
-        confirmed = subprocess.run(cmd,cwd=ROOT,env=self.env[j["id"]],text=True,capture_output=True)
-        self.assertEqual(confirmed.returncode,0,confirmed.stdout)
+        self.assertFalse((folder/"release-request.json").exists())
         out,err = proc.communicate(timeout=10)
         self.assertEqual(proc.returncode,0,(out,err))
         self.assertTrue(json.loads(out.splitlines()[-1])["passed"])
@@ -146,8 +143,14 @@ class WorkerDriverTests(unittest.TestCase):
 
     def test_dirty_driver_retains_only_its_own_resources(self):
         dirty = self.prepare("W2","W5-dirty","alpha")
+        # The first client loses its connection instead of completing logout.
+        world = self.base/"lib/world.js"
+        world.write_text(world.read_text().replace("this.user.startsWith('lost')", "this.user === 'synthetic1'"))
+        meta = read_json(self.meta)
+        meta["hashes"]["lib/world.js"] = hashlib.sha256(world.read_bytes()).hexdigest()
+        write_json(self.meta,meta,replace=True)
         a = self.launch(dirty)
-        out,err = a.communicate(timeout=12)  # Deliberately withhold independent unload.
+        out,err = a.communicate(timeout=12)
         self.assertEqual(a.returncode,1,(out,err))
         self.assertEqual("quarantined",self.s.call("W1","show",dirty["id"])["status"])
         self.s.request("W6-held",roles={"owner":["alpha"]})

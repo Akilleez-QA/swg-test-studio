@@ -132,19 +132,17 @@ class ParityTests(unittest.TestCase):
                 "exclusive": True, "dedicated": True}
         write_json(self.permit, dict(data, **kw), replace=True)
 
-    def execute(self, *, approve=True, cancel=False, delay=False):
+    def execute(self, *, cancel=False, delay=False):
         node = shutil.which("node")
         if not node or int(subprocess.check_output([node, "-p", "process.versions.node.split('.')[0]"])) < 24:
             self.skipTest("Simulated worker requires Node 24 or newer")
         def emit(event):
             self.events.append(event)
-            if event["event"] == "verify_save_and_unload":
+            if event["event"] == "client_exited":
                 if cancel:
                     (Path(event["attempt"]).parent / "cancel").touch()
                 if delay and event["slot"] == "alpha":
                     time.sleep(.6)
-                if approve:
-                    parity.confirm(Path(event["attempt"]), "a"*64)
         with patch.object(parity, "runtime", return_value=node):
             self.result = parity.run_node(self.queue, self.permit, self.root / "work", emit)
         self.evidence = Path(self.result["evidence"])
@@ -158,7 +156,7 @@ class ParityTests(unittest.TestCase):
                     time.sleep(.01)  # give the next writer a turn before print writes its newline
                 return count
 
-        events = [{"event": "verify_save_and_unload", "slot": slot} for slot in parity.SLOTS]
+        events = [{"event": "client_exited", "slot": slot} for slot in parity.SLOTS]
         ready = Barrier(len(events), timeout=3)
         def report(event):
             ready.wait()
@@ -203,16 +201,12 @@ class ParityTests(unittest.TestCase):
         self.assertEqual(self.rows[0]["clients"], {"actor": "gamma"})
         self.assertLess(self.rows[0]["released"]["monotonic_ns"], self.rows[1]["assigned"]["monotonic_ns"])
 
-    def test_missing_release_quarantines_window_and_prevents_reuse(self):
-        self.execute(approve=False)
-        self.assertFalse(self.result["passed"])
-        self.assertTrue(self.lease.is_dir())
-        self.assertTrue(self.rows[0]["cleanup_failed"])
-        self.assertTrue(self.rows[4]["skipped"])
-        self.permit = self.root / "another.json"
-        self.issue()
-        with self.assertRaises(FileExistsError):
-            self.execute()
+    def test_normal_exit_needs_no_server_receipt(self):
+        self.execute()
+        self.assertTrue(self.result["passed"])
+        self.assertFalse(self.lease.exists())
+        self.assertEqual(len([e for e in self.events if e["event"]=="client_exited"]),5)
+        self.assertFalse(list(self.evidence.rglob("release-request.json")))
 
     def test_missing_logout_and_duplicate_sockets_cannot_prove_overlap(self):
         self.profiles("collision")
@@ -229,7 +223,7 @@ class ParityTests(unittest.TestCase):
         self.assertTrue(self.rows[4]["skipped"])
         self.assertFalse(self.result["lease_released"])
 
-    def test_cancel_while_awaiting_release_drains_without_fifth(self):
+    def test_cancel_on_client_exit_drains_without_fifth(self):
         self.execute(cancel=True)
         self.assertTrue(self.result["interrupted"])
         self.assertTrue(self.rows[4]["skipped"])
@@ -308,20 +302,6 @@ class ParityTests(unittest.TestCase):
         self.assertTrue(self.rows[0]["cleanup_failed"])
         self.assertFalse(self.result["lease_released"])
         self.assertTrue(self.rows[4]["skipped"])
-
-    def test_release_matches_current_attempt_only(self):
-        folder = self.root / "example" / "observe_alpha"
-        self.lease.mkdir()
-        write_json(self.lease / "owner.json", {"operation": "example"})
-
-        def stale(_):
-            request = read_json(folder / "release-request.json")
-            write_json(folder / "release.json", dict(request, nonce="old", evidence_sha256="a"*64))
-
-        self.assertFalse(parity.verify_release(folder, "alpha", stale))
-        write_json(self.lease / "owner.json", {"operation": "next"}, replace=True)
-        with self.assertRaisesRegex(ValueError, "Stale"):
-            parity.confirm(folder, "a"*64)
 
     def test_no_arbitrary_commands_or_validation_shortcut(self):
         for change in ({"suite": "create"}, {"argv": ["run"]}, {"exclusive": True}):

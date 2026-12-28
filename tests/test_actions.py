@@ -157,8 +157,6 @@ class TestActions(unittest.TestCase):
         if "attempt" not in event:
             return
         path = Path(event["attempt"])
-        if event["event"] == "verify_save_and_unload":
-            parity.confirm(path, graphical.digest(path.name.encode()))
         if event["event"] == "verify_action_stage":
             stage = event["stage"]
             if stage == "ready" and self.rendezvous and event["job"] != "reuse":

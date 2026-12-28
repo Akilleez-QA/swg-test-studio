@@ -54,7 +54,7 @@ class Observe(unittest.TestCase):
         if not node or int(subprocess.check_output([node, "-p", "process.versions.node.split('.')[0]"])) < 24:
             self.skipTest("Synthetic Node modules need Node 24+")
         f,s,p = self.f,self.s,self.root
-        f.session(node=s.file("procedures/view.json",manifest()))
+        f.session(node=s.file("procedures/view.json",manifest()),temporary=True)
         j = f.actor
         with self.assertRaises(ValueError):
             f.perform("watch")  # No driver.
@@ -82,7 +82,7 @@ class Observe(unittest.TestCase):
         write_json(p/"mock.json", dict(hashes=hashes,lease=str(self.lease)))
         path = s.root/j["plan"]["node"]["path"]
         permit = p/"permit.json"
-        write_json(permit,dict(operator="W8",server_sha256="a"*64,queue_sha256=j["node_digest"],
+        write_json(permit,dict(operator="W8",server_sha256=j["realm"]["build"],queue_sha256=j["node_digest"],
                               expires=int(time.time())+120,exclusive=True,dedicated=True,web_client=str(p)))
         env = dict(os.environ,SWG_PULL_BOARD=str(s.root), SWG_PULL_ACTOR="W8",SWG_PULL_KEY_FILE=str(s.keys/"W8"),
                    SWG_PULL_ATTEMPT=j["attempt"], SWG_PULL_ID=CASE)
@@ -115,6 +115,7 @@ class Observe(unittest.TestCase):
         wait("watching738")
         f.perform("issue",session_matches=True,initialization_complete=True,space_verified=True,
                   active_tables_verified=True,unchanged_inventory=True)
+        f.change_helper("restore",reject=True)
         f.receipt("issued")
         tag=f.perform("inspect")["item_tag"]
         f.receipt("before")
@@ -140,19 +141,22 @@ class Observe(unittest.TestCase):
         chain=f.perform("verify",tag,same_authority=True,later_turn=True,absence_verified=True,
                         no_pending_operation=True,remaining_state_unchanged=True)
         wait("loggedOut_and_exited")
-        confirm=subprocess.run(cmd+["confirm-node","--attempt",folder,"--verified-save-removal-sha256","c"*64],
-                               env=env,cwd=ROOT,capture_output=True,text=True)
-        self.assertEqual(confirm.returncode,0,confirm.stdout)
+        self.assertFalse((folder/"release-request.json").exists())
         output=proc.communicate(timeout=10)
         self.assertEqual(proc.returncode,0,output)
         self.assertFalse(self.lease.exists())
         self.assertEqual((folder/"events.jsonl").read_text().count('"event": "connecting"'),1)
         self.assertNotIn(f.session_id,(folder/"events.jsonl").read_text())
         self.assertNotIn("synthetic1",json.dumps(s.call("W1","show",CASE)))
+        f.change_helper("restore")
+        self.assertEqual(s.call("W1","status")["realm"]["build"],"a"*64)
         report=s.report(j)
+        report.pop("cleanup")
+        report.pop("release")
         report["evidence"]=s.file(f'evidence/{j["attempt"]}/settled.json',dict(id=CASE,tester="W8",
             attempt=j["attempt"],bindings=j["bindings"],stage="settled",item_tag=tag,
-            generation=j["realm"]["generation"],saved=True,unloaded=True,persistence_verified=True,
+            generation=j["realm"]["generation"],
             remaining_state_unchanged=True,chain=chain["chain"],measurement=rec["measurement"]))
         done=s.call("W8","finish",CASE,attempt=j["attempt"],data=report)
         self.assertEqual("submitted",done["status"])
+        s.call("W1","collect",CASE,expected=done["report_sha256"],reason="Ticket outcome")

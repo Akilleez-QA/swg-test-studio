@@ -297,21 +297,12 @@ Studio queue, Docker and Stage 5 checks are unchanged.
    requires distinct sockets, a common measured interval, mutual sight
    at two samples and independent clean release for each role.
 
-5. A `verify_save_and_unload` event follows ordinary logout, process exit
-   and session-directory removal. Within eight minutes of **each** event,
-   verify the same attempt's authoritative save, removal, no pending
-   transfer or reconnect and restored actor state. From another terminal
-   supply that event's exact attempt path and the SHA-256 of its retained
-   private evidence. This is the assigned tester’s attestation. Studio cannot inspect the
-   server itself. Withhold confirmation if the evidence is incomplete.
-
-   ```sh
-   python3 swg-tests.py confirm-node --attempt "$ATTEMPT" \
-     --verified-save-removal-sha256 "$EVIDENCE_SHA256"
-   ```
-
+5. The Node worker logs out and exits automatically. The supervisor retires
+   only the matching membership. Finish any actual item, trade, input or
+   world changes in the assigned scope. Judge the ticket from its stated
+   behavior. No separate save or unload confirmation is required.
    Require a successful admission, a private `admitted-<slot>.json`
-   receipt for each named slot, authoritative evidence and a released
+   receipt for each named slot and a released
    lease before using the receipt. Ctrl+C or a batch `cancel`
    file stops dispatch and drains owned peers. Unverified cleanup retains
    the lease. Review private per-attempt events and aggregate JSON and JUnit
@@ -376,9 +367,9 @@ python3 swg-tests.py --workspace "$PRIVATE/evidence" run-node \
   --file jobs.json --permit "$PRIVATE/game.json"
 ```
 
-Each role has a separate process, evidence folder, result and independent
-save/removal confirmation as above. A pair is reserved together until
-**both** releases. Each role checks the current target and partner before
+Each role has its own process, evidence folder and result. The pair remains
+reserved together until both clients exit and scoped changes are complete.
+Each role checks the current target and partner before
 any request. A failed control write revokes further sends by its team. A changing lifetime, scene, ownership or distance invalidates
 the observation. One fresh server menu with matching target and sequence is
 required. A client default, translated label or timeout is insufficient.

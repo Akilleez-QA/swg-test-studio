@@ -50,9 +50,51 @@ class FixtureTests(unittest.TestCase):
         next_job=s.call("W1","advance",CASE,expected=str(ack["version"]),data=change,reason="New phase")
         doc=dict(job["plan"],**plan)
         s.call("W1","ready",CASE,expected=str(next_job["version"]),data=doc)
+        if "window" in plan:
+            offer = s.assign("W8", CASE)
+            s.call("W8", "claim", CASE, attempt=offer["attempt"])
+            return s.call("W8", "start", CASE, attempt=offer["attempt"])
         return s.take("W8")
 
-    def session(self, node=None):
+    def change_helper(self, action, *, reject=False):
+        s,j=self.sim,self.actor
+        token=j["attempt"]
+        realm=s.call("W1","status")["realm"]
+        before=s.proof(j,"before"+action+str(reject),phase=action,generation=realm["generation"],
+                       drained=True,actors_ordinary=True,sessions_closed=True,rollback_verified=True,
+                       original_instance=True,local_only=True,baseline_verified=True,no_conflicts=True,
+                       dependencies_ready=True)
+        if reject:
+            with self.assertRaises(ValueError):
+                s.call("W8","begin-change",CASE,attempt=token,data=before)
+            return
+        decision=s.call("W8","begin-change",CASE,attempt=token,data=before)
+        self.assertEqual(decision["action"],action)
+        stamp="2026-01-02T00:00:00Z"
+        gen=fingerprint([realm["instance"],stamp])
+        fields=dict(decision["target"],phase=action,action=action,previous=realm["generation"],
+                    generation=gen,started_utc=stamp,local_only=True,guards_checked=True)
+        if action=="stage":
+            fields.update(source=j["plan"]["fixture738"],loaded_helper="2"*64)
+            wrong=s.proof(j,"wrongclass",**dict(fields,loaded_helper="f"*64))
+        else:
+            fields.update(original_class_restored=True,temporary_files_removed=True,
+                          original_configuration_restored=True)
+            not_loaded=s.proof(j,"noreload",**fields)
+            with self.assertRaises(ValueError):
+                s.call("W8","end-change",CASE,attempt=token,data=not_loaded)
+            fields["class_reload_verified"]=True
+            wrong=s.proof(j,"wrongrollback",**dict(fields,original_class_restored=False))
+        with self.assertRaises(ValueError):
+            s.call("W8","end-change",CASE,attempt=token,data=wrong)
+        after=s.proof(j,"after"+action,**fields)
+        receipt=s.call("W8","end-change",CASE,attempt=token,data=after)
+        s.call("W1","review-change",CASE,attempt=token,expected=receipt["review_sha256"],reason="Same instance")
+        if action=="stage":
+            live=s.proof(j,"staged",**dict(decision["target"],generation=gen,started_utc=stamp))
+            self.actor=s.call("W8","refresh",CASE,attempt=token,data=live)
+
+    def session(self, node=None, temporary=False):
         from unittest.mock import patch
         from swg_test_studio import fixture738
         from swg_test_studio.pull_board import sha
@@ -66,7 +108,7 @@ class FixtureTests(unittest.TestCase):
             report_sha256=done["report_sha256"],requester="W3",scope="Prepare private code only",authority="Mock"))
         blocked=s.call("W1","advance",CASE,expected=str(ack["version"]),data=record,reason="Prepare")
         s.call("W1","authorize",data=dict(actor="W8",fingerprint=sha((s.keys/"W8").read_bytes()),
-               capabilities=["preflight","prepare738","manual","fixture738","node"],slots=["alpha"],surfaces=[],
+               capabilities=["preflight","prepare738","manual","fixture738","node","world","maintenance"],slots=["alpha"],surfaces=[],
                authorization=s.file("approvals/active.md","Synthetic single owner")))
         s.call("W1","ready",CASE,expected=str(blocked["version"]),data=dict(self.j["plan"],requires=["prepare738"]))
         prep=s.take("W8")
@@ -95,9 +137,17 @@ public class base_player {
         self.assertIn("children!=null && children.length==0",code)
         self.assertNotIn("synthetic1",code)
         self.assertNotIn("@OWNER@",code)
+        options={}
+        if temporary:
+            target=dict(prep["baseline"],build="3"*64,setup="4"*64)
+            options.update(world=True,window=dict(target=target,helper="2"*64,
+                approval=s.file("approvals/only.md","Existing grant only"),
+                rollback=s.file("procedures/restore.md","Original class")))
         self.actor=self.advance(prep,kind="node" if node else "manual",node=node,requires=["fixture738"],generation=s.call("W1","status")[
              "realm"]["generation"],roles={"fresh":["alpha"]},resources=["bandolier738"],scenes=["tatooine"],
-             fixture738=compiled["source"])
+             fixture738=compiled["source"],**options)
+        if temporary:
+            self.change_helper("stage")
         self.spool=self.private/("studio738-"+compiled["scope"])
         self.spool.mkdir(mode=0o700)
         self.perform("arm",source=compiled["source"],original_owner=True,ordinary=True,scope_verified=True,
@@ -175,7 +225,7 @@ public class base_player {
         report=self.sim.report(j)
         report["evidence"]=self.sim.file(f'evidence/{j["attempt"]}/settlement.json',dict(id=CASE,
             tester="W8",attempt=j["attempt"],bindings=j["bindings"],stage="settled",item_tag=tag,
-            generation=j["realm"]["generation"],saved=True,unloaded=True,persistence_verified=True,
+            generation=j["realm"]["generation"],
             remaining_state_unchanged=True,chain=result["chain"]))
         done=self.sim.call("W8","finish",CASE,attempt=j["attempt"],data=report)
         self.assertEqual("submitted",done["status"])

@@ -12,6 +12,7 @@ OPERATIONS = {
     "bind-738": "id attempt slot directory", "rollback-proof": "id attempt file", "begin-change": "id attempt file", "end-change": "id attempt file",
     "review-change": "id attempt expect reason",
     "authorize": "file", "why": "", "fault": "id attempt reason", "inspect-service": "id attempt file", "refresh": "id attempt file", "switch": "id attempt file", "status": "", "audit": "", "show": "id",
+    "close-ticket": "id attempt expect reason",
     "attest-exit": "id attempt directory file", "detach": "id attempt expect reason",
     "protocol-observe": "id attempt directory library",
     "extend": "file", "roster": "", "slot-proof": "slot directory",
@@ -33,8 +34,6 @@ def parser(commands):
     subs = child.add_subparsers(dest="operation", required=True)
     for action, fields in OPERATIONS.items():
         cmd = subs.add_parser(action)
-        if action == "protocol-observe":
-            cmd.add_argument("--unverified-hold", action="store_true")
         if action == "fixture-738":
             cmd.add_argument("--proof", type=Path)
         for field in fields.split():
@@ -63,7 +62,7 @@ def execute(args):
         from .protocol_read import run
         try:
             return run(board,args.actor,args.key_file,args.id,args.attempt,args.directory,
-                       args.library,args.unverified_hold)
+                       args.library)
         except (KeyError, OSError, UnicodeError, TypeError):
             raise ValueError("Protocol prerequisites or cleanup unavailable. Preserve this attempt.") from None
     if action in ("prepare-738", "fixture-738", "bind-738", "slot-proof"):

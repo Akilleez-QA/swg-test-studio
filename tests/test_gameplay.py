@@ -308,10 +308,11 @@ class GameplayTests(unittest.TestCase):
         self.queue(data)
         self.controls["next_pair"] = self.controls["first_pair"]
         self.approve(["first_pair", "next_pair"])
-        approve = parity.verify_release
-        def withhold(folder, slot, emit):
-            return slot != "beta" and approve(folder, slot, emit)
-        with patch.object(parity, "verify_release", withhold):
+        close = parity.Peer.close
+        def unresolved(peer):
+            closed = close(peer)
+            return closed and peer.slot != "beta"
+        with patch.object(parity.Peer, "close", unresolved):
             f.execute()
         self.assertTrue(f.rows[0]["cleanup_failed"])
         self.assertTrue(f.rows[1]["skipped"])

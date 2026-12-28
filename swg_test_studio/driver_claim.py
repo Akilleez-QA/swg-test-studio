@@ -147,3 +147,29 @@ def reconcile(path, job):
         leave(path, owner, job["attempt"], recovery=True)
     else:
         raise ValueError("Driver process is still present")
+
+
+def finish_observation(path, owner, job, digest):
+    """Retire only the previously exited, detached observation, under the membership gate."""
+    with gate(path):
+        # A retry after interruption between lease removal and queue commit
+        # must never affect a later occupant or any surviving peer.
+        if not path.exists():
+            return
+        book = manifest(path)
+        op = owner["operation"]
+        member = book["members"].get(op)
+        if not member:
+            require(not any(m["attempt"] == job["attempt"] or set(m["locks"]) & set(job["locks"])
+                            for m in book["members"].values()), "Different held observation")
+            return
+        require(member["owner"] == owner and member["attempt"] == job["attempt"]
+                and member["world"] is False and member["locks"] == job["locks"]
+                and fingerprint([book["shared_v1"],member]) == digest, "Changed observation membership")
+        del book["members"][op]
+        if book["members"]:
+            persist(path, book)
+        else:
+            require(list(path.iterdir()) == [path / "owner.json"], "Unexpected files in lease")
+            (path / "owner.json").unlink()
+            path.rmdir()

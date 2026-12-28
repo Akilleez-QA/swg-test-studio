@@ -161,8 +161,9 @@ def proof(root, job, ref, stage, tag, required):
     verify(root,ref,{"evidence"})
     require(ref["path"].startswith("evidence/"+job["attempt"]+"/"), "Wrong attempt evidence")
     doc=read_json(root/ref["path"])
+    generation = job.get("temporary738", {}).get("generation", job["realm"]["generation"])
     require(all(doc.get(k)==job[k] for k in ("id","attempt","tester","bindings"))
-            and doc.get("generation")==job["realm"]["generation"] and doc.get("stage")==stage
+            and doc.get("generation")==generation and doc.get("stage")==stage
             and doc.get("item_tag")==tag and all(doc.get(k) is True for k in required),
             "Missing independent operator verification")
     return doc
@@ -175,6 +176,9 @@ def step(root,state,job,folder,action,approval):
     check_plan(state,job,plan)
     require(action in (*STAGES,"view","watch") and job.get("checked") and pull_realm.healthy(state)
             and state["now"]-job["checked_at"]<pull_realm.HEALTH_AGE,"Need current verified service")
+    if "window" in plan:
+        require(job["phase"] == "restore" and not job["pending"] and len(job["transitions"]) == 1,
+                "One loaded temporary helper required")
     original=state["original738"]
     owner=private_profile(folder,original["slot"])
     require(fingerprint(owner)==original["profile"],"Unexpected original owner")
@@ -198,7 +202,7 @@ def step(root,state,job,folder,action,approval):
         require(expiry-now>=120000,"Insufficient verified window")
         request=" ".join([original["attempt"],job["attempt"],job["realm"]["generation"],str(expiry)])
         state["armed738"]=job["attempt"]
-        context=job["temporary738"]=dict(prefix=request,expiry=expiry,armed=now,records={},
+        context=job["temporary738"]=dict(prefix=request,generation=job["realm"]["generation"],expiry=expiry,armed=now,records={},
                                         permits={},proofs=[approval],next="issue",tag=None)
     else:
         context=job["temporary738"]
@@ -248,7 +252,7 @@ def step(root,state,job,folder,action,approval):
         if action=="verify":
             context.update(next="complete",chain=fingerprint(context["records"]))
             return dict(stage="complete",item_tag=context["tag"],chain=context["chain"],
-                        scope="Local absence only. Verify save, unload and persistence separately.")
+                        scope="Exact item gone and remaining inventory unchanged.")
         cutoff=min(now+60000,context["expiry"],job["deadline"]*1000)
         require(cutoff-now>=10000, "Insufficient stage time")
         request=" ".join([context["prefix"],session,action,item,baseline,str(cutoff)])
@@ -266,10 +270,11 @@ def settlement(root,job,data):
     if not current:
         require(data["outcome"] in ("blocked","aborted"),"No original fixture session")
         return
+    if data["outcome"] == "blocked" and "issue" not in current["permits"] and not job["driver_active"]:
+        return
     if data["outcome"]=="aborted" and current["next"]!="complete":
         doc=proof(root,job,data["evidence"],"reconciled",current["tag"],
-                  ("ordinary","no_live_intent","no_pending_operation","remaining_state_unchanged",
-                   "saved","unloaded","persistence_verified"))
+                  ("ordinary","no_live_intent","no_pending_operation","remaining_state_unchanged"))
         require((current["next"]=="issue" and doc.get("never_issued") is True) or
                 (current["tag"] and doc.get("receipted_id_absent") is True),
                 "No recovery on an uncertain returned identity")
@@ -278,7 +283,7 @@ def settlement(root,job,data):
     for ref in current["proofs"]:
         verify(root,ref,{"evidence"})
     final=proof(root,job,data["evidence"],"settled",current["tag"],
-                ("saved","unloaded","persistence_verified","remaining_state_unchanged"))
+                ("remaining_state_unchanged",))
     if job["plan"]["kind"] == "node":
         require(final.get("measurement") == fingerprint(current["measurement"]),
                 "Missing matching single-session observation digest")

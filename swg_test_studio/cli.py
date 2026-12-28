@@ -94,9 +94,6 @@ def main(argv=None):
         child = commands.add_parser(action, help="Preview or run a batch of Studio suites")
         child.add_argument("--file", type=Path, required=True)
         child.add_argument("--jobs", type=int, default=1, choices=range(1, MAX_JOBS + 1))
-    child = commands.add_parser("confirm-node", help="tester attestation after verifying save and unload")
-    child.add_argument("--attempt", required=True, type=Path)
-    child.add_argument("--verified-save-removal-sha256", required=True)
     child = commands.add_parser("action-pending", help="List current private tester challenge tags")
     child.add_argument("--operation", type=Path, required=True)
     child = commands.add_parser("action-evidence", help="Check independent observations or submit reviewed bytes")
@@ -169,7 +166,7 @@ def main(argv=None):
             emit({"event": "error", "error": "Shared board forbids independent runtime operations"})
             return 1
         if getenv("SWG_PULL_ACTOR") == "W1" and args.command in {
-                "run-node", "confirm-node", "surface-once", "action-evidence", "action-pending"}:
+                "run-node", "surface-once", "action-evidence", "action-pending"}:
             emit({"event": "error", "error": "Manager cannot execute a test or supply worker evidence"})
             return 1
     if args.command is None or args.command == "gui":
@@ -261,11 +258,9 @@ def main(argv=None):
                 if queue.env["mode"] not in ("gameplay", "actions"):
                     raise ValueError("Expected gameplay queue")
                 emit(gameplay.fixture_template(queue))
-        elif args.command in ("node-template", "plan-node", "run-node", "confirm-node"):
+        elif args.command in ("node-template", "plan-node", "run-node"):
             from . import parity
-            if args.command == "confirm-node":
-                emit(parity.confirm(args.attempt, args.verified_save_removal_sha256))
-            elif args.command == "node-template":
+            if args.command == "node-template":
                 slots = args.slot or ["alpha"]
                 if len(slots) != (2 if args.visibility else 1):
                     raise ValueError("Give one --slot, or two --slot names with --visibility")

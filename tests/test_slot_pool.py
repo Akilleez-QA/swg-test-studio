@@ -132,7 +132,7 @@ class SlotPool(unittest.TestCase):
         self.f.issue()
 
         def operator(event):
-            if event["event"] == "verify_save_and_unload":
+            if event["event"] == "client_exited":
                 write_json(self.f.root/"eta.json",dict(username="different",characterId="7",scene="tatooine"),
                            replace=True)
             self.t.emit(event)

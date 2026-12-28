@@ -2,7 +2,8 @@
 
 No authenticated server persistence is inferred here. The manager reviews
 the original tester's timeline digest and partial report, never their profile.
-Both transactions only read the corresponding driver lease membership.
+The legacy attestation and review do not edit membership. Closing an already
+finished ticket can retire only its own exited observation.
 """
 import os
 from pathlib import Path
@@ -128,3 +129,47 @@ def process(root, state, job, actor, action, attempt, data, expected, reason):
     return dict(id=job["id"], attempt=attempt, tester=job["tester"], status=job["status"],
                 report_sha256=digest, proof=fingerprint(proof), tester_detached=bool(job.get("tester_detached")),
                 release_verified=False, persistence="unknown", unload="unknown")
+
+
+def close_ticket(root, state, job, attempt, expected, reason):
+    """W1 migration for the three completed observations under the former policy.
+
+    Preserve the original partial report verbatim. No transfer of an active
+    operation, generic quarantine override or approval of a save is possible.
+    """
+    from .pull import change, message, validate_result
+    review = message(reason)
+    plan = job["plan"]
+    require(job["status"] == "quarantined" and job["attempt"] == attempt
+            and str(job["version"]) == expected and job.get("report")
+            and job["report"]["outcome"] == "partial" and len(job["bindings"]) == 1
+            and not {"window", "sequence", "fixture738"}.intersection(plan)
+            and not job.get("temporary738") and not job.get("pending")
+            and not job.get("recovery") and not job.get("ticket_close"),
+            "Expected the original completed partial observation at this version")
+    report = job["report"]
+    require(job["report_sha256"] == fingerprint(report), "Changed partial report")
+    validate_result(root, state, job, report, job["tester"])
+    if job["id"] in CASES:
+        proof = job.get("exit_proof", {})
+        detached = job.get("tester_detached", {})
+        require(job.get("protocol_driver") and job["driver_active"] and plan["kind"] == "protocol"
+                and not job["world"] and detached.get("manager") == "W1"
+                and detached.get("proof") == fingerprint(proof) and proof["scope"] == "client_exit_only"
+                and proof["attempt"] == attempt and proof["tester"] == job["tester"]
+                and proof["report_sha256"] == job["report_sha256"] and report["cleanup"]["sessions_closed"],
+                "Need an existing ordinary exit with the matching retained operation")
+        owner = job["driver_owner"]
+        require(owner["pool"] == list(job["bindings"].values()), "Wrong held client")
+        driver_claim.finish_observation(parity.LEASE, owner, job, proof["lease"])
+        job["driver_active"] = False
+    else:
+        require(job["id"] == "W4-1017-radar-pair" and job["tester"] == "W7"
+                and plan["kind"] in ("gui", "manual") and plan["surface"]
+                and not job.get("driver_active") and not job.get("node_started")
+                and job["reason"] == "Uncertain release" and plan["procedure"]["path"] == "procedures/radar-pilot.md",
+                "Only the already landed and repacked radar observation is eligible")
+    change(job, "collected", ticket_close=dict(attempt=attempt, former_reason=job["reason"],
+           time=state["now"], manager="W1", original_version=job["version"]), reason="", review=review)
+    return dict(id=job["id"], attempt=attempt, status=job["status"], outcome=report["outcome"],
+                report_sha256=job["report_sha256"], version=job["version"])

@@ -65,7 +65,18 @@ class ProtocolTests(unittest.TestCase):
             args=base+['pull','protocol-observe','--id',key,'--attempt',j['attempt'],
                        '--directory',folder,'--library',p]
             if slot=='beta' or both_held:
-                args+=['--unverified-hold']
+                # Recreate the previous supervisor's historical quarantine
+                # only inside this synthetic child for the migration test.
+                args[2]=CHILD.replace("sys.exit(cli.main", """
+from swg_test_studio import pull, driver_claim
+driver_claim.leave = lambda *args: None
+original = pull.operate
+def prior_policy(*args, **kwargs):
+    if args[3] == "node-ended":
+        kwargs["data"]["clean"] = False
+    return original(*args, **kwargs)
+pull.operate = prior_policy
+sys.exit(cli.main""")
             proc=subprocess.Popen(args,cwd=ROOT,text=True,env=env,stdout=subprocess.PIPE,stderr=subprocess.PIPE)
             procs.append((proc,folder,env,args,j))
             self.addCleanup(proc.communicate,timeout=8)
@@ -78,15 +89,6 @@ class ProtocolTests(unittest.TestCase):
             time.sleep(.01)
         else: self.fail("Missing overlapping operators")
         for proc,folder,env,args,j in procs:
-            if folder.name=='gamma' and not both_held:
-                for _ in range(250):
-                    receipt=next(folder.glob("protocol-*/*/ordinary/release-request.json"),None)
-                    if receipt: break
-                    time.sleep(.01)
-                self.assertTrue(receipt)
-                c=subprocess.run(base+['confirm-node','--attempt',receipt.parent,'--verified-save-removal-sha256','a'*64],
-                                 env=env,cwd=ROOT,capture_output=True,text=True)
-                self.assertEqual(c.returncode,0,c.stdout)
             out,err=proc.communicate(timeout=8)
             self.assertEqual(proc.returncode,0,(out,err))
             report=json.loads(out.splitlines()[-1])
@@ -99,16 +101,21 @@ class ProtocolTests(unittest.TestCase):
             if folder.name=='beta':
                 self.assertEqual(info['banner_templates'][0]['menu111'],'unverified_unplaced')
                 self.assertEqual(info['citizenship_at_baseline'],'unknown')
-                self.assertTrue(report['held'])
                 self.assertEqual(s.call('W1','show',j['id'])['status'],'quarantined')
             else:
                 self.assertEqual(info['yt_templates'][0]['kind'],'device')
                 self.assertEqual(info['terminal_menu'],[[7,'enabled']])
                 if both_held:
-                    self.assertTrue(report['held'])
+                    self.assertEqual(s.call('W1','show',j['id'])['status'],'quarantined')
                 else:
                     self.assertTrue(report['release_verified'])
-                    self.assertEqual(s.finish(j,outcome='partial')['status'],'submitted')
+                    self.assertFalse(list(folder.rglob("release-request.json")))
+                    facts = s.report(j, outcome="partial")
+                    facts.pop("cleanup")
+                    facts.pop("release")
+                    result = s.call("W2","finish",j["id"],attempt=j["attempt"],data=facts)
+                    self.assertEqual(result["status"],"submitted")
+                    s.call("W1","collect",j["id"],expected=result["report_sha256"],reason="Observed only")
             again=subprocess.run(args,env=env,cwd=ROOT,text=True,capture_output=True)
             self.assertNotEqual(again.returncode,0)
         self.assertEqual(len(driver_claim.manifest(p/'lease')['members']),2 if both_held else 1)
@@ -224,3 +231,44 @@ class ProtocolTests(unittest.TestCase):
                                          "W3":dict(id="W6-second",version=2)})
         self.assertEqual(set(wave),{"W2","W3"})
         self.assertEqual(lease,driver_claim.manifest(p/"lease"))
+
+        # Existing partial observations can close independently, even after
+        # the original tester has received unrelated work.
+        for n, (_, _, env, _, j) in enumerate(procs):
+            key,token=j["id"],j["attempt"]
+            original=s.call("W1","show",key)
+            cmd=base+["pull","close-ticket","--id",key,"--attempt",token,"--reason","Ordinary exit, no pending changes","--expect"]
+            manager=dict(env,SWG_PULL_ACTOR="W1",SWG_PULL_KEY_FILE=str(s.keys/"W1"))
+            for actor,version,ok in [(env,original["version"],False),(manager,1,False),
+                                     (manager,original["version"],True),(manager,original["version"],False)]:
+                result=subprocess.run(cmd+[str(version)],cwd=ROOT,env=actor,text=True,capture_output=True,timeout=6)
+                self.assertEqual(result.returncode==0,ok,(result.stdout,result.stderr))
+            done=s.call("W1","show",key)
+            self.assertEqual(done["status"],"collected")
+            self.assertEqual(done["report"],original["report"])
+            self.assertEqual(done["report"]["outcome"],"partial")
+            self.assertFalse(done["driver_active"])
+            self.assertEqual(s.call("W1","idle")["occupied"][j["tester"]]["attempt"],wave[j["tester"]]["attempt"])
+            if not n:
+                survivor=driver_claim.manifest(p/"lease")["members"]
+                self.assertEqual(len(survivor),1)
+                self.assertEqual(survivor,{o:lease["members"][o] for o in survivor})
+        self.assertFalse((p/"lease").exists())
+
+    def test_legacy_landed_pilot_only(self):
+        with tempfile.TemporaryDirectory() as temp:
+            s=Sandbox(temp)
+            key="W4-1017-radar-pair"
+            s.request(key,kind="gui",surface="left",procedure=s.file("procedures/radar-pilot.md","One pilot"))
+            j=s.take("W7")
+            args=["--id",key,"--attempt",j["attempt"],"--reason","Landed, repacked and exited","--expect"]
+            command(s,"W1","close-ticket",*args,str(j["version"]),ok=False)
+            held=s.finish(j,clean=False,outcome="partial")
+            command(s,"W7","close-ticket",*args,str(held["version"]),ok=False)
+            command(s,"W1","close-ticket",*args,str(held["version"]))
+            done=s.call("W1","show",key)
+            self.assertEqual(done["report"],held["report"])
+            self.assertEqual(done["status"],"collected")
+            self.assertIn("W7",s.call("W1","idle")["idle"])
+            s.request("W5-maintenance",kind="manual",world=True)
+            self.assertEqual(s.call("W1","why")["W2"]["W5-maintenance"],"eligible")
