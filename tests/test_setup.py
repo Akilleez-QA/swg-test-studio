@@ -61,9 +61,9 @@ class SetupTests(unittest.TestCase):
     def test_src_selection_finds_checkout_and_persists_only_source(self):
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder) / "checkout"
-            for folder in ("src/engine/server/application/CentralServer", "src/game/server/application/SwgGameServer"):
-                (root / folder).mkdir(parents=True)
-                (root / folder / "Makefile.am").touch()
+            for component in ("src/engine/server/application/CentralServer", "src/game/server/application/SwgGameServer"):
+                (root / component).mkdir(parents=True)
+                (root / component / "Makefile.am").touch()
             workspace = Path(folder) / "workspace"
             self.assertEqual(select_source(workspace, root / "src"), str(root.resolve()))
             self.assertEqual(saved_source(workspace), str(root.resolve()))

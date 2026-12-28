@@ -1,0 +1,86 @@
+"""CLI entry for opt-in web fleets. The normal batch command is unchanged."""
+from pathlib import Path
+
+
+def register(commands):
+    fleet = commands.add_parser("web-fleet", help="Plan, run and review isolated web client sessions")
+    verbs = fleet.add_subparsers(dest="fleet_action", required=True)
+    verbs.add_parser("template", help="Print a standalone rehearsal plan")
+    for name in ("plan", "rehearse", "run"):
+        task = verbs.add_parser(name)
+        task.add_argument("--file", required=True, type=Path)
+        if name != "plan":
+            task.add_argument("--output", required=True, type=Path, help="New report directory")
+        if name == "run":
+            task.add_argument("--target", action="append", required=True, help="One explicit HOST_ID=local or HOST_ID=SSH_ALIAS per worker")
+            task.add_argument("--plan-sha256", help="Only run if the previewed file still has this digest")
+    task = verbs.add_parser("import", help="Validate recorded browser receipts from one build")
+    task.add_argument("folders", nargs="+", type=Path)
+    task.add_argument("--output", required=True, type=Path)
+    task.add_argument("--expected-sha", help="Expected full WASM digest")
+    task = verbs.add_parser("world", help="Verify an anonymous in-game cohort recorded by a trusted adapter")
+    task.add_argument("observations", type=Path, help="One swg-world-v1 JSON record")
+    task.add_argument("--output", required=True, type=Path, help="New report directory")
+    task.add_argument("--expected-sha", help="Expected full WASM digest")
+    task = verbs.add_parser("import-coverage", help="Check recorded server presence and foreground view progress offline")
+    task.add_argument("recording", type=Path, help="One swg-coverage-v1 JSON recording")
+    task.add_argument("--output", required=True, type=Path, help="New report directory")
+    task.add_argument("--expected-sha", help="Expected full WASM digest")
+    task = verbs.add_parser("compare", help="Compare repeated real single-host runs")
+    task.add_argument("reports", type=Path, nargs="+")
+    task.add_argument("--p95-ms", type=float, required=True)
+    task.add_argument("--minimum-repeats", type=int, default=2)
+    verbs.add_parser("claims", help="Show outstanding and quarantined reservations")
+    task = verbs.add_parser("recover", help="Release one quarantine after checking the worker")
+    task.add_argument("--owner", required=True)
+    task.add_argument("--reason", required=True, help="Record what you verified")
+
+
+def execute(args, workspace, emit):
+    from .plan import template, read_plan
+    action = args.fleet_action
+    if action == "template":
+        emit(template())
+        return 0
+    if action == "plan":
+        summary = read_plan(args.file).summary()
+        emit(summary)
+        return int(bool(summary["blocked"]))
+    if action == "compare":
+        from .tuning import compare
+        report = compare(args.reports, p95_ms=args.p95_ms, minimum_repeats=args.minimum_repeats)
+        emit(report)
+        return int(report["recommended_width"] is None)
+    if action == "import":
+        from .importer import import_runs
+        result = import_runs(args.folders, args.output, expected_sha=args.expected_sha)
+    elif action == "world":
+        from .world import import_world
+        result = import_world(args.observations, args.output, expected_sha=args.expected_sha)
+    elif action == "import-coverage":
+        from .coverage import import_coverage
+        try:
+            result = import_coverage(args.recording, args.output, expected_sha=args.expected_sha)
+        except OSError:
+            raise ValueError("Cannot publish coverage. Choose a fresh, writable report directory.") from None
+    else:
+        from .claims import ClaimStore
+        claims = ClaimStore(Path(workspace) / "web-fleet" / "claims.sqlite3")
+        if action == "claims":
+            emit({"claims": claims.snapshot()})
+            return 0
+        if action == "recover":
+            count = claims.recover(args.owner, reason=args.reason)
+            emit({"recovered": count})
+            return int(count != 1)
+        from .runner import run
+        plan = read_plan(args.file)
+        if (action == "rehearse") != (plan.kind == "simulation"):
+            raise ValueError("Use rehearse only with a simulation and run only with login or multi")
+        if action == "run" and args.plan_sha256 is not None and plan.sha256 != args.plan_sha256:
+            raise ValueError("Plan changed since preview")
+        result = run(plan, args.output, claims, bindings=getattr(args, "target", []), emit=emit)
+    emit({"event": "fleet_result", "report": str(args.output / "batch-result.json"), "summary": result})
+    if result.get("interrupted"):
+        return 130
+    return 0 if result["passed"] else result.get("guard_exit") or 1

@@ -21,6 +21,28 @@ explicit clip export and replay passed for cancellation and both shuttle
 directions. A connected-session round trip also passed. Human Windows-client
 recording and visual acceptance remain pending.
 
+## Web clients and ticket coordination
+
+**Library → Web clients** opens the [web fleet planner](docs/WEB-FLEET.md).
+Rehearse offline, run isolated login checks on approved workers or inspect
+an existing web report under **Run & Results**. Opening a plan starts no
+clients. Login probes measure responsiveness. For authenticated tests,
+import [game observations](docs/WEB-WORLD.md) or
+[view coverage](docs/WEB-COVERAGE.md) from a trusted recorder.
+
+The [Jira workflow](docs/TICKET-WORKFLOW.md) records ownership, publication
+and test evidence. Assign the ticket and confirm **In Progress** before
+starting. For review, use `ticket-workflow template --review`. Once the
+implementation is complete, commit, push and verify the remote revision.
+Link it in Jira, report the in-game result (`untested`, `partial`, `failed`
+or `passed`) and leave the ticket **In Progress**. Teams requiring a full
+game pass before publication can use the original tested workflow. Studio
+keeps a local ledger. The operator makes all Jira and Git changes.
+
+These tools preserve [named worker assignments](PULL.md). A fleet reservation
+cannot authorize work on the shared service. The shared board environment
+blocks independent launches. Keep reports and ledgers outside its directory.
+
 ## Shared investigation workflow
 
 The optional [single-item SWG-738 procedure](SWG738.md) includes a test-only source renderer and a one-session Node observer. Only the assigned tester can start the scoped client after approval. The observer reads the exact receipted item and waits through verified removal. It cannot issue or remove an item, install code or start the service.

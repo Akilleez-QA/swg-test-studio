@@ -11,6 +11,7 @@ dependencies = []
 
 [project.scripts]
 swg-tests = "swg_test_studio.cli:main"
+swg-test-web-worker = "swg_test_studio.web_fleet.transport:worker_main"
 
 [tool.setuptools.package-data]
 "*" = ["*.json", "*.mjs", "*.swift", "*.cpp", "*.h", "*.java", "*.java.inc"]

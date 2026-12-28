@@ -23,7 +23,13 @@ class ReleaseTests(unittest.TestCase):
             with zipfile.ZipFile(paths[0]) as archive:
                 self.assertIn("swg_test_studio/examples/terminal_journey.json", archive.namelist())
                 self.assertIn("tests/test_release.py", archive.namelist())
-                for name in ("PULL.md", "SWG738.md", "fresh.py", "DISPOSABLE.md",
+                self.assertEqual(len(archive.namelist()), len(set(archive.namelist())))
+                for name in ("docs/WEB-FLEET.md", "docs/WEB-WORKER.md", "docs/WEB-TUNING.md",
+                             "docs/WEB-WORLD.md", "docs/WEB-COVERAGE.md", "docs/TICKET-WORKFLOW.md",
+                             "swg_test_studio/web_fleet/cli.py", "swg_test_studio/web_fleet/transport.py",
+                             "swg_test_studio/web_fleet/login_probe.mjs", "swg_test_studio/web_fleet/multi_probe.mjs",
+                             "tests/login_probe_test.mjs", "tests/test_ticket_workflow.py",
+                             "swg_test_studio/ticket_workflow.py", "PULL.md", "SWG738.md", "fresh.py", "DISPOSABLE.md",
                              "disposable/fresh_operator.py", "disposable/fresh_create.mjs",
                              "disposable/swg_test_studio/parity_worker.mjs", "swg_test_studio/banner636.java.inc",
                              "swg_test_studio/fixture738.java.inc"):

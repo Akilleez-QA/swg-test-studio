@@ -18,6 +18,10 @@ def main():
     sources += [root / "swg_test_studio" / name for name in ("parity_modules.json", "window.swift")]
     sources += sorted((root / "swg_test_studio").glob("*.mjs"))
     sources += sorted((root / "swg_test_studio").glob("*.java.inc"))
+    for pattern in ("*.py", "*.mjs"):
+        sources += sorted((root / "swg_test_studio/web_fleet").glob(pattern))
+    sources += sorted((root / "docs").glob("WEB-*.md"))
+    sources.append(root / "docs/TICKET-WORKFLOW.md")
     sources += sorted((root / "tests").glob("*.mjs"))
     sources += sorted((root / "swg_test_studio/examples").glob("*.json"))
     sources += sorted((root / "tests").glob("*.py"))

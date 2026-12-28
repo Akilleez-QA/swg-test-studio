@@ -122,21 +122,23 @@ class Studio:
         shell = ttk.Frame(root, padding=18)
         shell.pack(fill="both", expand=True)
         ttk.Label(shell, text="SWG Test Studio", style="Title.TLabel").pack(anchor="w")
-        ttk.Label(shell, text="Create and record gameplay tests. Running tests uses Docker.").pack(anchor="w", pady=(3, 14))
-        bar = ttk.Frame(shell)
-        bar.pack(fill="x", pady=(0, 12))
-        ttk.Label(bar, text="SWG source").pack(side="left")
-        ttk.Entry(bar, textvariable=self.source, state="readonly").pack(side="left", fill="x", expand=True, padx=8)
-        ttk.Button(bar, text="Choose source folder…", command=self.configure_environment).pack(side="left", padx=5)
-        ttk.Button(bar, text="Help", command=self.help).pack(side="left")
+        subtitle = ttk.Label(shell, text="Create and record gameplay tests. Running tests uses Docker.")
+        subtitle.pack(anchor="w", pady=(3, 14))
+        source_row = ttk.Frame(shell)
+        source_row.pack(fill="x", pady=(0, 12))
+        ttk.Label(source_row, text="SWG source").pack(side="left")
+        ttk.Entry(source_row, textvariable=self.source, state="readonly").pack(side="left", fill="x", expand=True, padx=8)
+        ttk.Button(source_row, text="Choose source folder…", command=self.configure_environment).pack(side="left", padx=5)
+        ttk.Button(source_row, text="Help", command=self.help).pack(side="left")
         bar = ttk.Frame(shell)
         bar.pack(fill="x", pady=(0, 12))
         ttk.Label(bar, text="Docker test server").pack(side="left")
-        self.server_menu = ttk.Combobox(bar, textvariable=self.server, state="readonly", width=56)
+        self.server_menu = ttk.Combobox(bar, textvariable=self.server, state="readonly", width=26)
         self.server_menu.pack(side="left", fill="x", expand=True, padx=8)
         ttk.Button(bar, text="Find or start test server", command=lambda: self.job("test-servers", "--start")).pack(side="left")
         ttk.Checkbutton(bar, text="Keep test server running", variable=self.keep_running).pack(side="left", padx=8)
-        self.tabs = ttk.Notebook(shell)
+        # Expand into the available space without pushing status and progress off screen.
+        self.tabs = ttk.Notebook(shell, height=1)
         self.tabs.pack(fill="both", expand=True)
         library = ttk.Frame(self.tabs, padding=10)
         editor = ttk.Frame(self.tabs, padding=10)
@@ -145,26 +147,27 @@ class Studio:
         for frame, name in ((library, "Library"), (editor, "Edit"), (recording, "Record"), (results, "Run & Results")):
             self.tabs.add(frame, text=name)
         ttk.Label(library, textvariable=self.library_title, font=("Segoe UI", 13, "bold")).pack(anchor="w")
-        ttk.Label(library, wraplength=760, text=(
+        introduction = ttk.Label(library, wraplength=760, text=(
             "Open an example and click Validate to explore it offline. "
             "Open a regression collection to edit and save its tests in one JSON file."
-        )).pack(anchor="w", pady=(3, 8))
+        ))
+        introduction.pack(anchor="w", pady=(3, 8))
         search = ttk.Frame(library)
         search.pack(fill="x", pady=(0, 6))
         ttk.Label(search, text="Find a test").pack(side="left")
         filter_box = ttk.Entry(search, textvariable=self.filter_text, width=36)
         filter_box.pack(side="left", padx=6)
         filter_box.bind("<KeyRelease>", lambda _: self.refresh())
+        ttk.Button(search, text="Web clients…", command=self.web_clients).pack(side="right")
         listing = ttk.Frame(library)
         listing.pack(fill="both", expand=True)
         # Tk attaches row images to the tree column. Keep that column dedicated to results.
-        self.tree = ttk.Treeview(listing, columns=("check", "title", "kind", "roles"), show=("tree", "headings"))
+        self.tree = ttk.Treeview(listing, height=2, columns=("check", "title", "kind", "roles"), show=("tree", "headings"))
         for name, text, width in (("#0", "Result", 118), ("check", "Run", 55), ("title", "Test", 510),
-                                  ("kind", "Test type", 125), ("roles", "Test characters", 125)):
+                                  ("kind", "Test type", 90), ("roles", "Test characters", 125)):
             self.tree.heading(name, text=text)
-            self.tree.column(name, width=width)
-        self.tree.column("check", anchor="center", stretch=False)
-        self.tree.column("#0", stretch=False)
+            self.tree.column(name, width=width, stretch=name == "title")
+        self.tree.column("check", anchor="center")
         scrollbar = ttk.Scrollbar(listing, orient="vertical", command=self.tree.yview)
         self.tree.configure(yscrollcommand=scrollbar.set)
         scrollbar.pack(side="right", fill="y")
@@ -213,7 +216,7 @@ class Studio:
                      state="readonly", width=3).pack(side="left", padx=5)
         ttk.Label(queue_options, text="protocol clients · Each needs a prepared character.").pack(side="left")
         ttk.Label(editor, text="Edit the typed JSON below. Give example copies a new ID. Each session includes logout and full save checks.").pack(anchor="w")
-        self.editor = tk.Text(editor, wrap="none", undo=True, font=("Consolas", 11))
+        self.editor = tk.Text(editor, height=6, wrap="none", undo=True, font=("Consolas", 11))
         self.editor.pack(fill="both", expand=True, pady=8)
         row = ttk.Frame(editor)
         row.pack(fill="x")
@@ -251,7 +254,7 @@ class Studio:
                              ("Run batch…", lambda: self.submit_batch("run-batch")),
                              ("Check Studio in Docker", lambda: self.job("docker-check"))):
             ttk.Button(batch_actions, text=text, command=action).pack(side="left", padx=(0, 6))
-        ttk.Label(results, wraplength=900, text=(
+        ttk.Label(results, wraplength=760, text=(
             "You can start more tests while a run is active. Tests sharing a Docker test server or source checkout "
             "wait for the earlier run to finish. Select a run below to see its progress and results."
         )).pack(anchor="w", pady=(6, 0))
@@ -262,6 +265,7 @@ class Studio:
         self.job_menu.pack(side="left", fill="x", expand=True, padx=8)
         self.job_menu.bind("<<ComboboxSelected>>", lambda _: self.show_job())
         ttk.Label(run_picker, textvariable=self.job_counts).pack(side="left")
+        ttk.Button(run_picker, text="Web clients…", command=self.web_clients).pack(side="right", padx=(6, 0))
         report_actions = ttk.Frame(results)
         report_actions.pack(fill="x", pady=(6, 0))
         ttk.Button(report_actions, text="View test results…", command=self.view_run_results).pack(side="left")
@@ -281,6 +285,27 @@ class Studio:
         self.progress_bar = ttk.Progressbar(progress, mode="determinate")
         self.progress_bar.pack(side="left", fill="x", expand=True)
         ttk.Label(progress, textvariable=self.progress_text).pack(side="left", padx=(10, 0))
+        # Keep the selected test's full description and queue controls visible at minimum height.
+        margins = {widget: widget.pack_info()["pady"] for widget in
+                   (subtitle, source_row, bar, search, actions, groups, status_row, progress)}
+        layout = (False, False)
+
+        def fit_window(event):
+            nonlocal layout
+            compact, brief = event.height < 710, event.height < 610
+            if layout == (compact, brief):
+                return
+            layout = compact, brief
+            shell.configure(padding=(18, 3) if compact else 18)
+            library.configure(padding=(10, 3) if compact else 10)
+            for widget, normal in margins.items():
+                widget.pack_configure(pady=1 if compact else normal)
+            if brief:
+                introduction.pack_forget()
+            elif not introduction.winfo_manager():
+                introduction.pack(before=search, anchor="w", pady=(3, 8))
+
+        shell.bind("<Configure>", fit_window)
         root.protocol("WM_DELETE_WINDOW", self.close)
         self.refresh()
         if collection:
@@ -1024,13 +1049,19 @@ class Studio:
             self.show_result_window(sources)
         self.guarded(action)
 
+    def web_clients(self):
+        def action():
+            from .web_fleet.panel import open_panel
+            open_panel(self)
+        self.guarded(action)
+
     def open_result_report(self):
         path = filedialog.askopenfilename(parent=self.root, title="Open a Studio result.json or batch-result.json",
                                          initialdir=self.library.workspace, filetypes=[("Studio report JSON", "*.json")])
         if path:
             self.guarded(lambda: self.show_result_window(open_saved_report(Path(path))))
 
-    def show_result_window(self, sources):
+    def show_result_window(self, sources, *, context=""):
         if not sources:
             self.status.set("There are no completed test steps for this run.")
             return
@@ -1040,6 +1071,8 @@ class Studio:
         window.minsize(650, 360)
         body = ttk.Frame(window, padding=12)
         body.pack(fill="both", expand=True)
+        if context:
+            ttk.Label(body, text=context, wraplength=610).pack(anchor="w", pady=(0, 8))
         test = tk.StringVar(master=window, value=next(iter(sources)))
         picker = ttk.Combobox(body, textvariable=test, values=tuple(sources), state="readonly")
         picker.pack(fill="x", pady=(0, 8))
