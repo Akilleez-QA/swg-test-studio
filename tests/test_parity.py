@@ -99,9 +99,12 @@ class ParityTests(unittest.TestCase):
         self.plan = parity.preview(self.queue)
         # The fake pre-cutover driver exercises lower-level scheduling without
         # a live board. Real claim enforcement has separate integration tests.
-        gate = patch.object(parity, "require_pull_claim")
-        gate.start()
-        self.addCleanup(gate.stop)
+        for field, value in (("require_pull_claim", dict(group="d"*64, attempt="synthetic",
+                                                       locks=[], generation="e"*64, world=True)),
+                             ("end_claim", None), ("check_grant", None), ("check_receipt", None)):
+            gate = patch.object(parity, field, return_value=value)
+            gate.start()
+            self.addCleanup(gate.stop)
         self.lease = self.root / "lease"
         self.events = []
         self.profiles()

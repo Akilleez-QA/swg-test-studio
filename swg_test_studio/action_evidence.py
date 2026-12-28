@@ -20,8 +20,9 @@ def read(path):
 def owner(root):
     parity.private(root, directory=True)
     local = read(root / "owner.json")
-    require(local["operation"] == root.name and local == read(parity.LEASE / "owner.json"),
+    require(local["operation"] == root.name and local == parity.driver_claim.owner_at(parity.LEASE, root.name),
             "Missing or retired operator window")
+    parity.check_receipt(local["operation"])
 
 
 def pending(root):

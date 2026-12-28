@@ -4,13 +4,19 @@ import tempfile
 import time
 
 from .pull import RELEASE, operate
-from .pull_board import initialize, make_key, pinned, snapshot, require
+from .pull_board import fingerprint, initialize, make_key, pinned, snapshot, require
 from .store import write_json
+
+
+def profile(slot):
+    number = str(("alpha", "beta", "gamma", "delta").index(slot) + 1)
+    return {"username": "synthetic"+number, "characterId": number, "scene": "tatooine"}
 
 
 def setup():
     return {"realm":"swg", "endpoint":"127.0.0.1:44453", "scenes":["tatooine"], "build": "a"*64, "setup": "b"*64,
             "slots": {slot: dict(actor="actor_"+slot, account="account_"+slot,
+                                 profile=fingerprint(profile(slot)),
                                  roles=["owner", "peer", "viewer", "actor", "first", "second"])
                       for slot in ("alpha", "beta", "gamma", "delta")},
             "surfaces": {"left": "mac", "same": "mac", "right": "independent"}}
@@ -31,7 +37,7 @@ class Sandbox:
         initialize(self.root, self.keys / "W1", self.manifest)
         self.call("W1", "configure", data=setup()) if not legacy else None
         for who in ("W2", "W3", "W7", "W8", "W5", "W6"):
-            caps = ["offline", "startup", "maintenance", "preflight", "manual", "gui", "protocol", "node", "world", "recovery", "outpost"]
+            caps = ["health", "offline", "startup", "maintenance", "preflight", "manual", "gui", "protocol", "node", "world", "recovery", "outpost"]
             self.enroll(who, caps if who not in ("W5", "W6") else [])
         self.procedure = self.file("procedures/sample.md",
                                    "Offline rehearsal only. Read the sample value, then close the file.")
@@ -88,7 +94,8 @@ class Sandbox:
         return operate(self.root, who, self.keys / who, action, key=key, **kwargs)
 
     def request(self, key, **fields):
-        src = self.file(f"inbox/{key}.md", "Synthetic request " + key)
+        src = self.file(f"inbox/{key}.md", "Synthetic request " + key + "\n" +
+                        fields.get("interaction", "") + "\n" + fields.get("necessity",""))
         self.call("W1", "request", key, expected=src["sha256"])
         plan = dict(procedure=self.procedure, setup="b"*64, kind="manual",
                     roles={"owner": ["alpha"]}, requires=[], resources=[], surface=None,
@@ -110,7 +117,10 @@ class Sandbox:
         key = next(k for k, v in why.items() if v == "eligible")
         offer = self.assign(who, key)
         j = self.call(who, "claim", key, attempt=offer["attempt"])
-        return self.call(who, "start", j["id"], attempt=j["attempt"])
+        started = self.call(who, "start", j["id"], attempt=j["attempt"])
+        if started["realm"]:
+            return self.call(who, "refresh", j["id"], attempt=j["attempt"],data=self.proof(started,"refresh"))
+        return started
 
     def report(self, job, *, clean=True, outcome="pass", tester=None):
         actor = tester or job["tester"]

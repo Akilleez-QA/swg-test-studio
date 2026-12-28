@@ -4,7 +4,7 @@ from .pull_board import fingerprint, hex_digest, name, require, verify
 from .store import read_json
 
 OFFLINE = {"offline", "preflight"}
-SERVICE = {"startup", "maintenance"}
+SERVICE = {"startup", "maintenance", "health"}
 PLAY = {"manual", "gui", "protocol", "node"}
 ENDPOINT = "127.0.0.1:44453"
 HEALTH_AGE = 900
@@ -32,13 +32,19 @@ def check_plan(state, job, plan):
     if kind in OFFLINE:
         require(not plan["roles"] and not plan["surface"] and not plan["world"],
                 "Read-only preparations use no live resources")
+    elif kind == "health":
+        require(state.get("realm") and plan.get("generation") == state["realm"]["generation"]
+                and not plan["roles"] and not plan["surface"] and not plan["world"],
+                "Check only the current generation, without a client or lifecycle access")
     elif kind in SERVICE:
         require(not plan["roles"] and not plan["surface"] and plan["world"],
                 "Service work requires a drained, zero-client exclusive reservation")
         require(kind != "startup" or (job["id"] == "Controller-shared-realm"
-                and not state.get("startup_used")), "Only one original service bring-up")
+                and (not state.get("startup_used") or job.get("service_check"))), "Only one original service bring-up")
         if kind == "maintenance":
-            require(plan.get("designated") and state.get("instance"), "Name the maintenance worker")
+            require(plan.get("designated") and state.get("instance") and state.get("realm")
+                    and plan.get("generation") == state["realm"]["generation"],
+                    "Name the maintenance worker and exact prior generation")
             target = plan["target"]
             exact(target, BASE, "approved maintenance target")
             validate_setup(target)
@@ -59,7 +65,7 @@ def healthy(state):
                 0 <= state["now"] - realm["observed"] < HEALTH_AGE)
 
 
-def proof(root, state, job, ref, *, before=False, refresh=False):
+def proof(root, state, job, ref, *, before=False, refresh=False, review=False):
     verify(root, ref, {"evidence"})
     require(ref["path"].startswith("evidence/" + job["attempt"] + "/"), "Wrong evidence directory")
     doc = read_json(root / ref["path"])
@@ -68,7 +74,7 @@ def proof(root, state, job, ref, *, before=False, refresh=False):
     require(all(doc.get(k) == v for k, v in expected.items()), "Wrong realm, endpoint, build, setup or scenes")
     require(all(doc.get(k) == job[k] for k in ("id", "attempt", "tester")), "Wrong observer or attempt")
     require(type(doc["observed"]) is int and job["started"] <= doc["observed"] <= state["now"]
-            and state["now"] - doc["observed"] < HEALTH_AGE, "Need a recent observation")
+            and (review or state["now"] - doc["observed"] < HEALTH_AGE), "Need a recent observation")
     instance = hex_digest(doc["instance"])
     require(instance == state.get("instance", instance), "A different service instance is forbidden")
     checks = CHECKS if before else HEALTH
@@ -76,8 +82,9 @@ def proof(root, state, job, ref, *, before=False, refresh=False):
     if before:
         require(doc["state"] in ("healthy", "stopped"), "Unknown or transitional service state")
         if kind == "maintenance":
-            require(doc["state"] == "healthy" and doc.get("generation") == state["realm"]["generation"],
-                    "Check current generation before maintenance")
+            require(doc["state"] == "healthy" and doc.get("generation") == state["realm"]["generation"]
+                    and doc.get("rollback_verified") is True and doc.get("drained") is True,
+                    "Check generation, rollback and drain before maintenance")
         return doc
     require(isinstance(doc["started_utc"], str) and doc["started_utc"].strip(), "Need actual service start")
     generation = fingerprint([instance, doc["started_utc"]])
@@ -87,6 +94,9 @@ def proof(root, state, job, ref, *, before=False, refresh=False):
     else:
         decision = job["service_check"]
         require(doc["observed"] >= decision["observed"], "Readiness predates inspection")
+        if kind == "maintenance":
+            require(doc.get("verified_target") is True and doc.get("rollback_available") is True,
+                    "Verify maintenance result and continued rollback coverage")
         if kind == "startup":
             require(type(doc["starts"]) is int and doc["starts"] == int(decision["state"] == "stopped"),
                     "Adopt healthy service or start the existing stopped one once")
@@ -97,7 +107,7 @@ def proof(root, state, job, ref, *, before=False, refresh=False):
 
 def inspect_service(root, state, job, ref):
     kind = job["plan"]["kind"]
-    require(kind in SERVICE and not job.get("service_check"), "One service inspection per service claim")
+    require(kind in {"startup", "maintenance"} and not job.get("service_check"), "One service inspection per service claim")
     doc = proof(root, state, job, ref, before=True)
     if kind == "startup":
         require(not state.get("startup_used"), "Already inspected for bring-up")
@@ -113,7 +123,7 @@ def inspect_service(root, state, job, ref):
 
 def accept(root, state, job):
     verify(root, job["inspection"], {"evidence"})
-    realm = proof(root, state, job, job["report"]["evidence"])
+    realm = proof(root, state, job, job["report"]["evidence"], review=True)
     state.update(realm=realm, fault=None)
     if job["plan"]["kind"] == "maintenance":
         state["setup"].update(baseline(realm))

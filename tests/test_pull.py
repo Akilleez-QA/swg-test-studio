@@ -156,3 +156,148 @@ class PullTest(unittest.TestCase):
         s.call(who,"claim",j["id"],attempt=new["attempt"])
         with self.assertRaises(ValueError):
             s.call("W1","withdraw",j["id"],attempt=new["attempt"],reason="already accepted")
+
+    def test_atomic_wave_conflict_and_independent_gui_protocol(self):
+        s=self.make()
+        s.request("W5-gui",kind="gui",surface="left",resources=["wineFiles"])
+        s.request("W6-same",kind="gui",surface="same",roles={"owner":["beta"]})
+        s.request("W6-independent",kind="protocol",roles={"owner":["beta"]})
+        bad={"W2":dict(id="W5-gui",version=2),"W3":dict(id="W6-same",version=2)}
+        with self.assertRaisesRegex(ValueError,"input:mac"):
+            s.call("W1","assign",data=bad)
+        self.assertEqual({},s.call("W1","idle")["occupied"])
+        gui=s.take("W2")
+        protocol=s.take("W3")
+        self.assertEqual("W6-independent",protocol["id"])
+        s.request("W6-world",world=True,roles={"owner":["delta"]})
+        s.request("W5-lock",kind="offline",resources=["winefiles"])
+        s.request("W5-free",kind="offline")
+        why=s.call("W1","why")["W8"]
+        self.assertIn("input:mac",why["W6-same"])
+        self.assertIn("world",why["W6-world"])
+        self.assertIn("resource:winefiles",why["W5-lock"])
+        self.assertEqual("W5-free",s.take("W8")["id"])
+        s.finish(gui)
+        s.finish(protocol)
+        self.assertEqual("W6-same",s.take("W7")["id"])
+
+    def test_requester_receipt_and_signed_advancement_sequential_roles(self):
+        s=self.make()
+        key="W5-1185-outpost"
+        s.request(key,kind="preflight")
+        j=s.take("W3")
+        done=s.finish(j)
+        receipt=s.call("W1","collect",key,expected=done["report_sha256"],reason="Reviewed prerequisite")
+        self.assertEqual(receipt,s.call("W5","deliver",key))
+        with self.assertRaises(ValueError):
+            s.call("W6","ack",key,expected=receipt["receipt"])
+        ack=s.call("W5","ack",key,expected=receipt["receipt"])
+        amendments=dict(id=key,requester="W5",prior_attempt=j["attempt"],report_sha256=done["report_sha256"],
+                        scope="Two distinct actors, sequential only",authority="Synthetic offline exercise")
+        advance=dict(expected=str(ack["version"]),reason="Reviewed scope")
+        with self.assertRaises(ValueError):
+            s.call("W1","advance",key,**advance,data=s.file("approvals/mismatch.json",
+                                                         dict(amendments,requester="W6")))
+        updated=s.call("W1","advance",key,**advance,data=s.file("approvals/next.json",amendments))
+        realm=s.call("W1","status")["realm"]
+        plan=dict(j["plan"],kind="manual",roles={"owner":["beta"]},sequence=["beta","alpha"],
+                  world=True,generation=realm["generation"],scenes=["tatooine"])
+        s.call("W1","ready",key,expected=str(updated["version"]),data=plan)
+        next_job=s.take("W7")
+        self.assertEqual({"owner":"beta"},next_job["bindings"])
+        self.assertTrue({"slot:alpha","slot:beta"}<=set(next_job["locks"]))
+        token=next_job["attempt"]
+        with self.assertRaises(ValueError):
+            s.call("W7","switch",key,attempt=token,data=j["plan"]["procedure"])
+        proof=dict(id=key,tester="W7",bindings=next_job["bindings"],attempt=token,step=0,
+                   verified_logout=True,restored=True)
+        ref=s.file("evidence/"+token+"/switch.json",proof)
+        after=s.call("W7","switch",key,attempt=token,data=ref)
+        self.assertEqual({"owner":"alpha"},after["bindings"])
+        with self.assertRaises(ValueError):
+            s.call("W7","refresh",key,attempt=token,data=next_job["checked"])
+        s.call("W7","refresh",key,attempt=token,data=s.proof(after,"next",step=1))
+        with self.assertRaises(ValueError):
+            s.call("W7","switch",key,attempt=token,data=ref)
+        self.assertEqual("submitted",s.finish(after)["status"])
+        self.assertEqual(1,len(after["history"]))
+
+    def test_protected_maintenance_generation_and_expired_health(self):
+        s=self.make()
+        old=s.call("W1","status")["realm"]
+        target={key:old[key] for key in ("endpoint","realm","setup","build","scenes")}
+        target.update(scenes=["tatooine","endor"],setup="f"*64)
+        s.request("W5-live")
+        first=s.take("W2")
+        key="Controller-maintenance"
+        s.request(key,kind="maintenance",world=True,designated="W7",generation=old["generation"],
+                  approval=s.file("approvals/change.md","Approved synthetic change"),
+                  rollback=s.file("procedures/rollback.md","Restore original baseline"),target=target)
+        with self.assertRaisesRegex(ValueError,"world"):
+            s.assign("W7",key)
+        s.finish(first)
+        with self.assertRaisesRegex(ValueError,"designated"):
+            s.assign("W8",key)
+        j=s.take("W7")
+        s.request("W6-reads",kind="offline")
+        read=s.take("W3")
+        s.inspect(j,state="healthy",generation=old["generation"],drained=True,rollback_verified=True)
+        report=s.report(j)
+        stamp="2026-01-02T00:00:00Z"
+        new=fingerprint([old["instance"],stamp])
+        report["evidence"]=s.proof(j,"after",**target,started_utc=stamp,generation=new,
+                                   verified_target=True,rollback_available=True)
+        done=s.call("W7","finish",key,attempt=j["attempt"],data=report)
+        self.assertFalse(s.call("W1","status")["healthy"])
+        s.call("W1","collect",key,expected=done["report_sha256"],reason="Verified change")
+        current=s.call("W1","status")["realm"]
+        self.assertEqual(new,current["generation"])
+        self.assertEqual(["tatooine","endor"],current["scenes"])
+        s.finish(read)
+        with self.assertRaisesRegex(ValueError,"generation"):
+            s.request("W5-stale",setup="f"*64,generation=old["generation"])
+        s.request("W5-next",setup="f"*64)
+        with patch("time.time",return_value=current["observed"]+901):
+            with self.assertRaisesRegex(ValueError,"expired"):
+                s.assign("W2","W5-next")
+            s.request("Controller-ready",kind="health",roles={},generation=new,setup="f"*64)
+            health=s.take("W8")
+            report=s.report(health)
+            report["evidence"]=s.proof(health,"after",**target,started_utc=stamp,generation=new)
+            done=s.call("W8","finish",health["id"],attempt=health["attempt"],data=report)
+            s.call("W1","collect",health["id"],expected=done["report_sha256"],reason="Verified recent health")
+            s.assign("W2","W5-next")
+
+    def test_stale_documents_roles_and_duplicate_requests_fail_closed(self):
+        s=self.make()
+        s.request("W5-probe",kind="preflight")
+        with self.assertRaises(FileExistsError):
+            initialize(s.root,s.keys/"W1",snapshot(s.root)["manifest"])
+        with self.assertRaisesRegex(ValueError,"duplicate"):
+            s.request("W6-probe",kind="preflight")
+        with self.assertRaises(ValueError):
+            s.call("W2","assign",data={"W3":dict(id="W5-probe",version=2)})
+        offer=s.assign("W2","W5-probe")
+        s.file("inbox/W5-probe.md","changed")
+        with self.assertRaisesRegex(ValueError,"Changed board"):
+            s.call("W2","claim","W5-probe",attempt=offer["attempt"])
+        with self.assertRaisesRegex(ValueError,"Duplicate legacy"):
+            snapshot(s.root)
+
+    def test_dirty_finish_requires_verified_worker_recovery(self):
+        s=self.make()
+        s.request("W5-case")
+        a=s.take("W2")
+        self.assertEqual("quarantined",s.finish(a,clean=False)["status"])
+        s.request("W6-locked")
+        s.request("W6-disjoint",roles={"owner":["delta"]})
+        self.assertEqual("W6-disjoint",s.take("W7")["id"])
+        clean=s.report(a,outcome="aborted")
+        with self.assertRaises(ValueError):
+            s.call("W1","reconcile",a["id"],attempt=a["attempt"],data=clean)
+        verified=s.call("W2","reconcile",a["id"],attempt=a["attempt"],data=clean)
+        with self.assertRaises(ValueError):
+            s.assign("W8","W6-locked")
+        s.call("W1","recover",a["id"],attempt=a["attempt"],expected=str(verified["version"]),
+               reason="Verified precise resource recovery")
+        s.assign("W8","W6-locked")

@@ -8,7 +8,7 @@ from .store import read_json
 
 OPERATIONS = {
     "key": "out", "pin": "path", "preview": "", "init": "expect", "rehearsal": "",
-    "authorize": "file", "why": "", "inspect-service": "id attempt file", "refresh": "id attempt file", "switch": "id attempt file", "status": "", "audit": "", "show": "id",
+    "authorize": "file", "why": "", "fault": "id attempt reason", "inspect-service": "id attempt file", "refresh": "id attempt file", "switch": "id attempt file", "status": "", "audit": "", "show": "id",
     "configure": "file", "pause": "reason", "resume": "file",
     "request": "id expect", "ready": "id expect file", "block": "id expect reason",
     "advance": "id expect file reason", "assign": "file", "idle": "", "withdraw": "id attempt reason", "claim": "id attempt", "start": "id attempt", "heartbeat": "id attempt",

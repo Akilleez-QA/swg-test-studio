@@ -15,7 +15,7 @@ import sys
 from threading import Barrier, BrokenBarrierError, Event, Lock
 import time
 
-from . import actions, gameplay
+from . import actions, gameplay, driver_claim
 from .backend import studio_lock
 from .batch import write_report
 from .coordinator import DEFAULT_CLIENTS, MAX_CLIENTS, Queue, cancellation, client_pool, dispatch, queue_jobs
@@ -260,8 +260,9 @@ def confirm(attempt, proof):
     if not SHA.fullmatch(proof):
         raise ValueError("Expected the SHA-256 of the tester's private release evidence")
     request = read_json(private(attempt / "release-request.json"))
-    if request["operation"] != read_json(LEASE / "owner.json")["operation"] or attempt.name != request["job"]:
+    if not driver_claim.owner_at(LEASE, request["operation"]) or attempt.name != request["job"]:
         raise ValueError("Stale release request")
+    check_receipt(request["operation"])
     write_json(attempt / "release.json", dict(request, evidence_sha256=proof))
     return {"event": "operator_confirmed", "job": request["job"], "slot": request["slot"]}
 
@@ -426,6 +427,8 @@ class Window:
         self.continuing = {}
         self.intervals = {}
         self.visibility = False
+        self.check = None
+        self.next_check = 0
 
     def abort(self):
         self.stop.set()
@@ -444,8 +447,15 @@ class Window:
             return any(not peer.quiet() for peer in self.continuing.values())
 
     def guard(self):
+        if self.check and time.monotonic() >= self.next_check:
+            try:
+                self.check()
+            except Exception:
+                self.abort()
+                raise ValueError("Lost worker assignment") from None
+            self.next_check = time.monotonic() + .5
         if (self.stop.is_set() or self.cancelled() or self.lost_peer() or time.time() >= self.expires or
-                read_json(LEASE / "owner.json")["operation"] != self.root.name):
+                not driver_claim.owner_at(LEASE, self.root.name)):
             raise ValueError("Stopped or lost exclusive window")
 
     def rendezvous(self, timeout=180):
@@ -698,17 +708,38 @@ def preflight(queue, path):
     return plan
 
 
-def require_pull_claim(permit, plan):
-    """Fence this one launch before acquiring the independent driver lease."""
+def board_call(action, data):
     from .pull import operate
-    actor = os.environ.get("SWG_PULL_ACTOR")
-    board = os.environ.get("SWG_PULL_BOARD")
-    if not board or not actor or permit["operator"] != actor:
-        raise ValueError("Run Node only from the assigned tester’s started pull claim")
-    operate(board, actor, os.environ.get("SWG_PULL_KEY_FILE"), "node-launch",
-            key=os.environ.get("SWG_PULL_ID"), attempt=os.environ.get("SWG_PULL_ATTEMPT"),
-            data={"plan": plan["queue_sha256"], "build": permit["server_sha256"],
-                  "slots": sorted(plan["clients"])})
+    return operate(os.environ["SWG_PULL_BOARD"], os.environ["SWG_PULL_ACTOR"],
+                   os.environ["SWG_PULL_KEY_FILE"], action, key=os.environ["SWG_PULL_ID"],
+                   attempt=os.environ["SWG_PULL_ATTEMPT"], data=data)
+
+
+def require_pull_claim(permit, plan, owner, profiles):
+    """Consume the exact started assignment, once, before entering the driver."""
+    from .pull_board import fingerprint
+    if not os.getenv("SWG_PULL_BOARD") or permit["operator"] != os.getenv("SWG_PULL_ACTOR"):
+        raise ValueError("Run Node only from the assigned tester’s started claim")
+    if plan["mode"] != "admit" and set(permit.get("approved_slots", {})) != set(profiles):
+        raise ValueError("Need per-slot admission receipts for this generation")
+    return board_call("node-launch", dict(plan=plan["queue_sha256"], owner=owner,
+                      admissions=permit.get("admissions", {}),
+                      generations=[v.get("realm_generation") for v in permit.get("approved_slots",{}).values()],
+                      profiles={k:fingerprint(v) for k,v in profiles.items()},
+                      scenes=sorted({v["scene"] for v in profiles.values()}),
+                      fixtures=permit.get("fixtures_sha256"), engine=generation({}, permit["server_sha256"])))
+
+
+def check_receipt(operation):
+    board_call("node-proof", operation)
+
+
+def check_grant(owner):
+    board_call("node-check", owner)
+
+
+def end_claim(owner, clean, passed=False):
+    board_call("node-ended", dict(owner=owner, clean=clean, passed=passed))
 
 
 def run_node(queue, path, workspace, emit):
@@ -725,7 +756,6 @@ def run_node(queue, path, workspace, emit):
             queue, tasks = roster(queue, path, permit, profiles)
             if not tasks:
                 raise ValueError("No eligible gameplay fixtures. Use plan-node --permit to review blockers.")
-        require_pull_claim(permit, plan)
         root.mkdir(mode=0o700, parents=True)
         write_json(root / "queue.json", plan)
         write_json(root / "module-hashes.json", HASHES)
@@ -734,8 +764,19 @@ def run_node(queue, path, workspace, emit):
         # The private one-use permit and persistent lease fence independent
         # attempts. Never recover an interrupted operator window automatically.
         write_json(path.with_name(path.name + ".used"), owner)
-        LEASE.mkdir(mode=0o700)
-        write_json(LEASE / "owner.json", owner)
+        grant = require_pull_claim(permit, plan, owner, profiles)
+        try:
+            driver_claim.enter(LEASE, owner, grant, profiles,
+                               tasks if plan["mode"] in ("gameplay", "actions") else {})
+        except FileExistsError:
+            end_claim(owner, True)
+            raise
+
+        def close_grant(passed=False):
+            driver_claim.leave(LEASE, owner, grant["attempt"])
+            end_claim(owner, True, passed)
+
+
         write_json(root / "owner.json", owner)
         admitting = plan["mode"] == "admit"
         if "approved_slots" in permit:
@@ -744,9 +785,7 @@ def run_node(queue, path, workspace, emit):
                 if current != profiles or admissions(path.parent, permit, current) != permit["approved_slots"]:
                     raise ValueError("Slot admissions changed before dispatch")
             except Exception:
-                if read_json(LEASE / "owner.json") == owner:
-                    (LEASE / "owner.json").unlink()
-                    LEASE.rmdir()
+                close_grant()
                 raise
         elif not (validate or admitting):
             # An independent workspace might have completed a validation
@@ -755,8 +794,7 @@ def run_node(queue, path, workspace, emit):
             receipt = read_json(private(path.parent / "validated.json"))
             if (receipt.get("binding") != binding or (plan["mode"] in ("gameplay", "actions") and
                     receipt.get("operation") != permit["visibility_operation"])):
-                (LEASE / "owner.json").unlink()
-                LEASE.rmdir()
+                close_grant()
                 raise ValueError("The observed operation changed before dispatch")
         else:
             # Once a new validation has claimed the realm, even a cancelled
@@ -774,6 +812,7 @@ def run_node(queue, path, workspace, emit):
 
         window = Window(root, validate, cancelled, permit["expires"], slots)
         window.visibility = plan["mode"] == "visibility"
+        window.check = lambda: check_grant(owner)
 
         def run(job):
             try:
@@ -801,9 +840,11 @@ def run_node(queue, path, workspace, emit):
                 window.abort()
             return window.stop.is_set()
 
+        # Do not dispatch if an assignment was withdrawn during private setup.
+        check_grant(owner)
         dispatch(queue, run, results, emit, stopped)
         clean = not any(row.get("cleanup_failed") for row in results.values())
-        if read_json(LEASE / "owner.json") != owner:
+        if driver_claim.owner_at(LEASE, root.name) != owner:
             clean = False
         error = None
         if not clean:
@@ -835,6 +876,7 @@ def run_node(queue, path, workspace, emit):
                 report["admitted"] = list(slots)
                 for i, slot in enumerate(slots):
                     record = dict(operation=root.name, expires=permit["expires"],
+                                  realm_generation=grant["generation"],
                                   partner=slots[1-i] if len(slots) == 2 else None,
                                   binding=generation({slot:profiles[slot]}, permit["server_sha256"]))
                     write_json(admission_file(path.parent, slot), record, replace=True)
@@ -850,6 +892,7 @@ def run_node(queue, path, workspace, emit):
                 write_json(path.parent / "validated.json", {"operation": root.name, "binding": binding,
                            "mode": plan["mode"], "expires": permit["expires"],
                            "visible_pairs": visible}, replace=True)
-            (LEASE / "owner.json").unlink()
-            LEASE.rmdir()
+            close_grant(report["passed"])
+        else:
+            end_claim(owner, False)
         return dict(report, backend=BACKEND, lease_released=clean)
