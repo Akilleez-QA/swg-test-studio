@@ -23,6 +23,30 @@ The five recorded start-to-stop intervals were disjoint. Each actor moved 1.36�
 
 In 81 of 1,135 measurement intervals with the same panel selected, both that panel and a background panel advanced draw and frame counters. Budget for background GPU work. Require separate evidence for input, visible progress and gameplay outcomes.
 
+## What changed across two hosts
+
+In a later trial, one worker ran four isolated input contexts of five actors each. A second worker ran ten actors on one input context. The game server saw all 30 active in 22 consecutive samples spanning at least 530.595 seconds. One actor then went inactive. A later 30-actor reading during logout belongs to teardown. Samples cannot establish continuous activity between reads.
+
+| Measurement | Observed | How to use it |
+| --- | --- | --- |
+| First boot to last ready panel on the 20-client host | 344.992 s before overlapping starts, 141.367 s afterward | Start independent contexts in parallel. Serialize admissions within each context. Individual median readiness rose from 14.829 s to 15.837 s. |
+| Concurrent input on that host | Four dispatch streams, two overlapping successful inputs at peak during the full group interval | Measure command intervals. A dispatcher may be checking status or waiting for a fresh frame. |
+| Time inside successful commands excluding explicit waits and status checks | 379.968 out of 2,825.767 available context-seconds, or 13.45% | Record readiness and handoff time per context. Review, safety holds and rendering take time too. |
+| Case review on that host | 33 observed, 3 partial, 16 blocked and 8 held out of 60 planned | Retain the operator’s classification. Observations can share evidence. Verify the assertion, effect and cleanup separately before awarding a pass. |
+| Ten-client host | Two membership commands per actor, 20 expected denials | These checks cover the nonmember path only. Check the positive path with qualified actors. |
+
+Four acknowledged returns initially timed out during loading. Further observations showed the expected HUD without another login. Preserve the original timeout and record the later recovery separately. A slow frame also let shortcut windows open while a slash stayed in the chat editor. A transport acknowledgement could not prove the command had been sent.
+
+The next trial took 405.056 seconds from first boot to last ready panel, including a 258.105-second gap after the first panel became ready. The host reported pressure while the fleet itself had no swap use or new memory limit events. Keep the entire interval in the timing. Compare host and worker pressure before adding clients. Honor the [worker disk reserve](WEB-WORKER.md#protect-profile-space) on every volume used for profiles, swap and reports. Move large builds and completed evidence away from the active worker.
+
+## Run the next case as soon as its input is available
+
+1. Freeze a distinct case and two follow-ups for each eligible actor. For 30 actors this is 90 cases. Replace held cases only with independent work and keep their original receipts.
+2. [Preview the queue](WEB-QUEUE.md) for a pinned run and build. Reserve the chosen case under the coordinator lock after rechecking the snapshot. Keep one writer per input surface.
+3. Confirm the actor, its selected in-game view and fresh advancing frames. In a headless host, focus the owned frame and its canvas inside the document only. Never redirect the desktop pointer. For chat, require an empty field and the intended visible draft before submitting once. Stop on an unexpected panel, item action or uncertain submission. [Review the draft evidence](WEB-DRAFTS.md) against the independent plan.
+4. Capture the effect and the restored HUD. Prepare the next actor during offline comparison of the prior evidence. Advance on another free surface whenever the current one is blocked. Track the time from the last command to a verified handoff separately from the time between handoff and the next action.
+5. Budget for the slowest return. In the 20-client trial, 17 returned to a verified roster and three required browser closure. A closed profile can leave an actor loaded on the server. Record which routes succeeded, verify full unload and identity, then recheck before reuse.
+
 ## Establish a repeatable baseline with SDCA
 
 1. **Standardize.** Pin the client digest, server revision, scripts, assets and settings. Save the plan and define the required coverage, timing limits and reset for each case. Separate cold starts from warm returns.
@@ -32,7 +56,7 @@ In 81 of 1,135 measurement intervals with the same panel selected, both that pan
 
 ## Keep several cases moving
 
-**Example for 30 slots.** Stage 60 ready cases. Refill to 60 below 45. Require the exact build, an eligible role, confirmed access and a tested reset that fits the remaining time. Recheck at dispatch. Adapt these example thresholds to measured consumption and preparation time.
+**Example for 30 slots.** With 30 cases assigned, keep 60 follow-ups ready. Refill each actor’s queue as a case retires. Require the exact build, an eligible role, confirmed access and a tested reset that fits the remaining time. Recheck at dispatch. Adapt these example thresholds to measured consumption and preparation time.
 
 * **One surface.** Assign one input writer. Start verified returning actors first. While one loads, select a ready actor, verify its identity and fresh HUD, perform one step and record the result. Rotate before idle timeout. Take a fresh counter baseline on return. End a visit on disconnect or an ambiguous HUD.
 * **Independent surfaces.** To try four groups of five, give each group its own isolated page, input owner, actors, queue, captures and receipts within the allocation. Start with two groups. Interleave distinct harmless inputs and check every other view for leakage. Four groups sharing one selected canvas still have one surface.

@@ -36,7 +36,9 @@ import [game observations](docs/WEB-WORLD.md) or
 [view coverage](docs/WEB-COVERAGE.md) from a trusted recorder.
 Use the [operations guide](docs/WEB-FLEET-OPERATIONS.md) to measure
 overlapping actions and verified cases per minute, diagnose delays and
-compare changes under the same quality checks.
+compare changes under the same quality checks. [Preview ready cases](docs/WEB-QUEUE.md)
+for each free input surface and [check chat drafts](docs/WEB-DRAFTS.md)
+against the frozen plan when frames advance slowly.
 
 The [Jira workflow](docs/TICKET-WORKFLOW.md) records ownership, publication
 and test evidence. Assign the ticket and confirm **In Progress** before
