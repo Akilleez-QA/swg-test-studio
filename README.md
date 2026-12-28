@@ -852,6 +852,27 @@ expanded track has 353 usable units, so both opens should request one unit
 of fill. A zero-width fill is expected in the narrow control with 241 usable
 units. These measurements are logical widths before rendering.
 
+## Check server waypoint commands
+
+Use a trusted dsrc checkout and a JDK with `javac` and `java` on the path.
+Review the checkout and toolchain first. This command compiles and runs
+selected source from the checkout with your privileges.
+
+```text
+python -m swg_test_studio.waypoint_commands --dsrc-checkout /path/to/dsrc
+```
+
+The check follows both Guild and City commands from their source table
+through the player hooks and registry handlers. It checks the rejection
+messages for players outside those groups. The default checks use test
+doubles for delivery and storage. Use `--table` with a candidate source
+table to compare registrations.
+
+For live testing, verify the effective mounted command table before logging
+in. A newer source table can be shadowed by an older asset. Try each route
+on a separate eligible character and compare the visible response with the
+one received by an unrelated observer.
+
 ## Verify and coverage limits
 
 ```text
