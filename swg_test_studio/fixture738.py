@@ -196,7 +196,17 @@ def step(root,state,job,folder,action,approval):
     if action=="arm":
         require(not state.get("armed738") and not any(folder.iterdir()),"One lifetime, one empty spool")
         doc=proof(root,job,approval,"arm",None,("original_owner","ordinary","scope_verified",
-            "loaded_build_verified","approved_rollback","no_pending_work","no_competing_session"))
+            "approved_rollback","no_pending_work","no_competing_session"))
+        staged = job["transitions"][0] if "window" in plan else {}
+        if "mounted_helper" in staged:
+            from .pull_board import verify
+            verify(root, staged["after"], {"evidence"})
+            require(observer and staged["generation"] == job["realm"]["generation"]
+                    and staged["mounted_helper"] == doc.get("mounted_helper") == plan["window"]["helper"]
+                    and doc.get("mount_verified") is True and doc.get("loaded_build_verified") is not True,
+                    "Arm only the verified mount for the one observed connection")
+        else:
+            require(doc.get("loaded_build_verified") is True, "Verify active build before arming")
         require(doc.get("source")==plan["fixture738"],"Wrong helper source")
         expiry=min(job["deadline"],plan["expires"],state["now"]+840)*1000
         require(expiry-now>=120000,"Insufficient verified window")
@@ -228,8 +238,15 @@ def step(root,state,job,folder,action,approval):
             if observer:
                 require(context.get("watch") and context.get("watching")==job["driver_owner"]["operation"],
                         "Wait for verified same-connection admission")
-            proof(root,job,approval,action,None,("session_matches","initialization_complete","space_verified",
+            doc=proof(root,job,approval,action,None,("session_matches","initialization_complete","space_verified",
                                                 "active_tables_verified","unchanged_inventory"))
+            if "window" in plan and "mounted_helper" in job["transitions"][0]:
+                # validate_chain just rechecked the exact arm.used digest, generation,
+                # original character, unmodified inventory baseline and live session.
+                require(observer and doc.get("loaded_build_verified") is True
+                        and doc.get("helper_ready_sha256") == context["watch"] == context["records"]["ready"],
+                        "Verify the running helper from this session before issue")
+                context["execution"] = dict(ready=context["watch"], arm=context["permits"]["arm"])
         if action=="checked":
             doc=proof(root,job,approval,action,context["tag"],("same_item","inspection_concluded",
                                         "no_transfer","no_mutation"))

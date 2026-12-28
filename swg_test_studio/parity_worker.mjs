@@ -219,6 +219,8 @@ input.on('line', line => {
       check(game.authorized)
       checking = true
       game.run(authorizeExamine).then(result => { if (!stopping) mark('interaction', result) }).catch(fail)
+    } else if (game?.banner636 && checking && !stopping && phase==='ready' && line.startsWith('banner636 ')) {
+      game.banner636(line.slice(10)).then(result=>{if(!stopping) mark('interaction',result)}).catch(fail)
     } else if (allow && !stopping && phase === 'ready' && line === 'examine738') {
       allow()
     } else if (game?.step && !stopping && phase === 'ready' && !challenge && line.startsWith('step ')) {

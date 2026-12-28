@@ -8,6 +8,9 @@ from .store import read_json
 
 OPERATIONS = {
     "key": "out", "pin": "path", "preview": "", "init": "expect", "rehearsal": "",
+    "arm-636": "id attempt directory",
+    "protocol-banner": "id attempt directory library exchange",
+    "prepare-636": "id attempt directory base out",
     "prepare-738": "id attempt directory base out", "fixture-738": "id attempt directory step",
     "bind-738": "id attempt slot directory", "rollback-proof": "id attempt file", "begin-change": "id attempt file", "end-change": "id attempt file",
     "review-change": "id attempt expect reason",
@@ -60,20 +63,22 @@ def execute(args):
                                 reason=getattr(args,"reason",None))
         except (KeyError, OSError, UnicodeError, TypeError, IndexError):
             raise ValueError("Exit evidence or protected membership unavailable. Preserve the hold.") from None
-    if action in ("protocol-observe","protocol-terminal"):
+    if action in ("protocol-observe","protocol-terminal","protocol-banner"):
         from .protocol_read import run
         try:
             return run(board,args.actor,args.key_file,args.id,args.attempt,args.directory,
-                       args.library,terminal=action=="protocol-terminal")
+                       args.library,terminal=action=="protocol-terminal",exchange=getattr(args,"exchange",None))
         except (KeyError, OSError, UnicodeError, TypeError):
             raise ValueError("Protocol prerequisites or cleanup unavailable. Preserve this attempt.") from None
-    if action in ("prepare-738", "fixture-738", "bind-738", "slot-proof"):
+    if action in ("arm-636", "prepare-636", "prepare-738", "fixture-738", "bind-738", "slot-proof"):
         try:
             if action == "slot-proof":
                 return pull.operate(board, args.actor, args.key_file, action,
                                     data=dict(directory=args.directory, slot=args.slot))
-            if action == "prepare-738":
+            if action in ("prepare-636","prepare-738"):
                 data = dict(directory=args.directory, base=args.base, out=args.out)
+            elif action=="arm-636":
+                data=dict(directory=args.directory)
             elif action == "fixture-738":
                 data = dict(folder=args.directory, action=args.step,
                             approval=read_json(args.proof) if args.proof else None)

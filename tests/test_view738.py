@@ -51,11 +51,17 @@ class Observe(unittest.TestCase):
             driver_claim.extend_item(self.lease,a,"one","33","22")
 
     def test_same_connection_evidence_and_settlement(self):
+        self.observe(False)
+
+    def test_lazy_mount_proves_execution_on_the_only_connection(self):
+        self.observe(True)
+
+    def observe(self, mounted):
         node = shutil.which("node")
         if not node or int(subprocess.check_output([node, "-p", "process.versions.node.split('.')[0]"])) < 24:
             self.skipTest("Synthetic Node modules need Node 24+")
         f,s,p = self.f,self.s,self.root
-        f.session(node=s.file("procedures/view.json",manifest()),temporary=True)
+        f.session(node=s.file("procedures/view.json",manifest()),temporary=True,mounted=mounted)
         j = f.actor
         with self.assertRaises(ValueError):
             f.perform("watch")  # No driver.
@@ -145,10 +151,26 @@ class Observe(unittest.TestCase):
         f.receipt("ready")
         with self.assertRaises(ValueError):
             f.perform("issue")
-        f.perform("watch")
+        if mounted:
+            used=f.spool/"arm.used"
+            actual=used.read_text()
+            used.write_text("0"*64)
+            with self.assertRaisesRegex(ValueError,"consumption"):
+                f.perform("watch")
+            used.write_text(actual)
+        watch=f.perform("watch")
         wait("watching738")
+        execution={}
+        if mounted:
+            for extra in ({},dict(loaded_build_verified=True,helper_ready_sha256="9"*64)):
+                with self.assertRaisesRegex(ValueError,"running helper"):
+                    f.perform("issue",session_matches=True,initialization_complete=True,space_verified=True,
+                              active_tables_verified=True,unchanged_inventory=True,**extra)
+                self.assertFalse((f.spool/"issue.permit").exists())
+                (s.root/f'evidence/{j["attempt"]}/issue.json').unlink()
+            execution=dict(loaded_build_verified=True,helper_ready_sha256=watch["ready"])
         f.perform("issue",session_matches=True,initialization_complete=True,space_verified=True,
-                  active_tables_verified=True,unchanged_inventory=True)
+                  active_tables_verified=True,unchanged_inventory=True,**execution)
         f.change_helper("restore",reject=True)
         f.receipt("issued")
         tag=f.perform("inspect")["item_tag"]

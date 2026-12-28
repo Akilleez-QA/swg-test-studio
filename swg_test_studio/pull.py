@@ -20,7 +20,7 @@ RELEASE = ("sessions_closed", "saved_or_unchanged", "actors_restored",
            "items_restored", "input_released", "setup_restored", "leases_clear")
 MANAGEMENT = {"close-ticket", "detach", "roster", "extend", "review-change", "assign", "idle", "withdraw", "authorize", "configure", "pause", "resume", "ready", "block",
               "collect", "recover", "hold", "unhold", "advance"}
-WORK = {"checkpoint", "attest-exit", "protocol-spec", "protocol-launch", "protocol-check", "slot-proof", "prepare-738", "fixture-738", "bind-738", "rollback-proof", "begin-change", "end-change", "claim", "start", "heartbeat", "finish", "abandon", "reconcile", "node-launch", "node-ended", "node-proof", "node-check", "node-738", "fault", "hold-proof", "inspect-service", "refresh", "switch"}
+WORK = {"arm-636", "prepare-636", "checkpoint", "attest-exit", "protocol-spec", "protocol-launch", "protocol-check", "slot-proof", "prepare-738", "fixture-738", "bind-738", "rollback-proof", "begin-change", "end-change", "claim", "start", "heartbeat", "finish", "abandon", "reconcile", "node-launch", "node-ended", "node-proof", "node-check", "node-738", "fault", "hold-proof", "inspect-service", "refresh", "switch"}
 
 
 def message(value):
@@ -522,6 +522,12 @@ def process(root, con, state, actor, action, key, data, expected, attempt, reaso
     job = jobs[key]
     if action == "show":
         return job
+    if action == "arm-636":
+        from .banner636 import arm
+        return arm(root,state,actor,job,attempt,data["directory"])
+    if action == "prepare-636":
+        from .banner636 import prepare
+        return prepare(root,state,worker,job,attempt,**data)
     if action == "checkpoint":
         require(job["status"] == "running" and job["tester"] == actor and job["attempt"] == attempt
                 and job["plan"]["kind"] in service.PLAY and not job["world"]
@@ -609,6 +615,8 @@ def process(root, con, state, actor, action, key, data, expected, attempt, reaso
                 "Not the current Node supervisor")
         if data["clean"] is True:
             job["driver_active"] = False
+            if job.get("arm636"):
+                job["banner_result"]=data["banner"]
             if job.get("admitting"):
                 job["admitted"] = data["owner"]["operation"] if data["passed"] is True else None
                 job["checked"] = None

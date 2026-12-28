@@ -77,6 +77,14 @@ class FixtureTests(unittest.TestCase):
         if action=="stage":
             fields.update(source=j["plan"]["fixture738"],loaded_helper="2"*64)
             wrong=s.proof(j,"wrongclass",**dict(fields,loaded_helper="f"*64))
+            if self.mounted:
+                fields["mounted_helper"]=fields.pop("loaded_helper")
+                fields["mount_verified"]=True
+                for i,change in enumerate((dict(mounted_helper="9"*64),dict(mount_verified=False),
+                                           dict(loaded_helper="2"*64))):
+                    bad=s.proof(j,"badmount"+str(i),**dict(fields,**change))
+                    with self.assertRaises(ValueError):
+                        s.call("W8","end-change",CASE,attempt=token,data=bad)
         else:
             fields.update(original_class_restored=True,temporary_files_removed=True,
                           original_configuration_restored=True)
@@ -94,7 +102,8 @@ class FixtureTests(unittest.TestCase):
             live=s.proof(j,"staged",**dict(decision["target"],generation=gen,started_utc=stamp))
             self.actor=s.call("W8","refresh",CASE,attempt=token,data=live)
 
-    def session(self, node=None, temporary=False):
+    def session(self, node=None, temporary=False, mounted=False):
+        self.mounted=mounted
         from unittest.mock import patch
         from swg_test_studio import fixture738
         from swg_test_studio.pull_board import sha
@@ -151,7 +160,8 @@ public class base_player {
         self.spool=self.private/("studio738-"+compiled["scope"])
         self.spool.mkdir(mode=0o700)
         self.perform("arm",source=compiled["source"],original_owner=True,ordinary=True,scope_verified=True,
-                     loaded_build_verified=True,approved_rollback=True,no_pending_work=True,no_competing_session=True)
+                     approved_rollback=True,no_pending_work=True,no_competing_session=True,
+                     **(dict(mounted_helper="2"*64,mount_verified=True) if mounted else dict(loaded_build_verified=True)))
         self.prefix=(self.spool/"arm.permit").read_text()
         self.tick=int(self.prefix.split()[3])-840000
         self.session_id="0123456789abcdef"*2

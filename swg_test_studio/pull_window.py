@@ -1,22 +1,39 @@
-"""One held outpost replay or single temporary bandolier helper deployment.
+"""Scoped, reversible operations on the one shared service.
 
 The worker performs the approved procedure. The queue checks authority,
 observations and transitions. No launch commands or game messages are produced.
 """
 from . import pull_realm as service
 from .fixture738 import CASE as ITEM_CASE
+from . import banner636
 from .model import exact
 from .pull_board import fingerprint, hex_digest, require, verify
 from .store import read_json
 
 CASE = "W5-1185-outpost"
 STEPS = ("stage", "reload", "restore")
+THEED = "W4-426-theed-strafe"
+THEED_APPROVAL = "ed49fba2bcd8bda732aceb62a6c0441f3a70f3765f6097671e51678cef8d0333"
+THEED_SCENES = "590c091e6e85d287e0dbebc7f77a2227b1ea22c44ae55711f09657fe7e71c516"
+ITEMS = (ITEM_CASE, banner636.CASE)
+
+
+def theed_inputs(root, plan):
+    window = plan["window"]
+    ref = verify(root, window["scene_pins"], {"evidence"})
+    require(ref["sha256"] == THEED_SCENES and window["approval"]["sha256"] == THEED_APPROVAL,
+            "Use the approved Theed pair and W2's verified inverse")
+    pins = read_json(root / ref["path"])
+    require(pins["id"] == THEED and pins["tester"] == "W2"
+            and pins["rollback"] == pins["exact_inverse"]
+            and pins["scenes"] == ["naboo", "tatooine"], "Wrong Theed setup")
+    return pins
 
 
 def shared(job):
     """A window owns changes, not every connection to the accepted realm."""
     plan = job.get("plan", {})
-    scoped = job.get("id") in (CASE, ITEM_CASE) and "window" in plan
+    scoped = job.get("id") in (CASE, THEED, *ITEMS) and "window" in plan
     planned = plan.get("kind") == "maintenance" and not job.get("service_check")
     return ((scoped or planned) and plan["world"]
             and not job.get("pending") and job["status"] in ("ready", "assigned", "claimed", "running"))
@@ -88,7 +105,18 @@ def validate(root, state, job, plan):
             and plan.get("generation") == job.get("initial_generation", state["realm"]["generation"]),
             "Need the named worker and current original service")
     window = plan["window"]
-    if item:
+    if job["id"] == THEED:
+        exact(window, ("target", "approval", "rollback", "scene_pins"), "Theed pair window")
+        require(plan["kind"] == "gui" and plan["designated"] == "W2" and plan["surface"]
+                and "protocol" in plan["requires"] and not plan.get("sequence")
+                and sorted(plan["roles"].values()) == [["legacy-a"], ["legacy-b"]]
+                and {"tieDefender426", "groundControl426"} <= set(plan["resources"])
+                and plan["scenes"] == ["naboo"], "Require the approved pilot and ground pair")
+    elif job["id"] == banner636.CASE:
+        exact(window, ("target", "approval", "rollback", "helper","source"), "one banner window")
+        banner636.scope(state,job,plan)
+        hex_digest(window["helper"])
+    elif item:
         require(plan["kind"] == "node" and "fixture738" in plan and not plan.get("sequence")
                 and not plan["surface"], "Only the single approved Node item session")
         exact(window, ("target", "approval", "rollback", "helper"), "temporary item helper")
@@ -102,7 +130,14 @@ def validate(root, state, job, plan):
     target = window["target"]
     exact(target, service.BASE, "window target")
     service.validate_setup(target)
-    if item:
+    if job["id"] == THEED:
+        pins = theed_inputs(root, plan)
+        original = service.baseline(state["setup"])
+        require(original["scenes"] == ["tatooine"] and original["setup"] == pins["rollback"]["options"]
+                and target == dict(original, scenes=pins["scenes"], setup=pins["proposed"]["options"]),
+                "Change only the pinned scene inputs on the existing service")
+        return
+    if job["id"] in ITEMS:
         require(target["realm"] == state["setup"]["realm"]
                 and target["scenes"] == state["setup"]["scenes"] and "tatooine" in target["scenes"],
                 "Only the temporary helper on the same realm and scenes")
@@ -143,7 +178,7 @@ def before(root, state, job, ref):
             all(doc.get(k) is True for k in (*service.CHECKS, "drained", "rollback_verified",
                                             "actors_ordinary", "sessions_closed")),
             "Verify effective generation, rollback, ordinary state and full drain")
-    item = job["id"] == ITEM_CASE
+    item = job["id"] in ITEMS
     if item:
         require(not job["driver_active"], "Cannot change service while the client is active")
         context = job.get("temporary738")
@@ -151,7 +186,13 @@ def before(root, state, job, ref):
             require(context["next"] == "complete" or "issue" not in context["permits"],
                     "Finish the actual issued item before changing service")
     early = doc.get("rollback_only") is True
-    if stage != "stage" and not item:
+    if job["id"] == THEED:
+        pins = theed_inputs(root, job["plan"])
+        require(doc.get("scene_inputs") == pins["rollback" if stage == "stage" else "proposed"]
+                and doc.get("bindings") == job["bindings"], "Check both actual Theed inputs and actors")
+        if stage == "restore" and job.get("checked"):
+            job["theed_refresh"] = job["checked"]
+    elif stage != "stage" and not item:
         require(job.get("checked") or early, "Verify playable phase before requesting its next transition")
         require(doc.get("switch_count") == len(job["switches"]) and
                 doc.get("bindings") == job["bindings"], "Wrong sequential actor or step")
@@ -190,11 +231,27 @@ def after(root, state, job, ref):
         require(doc["generation"] not in {job["initial_generation"],
                     *(t["generation"] for t in job["transitions"])},
                 "Need a genuinely new, non-replayed process generation")
-    if job["id"] == ITEM_CASE:
+    if job["id"] == THEED:
+        pins = theed_inputs(root, job["plan"])
+        require(doc.get("scene_inputs") == pins["proposed" if action == "stage" else "rollback"]
+                and (action != "restore" or doc.get("original_configuration_restored") is True),
+                "Verify the exact options and launch guard after the change")
+    elif job["id"] in ITEMS:
         if action == "stage":
-            require(doc.get("loaded_helper") == job["plan"]["window"]["helper"]
-                    and doc.get("source") == job["plan"]["fixture738"],
-                    "Wrong loaded single-item helper or source")
+            plan = job["plan"]
+            source = plan["fixture738"] if job["id"] == ITEM_CASE else plan["window"]["source"]
+            helper = plan["window"]["helper"]
+            require(doc.get("source") == source, "Wrong helper source")
+            if "mounted_helper" in doc:
+                # A new process may not load the player script until login.
+                # Record the mount only. The player must prove execution before issue.
+                require(job["tester"] == plan["designated"] and doc["generation"] != pending["previous"]
+                        and doc["mounted_helper"] == helper and doc.get("mount_verified") is True
+                        and "loaded_helper" not in doc and doc.get("loaded_build_verified") is not True,
+                        "Verify the exact mount, without claiming a loaded class")
+                pending["mounted_helper"] = helper
+            else:
+                require(doc.get("loaded_helper") == helper, "Wrong loaded single-item helper")
         else:
             require(doc.get("original_configuration_restored") is True and
                     doc.get("original_class_restored") is True and doc.get("temporary_files_removed") is True,
@@ -221,7 +278,7 @@ def review(root, state, job, digest, reason):
     realm = dict(target(job, action), generation=pending["generation"], instance=state["instance"],
                  observed=pending["observed"], receipt=pending["after"])
     job["transitions"].append(dict(pending,review=reason))
-    after_stage = "restore" if job["id"] == ITEM_CASE else "reload"
+    after_stage = "reload" if job["id"] == CASE else "restore"
     job.update(pending=None, realm=realm, phase={"stage":after_stage,"reload":"restore","restore":"done"}[action])
     state.update(realm=realm, fault=None)
     if action == "restore":
@@ -234,7 +291,17 @@ def complete(root, job, outcome):
     if outcome in ("blocked", "aborted") and not job["pending"] and not job["transitions"]:
         return
     require(job["phase"] == "done" and not job["pending"], "Continuous hold until baseline verified")
-    if job["id"] == ITEM_CASE:
+    if job["id"] == THEED:
+        require([r["action"] for r in job["transitions"]] == ["stage", "restore"],
+                "Both Theed scene changes required")
+        if outcome in ("pass", "fail"):
+            require(job.get("theed_refresh"), "No playable Theed observation")
+            verify(root, job["theed_refresh"], {"evidence"})
+    elif job["id"] in ITEMS:
+        if job["id"] == banner636.CASE and outcome == "pass":
+            record=job.get("banner_result",{})
+            require(record.get("restored") is True and record.get("menu111")=="absent",
+                    "Only a real negative nonmayor radial with exact restoration can pass")
         require([r["action"] for r in job["transitions"]] == ["stage", "restore"]
                 and not job["driver_active"], "Incomplete helper rollback")
     elif outcome == "pass":

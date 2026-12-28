@@ -13,7 +13,7 @@ dependencies = []
 swg-tests = "swg_test_studio.cli:main"
 
 [tool.setuptools.package-data]
-"*" = ["*.json", "*.mjs", "*.swift", "*.cpp", "*.h", "*.java"]
+"*" = ["*.json", "*.mjs", "*.swift", "*.cpp", "*.h", "*.java", "*.java.inc"]
 
 [tool.setuptools.packages.find]
 include = ["swg_test_studio*", "devtools", "devtools.*"]

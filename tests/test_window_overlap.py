@@ -12,7 +12,15 @@ from swg_test_studio.pull_board import fingerprint
 from swg_test_studio import pull_window, pull_realm as service
 
 
-class StableRealm(unittest.TestCase):
+class NamedWorker(unittest.TestCase):
+    def start(self,who,key):
+        s=self.s
+        token=s.assign(who,key)["attempt"]
+        s.call(who,"claim",key,attempt=token)
+        return s.call(who,"start",key,attempt=token)
+
+
+class StableRealm(NamedWorker):
     def setUp(self):
         tmp=tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
@@ -31,12 +39,6 @@ class StableRealm(unittest.TestCase):
         self.owner=s.call("W2","refresh",self.key,attempt=self.owner["attempt"],
                           data=s.proof(self.owner,"stable",**self.fresh))
         self.setup=realm["setup"]
-
-    def start(self,who,key):
-        s=self.s
-        token=s.assign(who,key)["attempt"]
-        s.call(who,"claim",key,attempt=token)
-        return s.call(who,"start",key,attempt=token)
 
     def before(self,phase):
         j=self.owner
@@ -153,3 +155,71 @@ class StableRealm(unittest.TestCase):
         with ThreadPoolExecutor(2) as pool:
             winners=list(pool.map(race,[lambda:self.begin("reload",before),lambda:s.assign("W7","W6-holiday-vendor")]))
         self.assertEqual(sum(winners),1)
+
+
+class TheedWindow(NamedWorker):
+    def test_only_the_named_pair_holds_the_two_actors_during_shared_play(self):
+        from swg_test_studio import pull_rehearsal
+        conf=pull_rehearsal.setup()
+        for alias, original in (("legacy-a","alpha"),("legacy-b","delta")):
+            conf["slots"][alias]=conf["slots"].pop(original)
+        with tempfile.TemporaryDirectory() as tmp, patch.object(pull_rehearsal,"setup",return_value=conf):
+            s=Sandbox(tmp)
+            key=pull_window.THEED
+            prior=dict(launch_guard="a"*64,options=conf["setup"])
+            new=dict(launch_guard="c"*64,options="d"*64)
+            scenes=["naboo","tatooine"]
+            pins=s.file("evidence/prepared/scene-pins.json",dict(id=key,tester="W2",rollback=prior,
+                         exact_inverse=prior,proposed=new,scenes=scenes))
+            original=s.call("W1","status")["realm"]
+            approval=s.file("approvals/theed.md","Consent and one nonlethal duel")
+            target=dict(service.baseline(original),scenes=scenes,setup=new["options"])
+            window=dict(approval=approval,rollback=s.procedure,scene_pins=pins,target=target)
+            with patch.object(pull_window,"THEED_APPROVAL",approval["sha256"]), \
+                 patch.object(pull_window,"THEED_SCENES",pins["sha256"]):
+                roles=dict(first=["legacy-a"],second=["legacy-b"])
+                ready=s.request(key,kind="gui",surface="left",world=True,designated="W2",scenes=["naboo"],
+                    resources=["tieDefender426","groundControl426"],roles=roles,requires=["protocol"],
+                    interaction="Observe movement against consenting ground player",
+                    necessity="Both roles must be in combat at the same time",window=window)
+                for changed in (dict(designated="W3"),dict(roles=dict(roles,second=["beta"])),
+                                dict(window=dict(window,target=dict(target,scenes=list(reversed(scenes)))))):
+                    with self.assertRaises(ValueError):
+                        s.call("W1","ready",key,expected=str(ready["version"]),data=dict(ready["plan"],**changed))
+                self.s=s
+                j=self.start("W2",key)
+                self.assertEqual(j["bindings"],dict(first="legacy-a",second="legacy-b"))
+                t=j["attempt"]
+                with self.assertRaises(ValueError):
+                    s.call("W2","refresh",key,attempt=t,data=s.proof(j,"early"))
+                for phase,inputs,expected in [("stage",prior,new),("restore",new,prior)]:
+                    before=s.proof(j,phase+"0",phase=phase,drained=True,rollback_verified=True,
+                        actors_ordinary=True,sessions_closed=True,bindings=j["bindings"],scene_inputs=inputs,
+                        generation=j["realm"]["generation"],**dict.fromkeys(service.CHECKS,True))
+                    if phase=="restore":
+                        with self.assertRaisesRegex(ValueError,"W6-unrelated"):
+                            s.call("W2","begin-change",key,attempt=t,data=before)
+                        s.finish(other)
+                    change=s.call("W2","begin-change",key,attempt=t,data=before)
+                    stamp="2026-01-0"+("2" if phase=="stage" else "3")+"T00:00:00Z"
+                    live=dict(change["target"],started_utc=stamp,generation=fingerprint([original["instance"],stamp]))
+                    facts=dict(**live,phase=phase,action=phase,previous=change["previous"],
+                               local_only=True,guards_checked=True,original_configuration_restored=True)
+                    wrong=s.proof(j,phase+"wrong",scene_inputs=inputs,**facts)
+                    with self.assertRaisesRegex(ValueError,"launch guard"):
+                        s.call("W2","end-change",key,attempt=t,data=wrong)
+                    proof=s.proof(j,phase+"1",scene_inputs=expected,**facts)
+                    s.call("W2","end-change",key,attempt=t,data=proof)
+                    s.call("W1","review-change",key,attempt=t,expected=proof["sha256"],reason="Actual inputs")
+                    if phase=="stage":
+                        j=s.call("W2","refresh",key,attempt=t,data=s.proof(j,"fresh",**live))
+                        for label,slot in [("pilot","legacy-a"),("ground","legacy-b"),("unrelated","beta")]:
+                            s.request("W6-"+label,kind="protocol",roles={"actor":[slot]},setup=new["options"])
+                            if slot!="beta":
+                                with self.assertRaises(ValueError):
+                                    s.assign("W3","W6-"+label)
+                        other=self.start("W3","W6-unrelated")
+                        other=s.call("W3","refresh",other["id"],attempt=other["attempt"],
+                                     data=s.proof(other,"peer",**live))
+                self.assertEqual(s.finish(j)["status"],"submitted")
+                self.assertEqual(service.baseline(s.call("W1","status")["realm"]),service.baseline(original))

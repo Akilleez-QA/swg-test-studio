@@ -217,7 +217,7 @@ The direct datapad slot and the owner's packed equipment are checked against the
 
 The command counts visible and reachable builder terminals. It requires one reachable in the same coordinate frame within the client's six-metre use limit, with enabled server-notified Use. It recognizes only the matching Test Center Terminal list, Ships and Ship Chassis. On the final list it records the exact Factionless YT-2400 listing and can send only Cancel. Record chassis.pages, yt2400 and cancel_sent. An unavailable page, absent local terminal or unresolved datapad is a limitation. Cancellation sent does not imply server acknowledgement. The adapter cannot move, accept a grant, convert, equip, trade or delete items. Submit the observations with ordinary logout and exit.
 
-For SWG-636 the ordinary static-item handler writes a character flag even if issuance fails. A later item deletion cannot undo this write. No reversible builder issuance or deletion is enabled. A noncitizen baseline alone does not prove presence in the correct isolated test city. Do not repeat a baseline to substitute for the nonmayor interaction.
+For SWG-636 the ordinary static-item handler writes a character flag even if issuance fails. A later item deletion cannot undo this write. Leave the builder untouched. The separate [one-banner procedure](#swg-636-and-swg-518-outside-city-nonmayor-control) uses only the approved temporary helper. A noncitizen baseline alone does not prove presence in the correct isolated test city. Do not repeat a baseline to substitute for the nonmayor interaction.
 
 ## Submission and next phase
 
@@ -256,3 +256,47 @@ Repeat the following protocol for phase stage, then reload, then restore. All pi
 ## Single-item maintenance window
 
 For W3-738-bandolier use the [one-session procedure](SWG738.md#temporary-helper-on-the-same-service). One designated tester keeps ownership from installing the exact temporary class through the normal logout and replacement of the original files. No Endor reload or second player is part of this case.
+
+## Reversible ticket procedures
+
+The original request and its authenticated requester stay the same through preparation and play. A setup result cannot be advanced by ordinary chat feedback. Keep the existing scope and any explicit holds. Apply the [normal acknowledgement and advance procedure](#submission-and-next-phase) before W1 assigns a later phase. No helper may run from a setup assignment.
+
+For either of the two cases below, use the current original setup and generation with the designated tester, world true, no sequence and node null. The tester needs maintenance and world capabilities plus the capabilities for the actual clients. Pin both approval and rollback under their normal board directories. Hold only the declared resources during stable play. These are two separate temporary changes on one service. A banner change must start from the original class, never a bandolier candidate.
+
+1. After claim and start, perform **stage** using the shared before and after fields and begin-change, end-change and review-change commands described above. Coordinate only the actual transition. Notify all testers before a stop and when the server accepts play. Once W1 accepts the generation, compatible clients can work while this case continues. The designated tester uses refresh before the scoped interaction.
+2. Preserve the current attempt through gameplay. A second restart in the future does not reserve clients now. Return only the test changes. Before **restore**, finish the scoped client operations and coordinate actual connected peers. Use the same transition commands, verify a new generation on the original service and leave it running. There is no intervening reload, operator switch or new test assignment.
+3. Report against the original baseline and tie actual observations to the staged generation. W1 reviews and returns the result to the original requester. Missing observations remain inconclusive. Keep any actual unresolved changes protected. Do not repeat a spent action.
+
+### SWG-636 and SWG-518 outside-city nonmayor control
+
+**Preparation.** For W7-636-city-banners, W3 can prepare once in its designated preflight with the protected original beta profile, the specific A1851 approval and the stock player source. Keep the private output outside both the repository and board. The source hash and scope identify that one copy. Never repeat an existing preparation.
+
+```sh
+pull prepare-636 --id W7-636-city-banners --attempt "$PREPARATION" \
+  --directory "$BETA_DIRECTORY" --base "$STOCK_PLAYER" --out "$PRIVATE_BUILD/base_player.java"
+```
+
+Compile and compare only within approved isolated tooling. The template keeps the production city handler intact. It uses one disposable item_pgc_jedi_banner in the original actor's direct inventory and a temporary reservation at the unchanged outdoor position. The server rechecks actual city lookup, mayor status, buildability, ordinary state, isolation within 32 metres, Test Center flag and inventory. No move, real city mutation, privilege, menu selection, other item grant or permanent marker is authorized.
+
+**Play.** W3 uses kind protocol, one registered role with only beta, scenes ["tatooine"], surface null and resources banner636, betaSite636 and the same shared player class resource as SWG-738. Window has exactly target, approval, rollback, source and helper. Source and helper are the approved generated source and class SHA-256 values. The target preserves the original five service fields. Supply source and loaded_helper after stage if independently loaded. If the new process loads only on attachment, supply mounted_helper and mount_verified true instead and retain the actual mount evidence. No ordinary protocol-observe invocation or pre-existing banner input is part of this procedure.
+
+Use an empty owned 0700 directory named studio636-SCOPE on both sides, where SCOPE is the preparation scope. Use the approved operator mirror with exact private 0600 bytes, one write per file. Outbound files are arm.permit, issue.permit and remove.permit. Inbound files are arm.used, ready.receipt, issue.used, new-id.receipt, issued.receipt, absent.receipt and any hold. Never infer a receipt from a permit or disclose its raw contents. After refresh, arm and wait for confirmed delivery of the arm permit before the one client connection.
+
+```sh
+set +x
+ID=W7-636-city-banners
+pull arm-636 --id "$ID" --attempt "$TOKEN" --directory "$SPOOL"
+# Verify mirror delivery before the next command.
+pull protocol-banner --id "$ID" --attempt "$TOKEN" --directory "$BETA_DIRECTORY" \
+  --library "$PINNED_CLIENT_LIBRARY" --exchange "$SPOOL"
+```
+
+Keep the mirror operating through removal. The supervisor requires actual arm consumption, a fresh server receipt and the matching direct inventory on the same client before issue. The issue marker and returned ID must match. Only that newly observed Jedi banner may receive one radial request. An enabled Inspect and a correlated response without menu type 111 establish the negative observation. Never equate a timeout, invalid response or disabled entry with absence. Capture any offered command as observed without selecting it. The supervisor requests removal even on a missed response. The helper also has a 45-second fallback for the same unchanged item while connected. Require the later authoritative absence, original inventory and space, unchanged site and ordinary exit. A hold or conflicting item state requires preserving the assignment. Never broaden the deletion or issue another item. For restoration verify original_class_restored, original_configuration_restored and temporary_files_removed. This outside-city control cannot prove an in-city, mayor or capacity result.
+
+### SWG-426 Theed duel
+
+For W4-426-theed-strafe, W2 needs kind gui, the registered Windows surface and protocol in requires. Use the two exact interaction and necessity sentences from A1848 in the approved amendment and plan. Bind distinct registered roles to legacy-a for the pilot and legacy-b for the consenting ground opponent. Reserve tieDefender426, groundControl426 and the actual shared pilot and ship aliases. The new plan requires scenes ["naboo"]. The target uses the approved options digest and ordered scenes ["naboo","tatooine"] on the original endpoint, build and realm.
+
+Window contains exactly target, approval, rollback and scene_pins. Use W2's immutable verified scene-pins.json under evidence for the same case. Both before observations include the exact bindings. Include actual scene_inputs with options and launch_guard hashes in each transition observation. They match rollback before stage, proposed after stage and before restore, then rollback after restore. Confirm original_configuration_restored at the end.
+
+The queue binds the clients together. W2 operates the matched Windows client and an independent approved ordinary ground channel. Confirm ordinary eligibility, actual consent, current hull, target, authority, safe nonlethal bound and a normal accepted duel before the one permitted strafe. Correlate pilot frames and movement with the ground observation and actual combat. End the duel, land and pack the ship, restore both actors and exit. If any required condition is unavailable, stop safely and report only observations obtained. No automatic firing, new spawn, grant, settings change, duplicate shot or first-launch repeat.

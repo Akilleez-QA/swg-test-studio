@@ -65,3 +65,41 @@ test('No non-notifying use, stale, reordered or uncorrelated terminal actions',a
    assert.deepEqual(sent,['expiry','disabled','nonotify'].includes(reason)?[]:['2'])
  }
 })
+
+import { ordinary } from '../swg_test_studio/protocol_read.mjs'
+test('the one new Jedi banner must stay in the watched bag and use the same fresh menu',async()=>{
+  class Index extends Map {
+    constructor(resolve) { super(); this.resolve=resolve }
+    children(parent){ return [...this.values()].filter(row=>row.parent===parent) }
+    apply(e){ this.set(e.id,{...e,ready:true,template:this.resolve(e.template)}) }
+  }
+  for(const scenario of ['offered','wrongBag','retired','oldMenu','existing','wrongTemplate']) {
+    const task={mode:'city',fixture636:true,attempt:'sample',expires:Date.now()/1000+20}
+    const client=ordinary(task,'1',Index,{opcode:x=>x})
+    const spawn=(id,parent,template,present=true)=>client.receive({type:'object',present,id,parent,template})
+    const jedi='object/tangible/furniture/decorative/shared_banner_jedi.iff'
+    spawn('1','0','player')
+    spawn('2','1','object/tangible/inventory/shared_character_inventory.iff')
+    if(scenario==='existing') spawn('3','2',jedi)
+    const sent=[]
+    client.bind({menu:(id,sequence)=>{
+      sent.push(id)
+      const entries=[7,111].map((type,n)=>({item:n+1,parent:0,type,flags:1,label:''}))
+      client.receive({type:'menu',id,sequence,entries})
+    }})
+    const watch=await client.run()
+    if(scenario==='existing') {
+      assert.equal(watch.watching,null)
+      await assert.rejects(client.banner636('3'))
+      continue
+    }
+    assert.equal(watch.actor_ready,true)
+    if(scenario==='retired') spawn('3','2',jedi,false)
+    if(scenario==='oldMenu') client.receive({type:'menu',id:'3',sequence:1,entries:[]})
+    spawn('3',scenario==='wrongBag'?'9':'2',scenario==='wrongTemplate'?'different':jedi)
+    const response=await client.banner636('3')
+    assert.equal(response.menu111,scenario==='offered'?'enabled':'unknown')
+    assert.deepEqual(sent,scenario==='offered'?['3']:[])
+    await assert.rejects(client.banner636('3'))
+  }
+})

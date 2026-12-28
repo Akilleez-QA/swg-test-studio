@@ -72,6 +72,7 @@ export function ordinary(task, actor, Index, {Reader,opcode}, sui) {
   const exact=id=>!retired.has(id) && live(entities.get(id))
   const bound=()=>!stopped && exact(actor) && Date.now()<task.expires*1000
   const mark=id=>createHash('sha256').update(task.attempt+':'+id).digest('hex')
+  let watched, prior, sampled=false
   let packed, invalidPad=false, terminal, contact, menuEntries
   const interactive = task.mode==='ship' && task.terminal===true
   function raw(packet) {
@@ -175,10 +176,30 @@ export function ordinary(task, actor, Index, {Reader,opcode}, sui) {
     },
     stop(){stopped=true; terminal?.stop(); active?.end()},
     ready:bound,valid:bound,
+    async banner636(id){
+      need(task.fixture636 && watched && !sampled && /^\d{1,19}$/.test(id))
+      sampled=true
+      const allowed=()=>bound() && container('inventory')===watched && !prior.has(id) &&
+         !retired.has(id) && !oldMenus.has(id)
+      const until=Date.now()+7500
+      while (allowed() && !exact(id) && Date.now()<until) await new Promise(done=>setTimeout(done,40))
+      const target=entities.get(id)
+      const held=()=>target?.template==='jedi' && target.parent===watched.id &&
+                     container('inventory')===watched && !prior.has(id)
+      const answer=allowed() && held() && exact(id) ? await menu(target,held) : 'unknown'
+      return {menu111:answer,tag:mark(id),actor_ready:!!bound()}
+    },
     async run(){
       need(!used && bound() && send)
       used=true
       const bag=container('inventory'),pad=interactive ? datapad() : container('datapad')
+      if(task.fixture636) {
+        if(task.mode!=='city' || !bag || children(bag.id).some(o=>o.template==='jedi'))
+          return {watching:null,actor_ready:false}
+        watched=bag
+        prior=new Set([...entities.values()].map(o=>o.id))
+        return {watching:mark(bag.id),actor_ready:true}
+      }
       const visible=bag?children(bag.id):[]
       const result={mode:task.mode,inventory:bag?visible.length:'unknown'}
       if(task.mode==='city') {
