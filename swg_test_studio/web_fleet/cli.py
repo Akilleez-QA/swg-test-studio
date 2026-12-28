@@ -28,12 +28,15 @@ def register(commands):
     task.add_argument("--expected-sha", help="Expected full WASM digest")
     for verb, help_text, schema in (
         ("activity", "Measure verified in-game actions, overlap and queue delays offline", "swg-activity-v1"),
+        ("drafts", "Review command drafts and input ownership offline", "swg-drafts-v1"),
         ("queue", "Preview the next runnable case on each free input surface offline", "swg-queue-v1"),
     ):
         task = verbs.add_parser(verb, help=help_text)
         task.add_argument("recording", type=Path, help=f"One {schema} JSON record")
         task.add_argument("--expected-sha", required=True, help="Full WASM SHA-256 pinned before dispatch")
         task.add_argument("--expected-run", required=True, help="Fresh 32-digit lowercase hex nonce pinned before dispatch")
+        if verb == "drafts":
+            task.add_argument("--plan", required=True, type=Path, help="Independent swg-draft-plan-v1 case list")
     task = verbs.add_parser("compare", help="Compare repeated real single-host runs")
     task.add_argument("reports", type=Path, nargs="+")
     task.add_argument("--p95-ms", type=float, required=True)
@@ -59,6 +62,12 @@ def execute(args, workspace, emit):
         report = compare(args.reports, p95_ms=args.p95_ms, minimum_repeats=args.minimum_repeats)
         emit(report)
         return int(report["recommended_width"] is None)
+    if action == "drafts":
+        from .drafts import read_drafts
+        summary = read_drafts(args.recording, plan=args.plan, expected_sha=args.expected_sha,
+                              expected_run=args.expected_run)
+        emit(summary)
+        return int(bool(summary["held"]))
     if action == "queue":
         from .dispatch import read_queue
         emit(read_queue(args.recording, expected_sha=args.expected_sha, expected_run=args.expected_run))
