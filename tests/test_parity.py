@@ -1,15 +1,19 @@
 """Offline Node adapter regressions. No real client library, network or server."""
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import redirect_stdout
 import hashlib
+import io
 import json
 from pathlib import Path
 import shutil
 import subprocess
 import tempfile
+from threading import Barrier
 import time
 import unittest
 from unittest.mock import patch
 
-from swg_test_studio import parity
+from swg_test_studio import cli, parity
 from swg_test_studio.store import read_json, write_json
 
 
@@ -137,6 +141,23 @@ class ParityTests(unittest.TestCase):
             self.result = parity.run_node(self.queue, self.permit, self.root / "work", emit)
         self.evidence = Path(self.result["evidence"])
         self.rows = read_json(self.evidence / "batch-result.json")["runs"]
+
+    def test_concurrent_release_requests_remain_one_json_document_per_line(self):
+        class Unbuffered(io.StringIO):
+            def write(self, chunk):
+                count = super().write(chunk)
+                if chunk.endswith("}"):
+                    time.sleep(.01)  # give the next writer a turn before print writes its newline
+                return count
+
+        events = [{"event": "verify_save_and_unload", "slot": slot} for slot in parity.SLOTS]
+        ready = Barrier(len(events), timeout=3)
+        def report(event):
+            ready.wait()
+            cli.emit(event)
+        with redirect_stdout(Unbuffered()) as output, ThreadPoolExecutor(len(events)) as workers:
+            list(workers.map(report, events))
+        self.assertCountEqual([json.loads(line) for line in output.getvalue().splitlines()], events)
 
     def test_four_matched_peers_and_replacement_after_cleanup_only(self):
         self.execute()

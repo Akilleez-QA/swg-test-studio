@@ -5,6 +5,7 @@ import os
 from pathlib import Path
 import subprocess
 import sys
+from threading import Lock
 
 from .backend import environment, environment_template, plan, run_suite
 from .batch import MAX_JOBS, batch_template, prepare_batch, run_batch, run_selected
@@ -16,9 +17,15 @@ from .model import loads, validate
 from .store import DEFAULT_WORKSPACE, Library, read_json
 
 
+_output_lock = Lock()
+
+
 def emit(value):
-    # ASCII JSON is portable across Windows console encodings and UTF-8 GUI pipes.
-    print(json.dumps(value, ensure_ascii=True, allow_nan=False), flush=True)
+    # print can write the newline separately. Concurrent release requests
+    # must remain complete JSON lines on unbuffered console and GUI pipes.
+    line = json.dumps(value, ensure_ascii=True, allow_nan=False)
+    with _output_lock:
+        print(line, flush=True)
 
 
 def windows_relay(args, workspace):
