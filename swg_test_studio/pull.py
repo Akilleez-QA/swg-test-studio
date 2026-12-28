@@ -20,7 +20,7 @@ RELEASE = ("sessions_closed", "saved_or_unchanged", "actors_restored",
            "items_restored", "input_released", "setup_restored", "leases_clear")
 MANAGEMENT = {"review-change", "assign", "idle", "withdraw", "authorize", "configure", "pause", "resume", "ready", "block",
               "collect", "recover", "hold", "unhold", "advance"}
-WORK = {"rollback-proof", "begin-change", "end-change", "claim", "start", "heartbeat", "finish", "abandon", "reconcile", "node-launch", "node-ended", "node-proof", "node-check", "fault", "hold-proof", "inspect-service", "refresh", "switch"}
+WORK = {"prepare-738", "fixture-738", "bind-738", "rollback-proof", "begin-change", "end-change", "claim", "start", "heartbeat", "finish", "abandon", "reconcile", "node-launch", "node-ended", "node-proof", "node-check", "fault", "hold-proof", "inspect-service", "refresh", "switch"}
 
 
 def message(value):
@@ -99,7 +99,7 @@ def member_ok(root, state, actor):
 
 
 def validate_plan(root, state, job, data):
-    extras = {"interaction", "necessity", "sequence", "generation", "scenes", "target", "designated", "fixtures", "rollback", "approval", "admission", "window"}
+    extras = {"interaction", "necessity", "sequence", "generation", "scenes", "target", "designated", "fixtures", "rollback", "approval", "admission", "window", "fixture738"}
     exact(data, ("procedure", "setup", "kind", "roles", "requires", "resources", "surface",
                  "world", "depends", "expires", "node", *(extras & set(data))), "procedure plan")
     conf = state["setup"]
@@ -115,6 +115,9 @@ def validate_plan(root, state, job, data):
     require(all(k in state["jobs"] and k != job["id"] for k in data["depends"]), "Bad dependency")
     roles = data["roles"]
     require(isinstance(roles, dict), "Expected role choices")
+    if "fixture738" in data:
+        from . import fixture738
+        fixture738.check_plan(state,job,data)
     if "window" in data:
         pull_window.validate(root, state, job, data)
     else:
@@ -307,6 +310,9 @@ def validate_result(root, state, job, data, actor, recovery=False):
             "Invalid result")
     message(data["summary"])
     message(data["limits"])
+    if "fixture738" in job["plan"]:
+        from .fixture738 import settlement
+        settlement(root,job,data)
     if "window" in job["plan"] and not recovery:
         pull_window.complete(root, job, data["outcome"])
     elif job["plan"]["kind"] in service.PLAY and data["outcome"] == "pass":
@@ -460,6 +466,20 @@ def process(root, con, state, actor, action, key, data, expected, attempt, reaso
     job = jobs[key]
     if action == "show":
         return job
+    if action in ("prepare-738","fixture-738"):
+        from . import fixture738
+        require(job["status"]=="running" and job["attempt"]==attempt and actor==job["tester"]
+                and not state["paused"],"Use the current named assignment")
+        check_current(root,state,job)
+        if action=="prepare-738":
+            return fixture738.prepare(state,worker,job,**data)
+        return fixture738.step(root,state,job,**data)
+    if action == "bind-738":
+        from .fixture738 import bind
+        require(job["status"] == "running" and not state["paused"] and job["attempt"] == attempt
+                and job["tester"] == actor, "Only the active assigned tester may attest the profile")
+        check_current(root,state,job)
+        return bind(state,worker,job,**data)
     if action == "rollback-proof":
         require("window" in job["plan"] and job["attempt"] == attempt and actor == job["tester"],
                 "Only the named tester may attest this restoration")
@@ -509,6 +529,7 @@ def process(root, con, state, actor, action, key, data, expected, attempt, reaso
         require(job["status"] in {"blocked", "ready", "claimed", "running"}, "Cannot block completed work")
         change(job, "quarantined" if job["status"] in HELD else "blocked", reason=message(reason))
     elif action == "advance":
+        require(not job.get("temporary738"), "Do not repeat an armed single-item operation")
         require(not ("window" in job["plan"] and (job.get("transitions") or job.get("pending"))),
                 "Never repeat a spent or uncertain activation")
         require(job["status"] == "acknowledged" and (job["plan"]["kind"] in service.OFFLINE | {"health"}

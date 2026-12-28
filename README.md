@@ -18,6 +18,8 @@ recording and visual acceptance remain pending.
 
 ## Shared investigation workflow
 
+The optional [single-item SWG-738 procedure](SWG738.md) is an isolated test-only source renderer and receipt workflow. It cannot install code, start the server or log in.
+
 Use [named worker assignments](PULL.md) for the persistent shared SWG service. W1 coordinates and sends each named tester a specific case. Only the assigned tester runs it. The queue records each result, clean release, manager review and requester acknowledgement. Use the local CLI in a shell configured for that board. The desktop and automatic server lifecycle below are for independent Studio projects. Never use them to start another service for a board case.
 
 ## Start

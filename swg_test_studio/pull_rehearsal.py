@@ -17,7 +17,7 @@ def setup():
     return {"realm":"swg", "endpoint":"127.0.0.1:44453", "scenes":["tatooine"], "build": "a"*64, "setup": "b"*64,
             "slots": {slot: dict(actor="actor_"+slot, account="account_"+slot,
                                  profile=fingerprint(profile(slot)),
-                                 roles=["owner", "peer", "viewer", "actor", "first", "second"])
+                                 roles=["fresh", "owner", "peer", "viewer", "actor", "first", "second"])
                       for slot in ("alpha", "beta", "gamma", "delta")},
             "surfaces": {"left": "mac", "same": "mac", "right": "independent"}}
 
