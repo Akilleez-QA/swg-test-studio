@@ -113,6 +113,39 @@ that attempt. Invalid plans or anchors throw. Keep the full trace, including
 any earlier failure. The helper never retries a click or submission and gives
 no permission for further input. Verify game results separately.
 
+## Read a slow draft before pressing Enter
+
+In one run, five of nine attempts stopped at the slash and one at the
+full draft. The original rejected frames were missing. In the next run,
+two clients showed a slash with a bright caret. All six saved frames
+missed multiple visual checks, even after the display settled. Preserve
+every rejected frame privately. Recheck a slow display without retyping.
+If a repeatable mismatch remains, compare the saved frames with a
+reviewed reference before changing the recognition rules.
+
+Use `settleWindow` with `target: "draft"` before submitting. Keep one
+input owner on the surface throughout the attempt. Freeze the exact
+lowercase SHA-256 digests of the previous text (`prior`) and the new
+nonempty text (`expected`) before typing. For a slash check the two
+strings are empty and `/`. For the complete command they are `/` and
+the entire intended line, including the slash. Check each transition
+separately. Never use the observed result to construct the plan.
+
+* At step zero bind the last verified prior text to the time and
+  advancing counters at acknowledgement of the planned keystrokes.
+  Use a positive cumulative `inputs` count and zero `submits`.
+* Replace `view` with `chat: true` and `draft_sha256` on every record.
+  Read up to four fresh observations within 5,500 ms of the anchor.
+  Keep the owner, chat focus, input and acknowledgement counts fixed.
+  Stop on any side effect, unreadable text or other unexpected content.
+* The previous text may remain visible until the first exact match.
+  After that, the next observation must match too. Returning to the
+  previous text ends the check. A hold is final for that attempt.
+
+A settled pair supports visual review only. Verify the exact final text,
+ownership and focus again before any separately authorized submission.
+The helper issues no input and cannot establish that a command ran.
+
 ## Distinguish a delayed reply from a redraw
 
 In a run of 18 commands, every capture passed a 40-pixel change check.
