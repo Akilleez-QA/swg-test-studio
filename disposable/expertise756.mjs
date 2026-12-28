@@ -9,7 +9,11 @@ const plan=Object.freeze([...series('hot_duration',4),...series('heal_damage',4)
 // A767, skills.tab 183–192. These are inbound setup observations only.
 const roadmap=['phase1_novice','phase1_02','phase1_03','phase1_04','phase1_05',
   'phase1_master','phase2_novice','phase2_02'].map(k=>'class_medic_'+k)
-const startup=[...roadmap,'class_medic_phase1','class_medic_phase2','expertise',...plan]
+// Additional ordinary startup inserts, inbound only. player_saga_quest.java
+// 11–19,79–85 and pgc_quests.java 76 schedule Chronicles independently.
+// base_player.java 587–590,1503–1506 also repairs language and drops demo.
+const startup=[...roadmap,'class_medic_phase1','class_medic_phase2','expertise',...plan,
+  'class_chronicles_novice','social_language_wookiee_comprehend']
 const need=b=>{if(!b)throw Error('Incomplete C741 owner proof')}
 const uint=n=>Number.isInteger(n)&&n>=0&&n<=0xffffffff
 const hex=(s,n=64)=>typeof s==='string'&&s.length===n&&/^[a-f0-9]+$/.test(s)&&!/^0+$/.test(s)
@@ -40,21 +44,72 @@ function attributes(r){
   }
 }
 
+// A C766 startup change may already be in the initial CREO1. Bind each
+// old operation to that exact snapshot or to a previously verified sequence.
+// Only a contiguous suffix may change the set. No clear or Medic removal.
+function startupSkills(r,skills,n,revision,stage){
+  const {names:prior,revision:at,baseline=prior,initial=at}=skills
+  need(n>0&&n<=4096&&revision>=n&&revision<=at+n&&uint(at+n))
+  const names=new Set(prior),history=new Map(skills.history)
+  const seen=new Set(Array.from(history.values(),x=>x.name))
+  for(let i=0;i<n;i++){
+    stage('skills-op')
+    const op=r.byte()
+    need(op===1||op===0)
+    stage('skills-name')
+    const name=r.text(),seq=revision-n+i+1
+    need(name&&!name.includes('\ufffd')&&!name.includes('\0'))
+    stage('skills-op')
+    need(op===1||name==='demo_combat')
+    stage('skills-replay')
+    if(history.has(seq)){
+      const prev=history.get(seq)
+      need(prev.op===op&&prev.name===name)
+      continue
+    }
+    need(!seen.has(name))
+    if(seq<=at){
+      need(seq<=initial&&revision>=initial&&baseline.has(name)===(op===1))
+    }else{
+      stage('skills-member')
+      if(op===0)need(names.delete(name))
+      else {
+        need(startup.includes(name)&&!names.has(name)&&names.size<4096)
+        names.add(name)
+      }
+    }
+    history.set(seq,{op,name})
+    seen.add(name)
+  }
+  return {names,revision:Math.max(at,revision),initial,baseline,history}
+}
+
 // SkillObjectArchive AutoDeltaSet. Commit only after the entire packet
-// validates. No removal, clear, extra addition, gap or ambiguous replay.
-function applySkills(r,skills,approved){
+// validates. C741 training still requires a strictly new allocation.
+function applySkills(r,skills,approved,stage){
+  stage('skills-fields')
   const count=r.u16(),seen=new Set()
   need(skills?.names instanceof Set&&uint(skills.revision)&&count>0&&count<=4)
   let updated
   for(let i=0;i<count;i++){
+    stage('skills-fields')
     const field=r.u16()
     need(field<=3&&!seen.has(field))
     seen.add(field)
+    stage('skills-sibling')
     if(field<2)r.int()
     else if(field===2)attributes(r)
     else{
-      const n=r.u32(),revision=r.u32(),names=new Set(skills.names)
-      need(approved&&n>0&&n<=approved.length&&revision===skills.revision+n)
+      stage('skills-armed')
+      need(approved)
+      stage('skills-counter')
+      const n=r.u32(),revision=r.u32()
+      if(approved===startup){
+        updated=startupSkills(r,skills,n,revision,stage)
+        continue
+      }
+      const names=new Set(skills.names)
+      need(n>0&&n<=approved.length&&revision===skills.revision+n)
       for(let j=0;j<n;j++){
         need(r.byte()===1)
         const name=r.text()
@@ -64,6 +119,7 @@ function applySkills(r,skills,approved){
       updated={names,revision}
     }
   }
+  stage('skills-tail')
   need(r.pos===r.packet.length)
   if(updated)Object.assign(skills,updated)
 }
@@ -87,11 +143,12 @@ export function expertise756(task,actor,reader,current){
     if(failed)return
     try{player.receive(packet,event)}catch{stop('profession-frame')}
   }
-  function delta(r){
+  function delta(r,stage=()=>{}){
     try{
+      if(failed==='profession-frame')stage('skills-profession')
       need(!failed)
       const s=current()
-      applySkills(r,s.skills,fresh?!s.armed&&startup:sent===true&&plan)
+      applySkills(r,s.skills,fresh?!s.armed&&startup:sent===true&&plan,stage)
     }catch{
       stop('skills-frame')
       throw Error('Unverified C741 skills')

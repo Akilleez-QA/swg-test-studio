@@ -56,6 +56,49 @@ class FreshScout(unittest.TestCase):
         self.assertEqual([c.args[0] for c in self.record.call_args_list],["equip","confirm"])
         self.assertEqual([json.loads(v[5:])["op"] for v in self.sent[:2]], ["status","worn"])
         self.assertEqual(self.sent[2:],["scout-yes","scout-yes"])
+        self.assertNotIn("owner_step",result)
+
+    def test_owner_preserves_first_obstruction_without_revealing_payloads(self):
+        for changes, absent, field, value, reason in (
+            (dict(issue="unavailable",no_open_prompts=False,eligible=False), "in_combat", "in_combat", "missing", None),
+            (dict(in_combat=None,combat_known=False,eligible=False,reason="combat-delta"), None, "in_combat", "unknown", "combat-delta"),
+            (dict(in_combat=True,eligible=False), None, "in_combat", True, None),
+            (dict(ordinary=False,reason="owner-admin"), None, "ordinary", False, "owner-admin"),
+            (dict(no_open_prompts=False,eligible=False,reason="prompt-choice"), None, "no_open_prompts", False, "prompt-choice"),
+            (dict(direct="private",reason="private"), None, "direct", "invalid", None),
+            (dict(combat_known=False), None, "combat_known", False, None),
+            (dict(eligible=False,reason="posture"), None, "eligible", False, "posture")
+        ):
+            f = FreshScout()
+            f.setUp()
+            f.status.update(changes)
+            if absent:
+                del f.status[absent]
+            result=f.operate()
+            self.assertEqual((result["issue"],result["owner_step"]),("owner","status-check"))
+            self.assertEqual(result["owner_field"],field)
+            self.assertEqual(result["owner_value"],value)
+            self.assertEqual(result.get("owner_reason"),reason)
+            self.assertNotIn("private",json.dumps(result))
+            self.assertFalse(result["equip_authorized"] or result["confirm_authorized"])
+            self.assertEqual(len(f.sent),1)
+            f.record.assert_not_called()
+
+    def test_owner_pipe_and_guards_are_distinct(self):
+        for stage in ("status-guard","status-send","status-receive","worn-guard","worn-send"):
+            f=FreshScout()
+            f.setUp()
+            if stage.endswith("guard"):
+                f.peer.quiet=Mock(side_effect=[True]+([True] if stage=="worn-guard" else [])+[False])
+            if stage.endswith("send"):
+                f.peer.send=Mock(side_effect=([None] if stage=="worn-send" else [])+[OSError("private")])
+            if stage=="status-receive":
+                f.peer.receive=Mock(side_effect=TimeoutError("private"))
+            result=f.operate()
+            self.assertEqual((result["issue"],result["owner_step"]),("owner",stage))
+            self.assertNotIn("owner_field",result)
+            self.assertNotIn("private",json.dumps(result))
+            f.record.assert_not_called()
 
     def test_setup_and_gate_rejected_before_send(self):
         self.r["pending"]=False

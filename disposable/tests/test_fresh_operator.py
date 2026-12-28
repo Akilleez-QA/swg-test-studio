@@ -147,3 +147,37 @@ class Operator(TestCase):
         self.assertEqual(q.status(self.ctx,CASE),[self.offer])
         self.assertFalse(self.reg.called)
         self.assertFalse(parity.LEASE.exists())
+
+class WorldEvents(TestCase):
+    def test_unexpected_event_is_scoped_to_startup(self):
+        class Base:
+            matched_clocks=0
+            def receive(self,event,timeout):
+                if self.item not in event: raise ValueError("invalid")
+                return {"event":self.item,"reason":getattr(self,"reason","private"),"payload":"unavailable"}
+        class Peer(op._WorldFrames,Base): pass
+        p=Peer()
+        p.item="loading"
+        self.assertEqual(p.receive("loading")["event"],"loading")
+        p.item="failed"
+        with self.assertRaises(ValueError):p.receive("ready")
+        self.assertEqual((p.world_expected,p.world_received),("ready","failed"))
+        self.assertEqual(p.world_stop,"other")
+        p.reason="placement"
+        with self.assertRaises(ValueError):p.receive("reply")
+        self.assertEqual(p.world_stop,"placement")
+        p.item="sensitive"
+        with self.assertRaises(ValueError):p.receive("ready")
+        self.assertEqual(p.world_received,"unknown")
+        self.assertNotIn("unavailable",vars(p).values())
+        p.matched_clocks=2
+        p.item="step"
+        self.assertEqual(p.receive("step")["event"],"step")
+
+    def test_ended_child_drains_after_broken_pipe(self):
+        import fresh_peer
+        def closed(line):raise BrokenPipeError()
+        p=SimpleNamespace(record=lambda *a,**kw:None,send=closed,buffer=b"",
+             process=SimpleNamespace(returncode=1,communicate=lambda **kw:(b'{"event":"disconnected"}',None)))
+        self.assertFalse(fresh_peer._end(p))
+        self.assertEqual(p.exit_frame,"disconnected")

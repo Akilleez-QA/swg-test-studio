@@ -1,6 +1,5 @@
 """Isolated synthetic transcripts. No service, sockets, actors or active grants."""
 import json
-import time
 import unittest
 from unittest.mock import Mock,patch
 import test_fresh_exchange as fixtures
@@ -193,14 +192,23 @@ class Pair(unittest.TestCase):
         start=io.now()
         fields=dict(ticket="89",scope=j._scope(self.task,"base"),actor=self.ready["actor"],
                     npc=self.ready["npc"],weapon=self.ready["weapon"],action="fs_flurry_1",
-                    start_ms=start,end_ms=start+350,build=self.task["build"])
-        permit=io.arm(fields)
+                    start_ms=start,end_ms=start+1000,build=self.task["build"])
+        # Drive only the synthetic child's time. Exercise both sides of
+        # expiry without coupling the result to the host scheduler.
+        def at(ms):
+            stamp="now = int(time.time()*1000)"
+            self.assertEqual(j._CHILD.count(stamp),1)
+            return patch.object(j,"_CHILD",j._CHILD.replace(stamp,"now = "+str(ms)))
+        with at(start):
+            permit=io.arm(fields)
         leaf=folder/(fields["scope"]+".hits.json")
         leaf.write_text(self.hits(fields))
         leaf.chmod(0o600)
-        time.sleep(.4)
-        self.assertEqual(io.collect(permit,fields["scope"]),leaf.read_text())
-        self.assertTrue((folder/(fields["scope"]+".permit")).is_file())
-        self.assertFalse((self.f.root/"studioJedi501").exists())
-        with self.assertRaises(ValueError):
+        with at(fields["end_ms"]-1),self.assertRaises(ValueError):
             io.collect(permit,fields["scope"])
+        with at(fields["end_ms"]):
+            self.assertEqual(io.collect(permit,fields["scope"]),leaf.read_text())
+            self.assertTrue((folder/(fields["scope"]+".permit")).is_file())
+            self.assertFalse((self.f.root/"studioJedi501").exists())
+            with self.assertRaises(ValueError):
+                io.collect(permit,fields["scope"])

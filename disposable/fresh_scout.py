@@ -1,6 +1,7 @@
 """One genuine regular gloves Confirm for one owner of a fresh A766 reward."""
 import hashlib
 import json
+import fresh_dialog
 from pathlib import Path
 import re
 import time
@@ -11,6 +12,14 @@ WORKER = Path(__file__).with_suffix(".mjs")
 ERR = "Incomplete fresh Scout observation"
 PIECE = "gloves_camo"
 KEY = "armor_scouttrooper_gloves_camo_04_01"
+_OWNER_REASONS = frozenset("""
+    scene owner-lifetime owner-frame owner-admin owner-admin-unconfirmed owner-baseline-format
+    owner-delta-before-base owner-delta-format owner-recreated owner-map-unbound owner-counter-invalid
+    owner-command-gap owner-replay-conflict owner-replay-unbound owner-history-limit mode-missing
+    inventory parent posture transfer combat-baseline combat-delta combat-conflict combat-active
+    combat-missing not-bound stopped unavailable prompt prompt-choice prompt-consequential
+    prompt-unknown prompt-stale prompt-changed prompt-associated prompt-unsupported
+""".split())
 
 
 def _digest(value):
@@ -48,10 +57,6 @@ def run(task, peer, exchange, record):
         peer.window.guard()
         require(task == t and peer.matched_clocks == 2 and t["expires"] > time.time() and peer.quiet(), ERR)
 
-    def send(op, details):
-        guard()
-        peer.send("next " + json.dumps(dict(op=op, stage=details), separators=(",", ":")))
-
     try:
         require(t["id"] == "W3-1002-scout" and t["scope766"] == "C766AUTO" and t["kind"] == "ordinary"
                 and t["mode"] == "scout1002" and t["plan_kind"] == "protocol" and t["scene"] == "tatooine"
@@ -64,11 +69,32 @@ def run(task, peer, exchange, record):
         ready = exchange.setup()
         item = _stage(t, ready, exchange.setup_sha)
         stage = "owner"
-        send("status", None)
+        owner_step = "status-guard"
+        guard()
+        owner_step = "status-send"
+        peer.send('next {"op":"status","stage":null}')
+        owner_step = "status-receive"
         row = peer.receive("step", 7)
-        require(row["event"] == "step" and row["in_combat"] is False and all(row[k] is True for k in (
-            "ordinary", "no_transfer", "no_open_prompts", "direct", "combat_known", "eligible")), ERR)
-        send("worn", item)
+        owner_step = "status-check"
+        require(type(row) is dict and row.get("event") == "step", ERR)
+        if "dialog" in row:
+            require(row.get("no_open_prompts") is False and row.get("eligible") is False, ERR)
+            out["dialog"] = fresh_dialog.project(row["dialog"])
+        for field in ("in_combat", "ordinary", "no_transfer", "no_open_prompts", "direct",
+                      "combat_known", "eligible"):
+            value = row.get(field)
+            if value is not (field != "in_combat"):
+                out["owner_field"] = field
+                out["owner_value"] = ("missing" if field not in row else "unknown" if value is None
+                                      else value if type(value) is bool else "invalid")
+                why = row.get("reason")
+                if type(why) is str and why in _OWNER_REASONS:
+                    out["owner_reason"] = why
+                raise ValueError(ERR)
+        owner_step = "worn-guard"
+        guard()
+        owner_step = "worn-send"
+        peer.send("next " + json.dumps(dict(op="worn", stage=item), separators=(",", ":")))
         fixed = {k:t[k] for k in ("id","tester","slot","attempt","generation","build","expires")}
         fixed.update(event="scout_gate", action="worn", actorHash=t["actor_binding"], piece=PIECE,
                      item=item["item"], previous=item["receipt"])
@@ -102,4 +128,6 @@ def run(task, peer, exchange, record):
                    wearer_matches=True, prompt_binding=row["prompt_binding"])
     except (ValueError, KeyError, TypeError, TimeoutError, OSError):
         out["issue"] = stage
+        if stage == "owner":
+            out["owner_step"] = owner_step
     return out

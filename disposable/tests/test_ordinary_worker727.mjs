@@ -112,3 +112,26 @@ test('pinned sender targets zero, excludes other commands and allocates one real
   assert.equal(fresh[0].readBigInt64LE(34),0n)
   assert.equal(fresh[0].subarray(46).toString('utf16le'),'c')
 })
+
+test('only one signed pre-walk placement can load again and never repeats the supervisor sequence',()=>{
+  const initial=fragment(source,'let started =','function step723')
+  const callback=fragment(source,'  let announcedObjects=false','  }, finish)')
+    .replace('world = new World(ticket, e => {','const state=e=>{')+'\n}\n'
+  for(const early of [true,false]){
+    const marks=[]
+    let arrived=false
+    const step=Function('profile','peer','mark','fail','leave',initial+
+      'game=peer;\n'+callback+'return state')({scene:'tatooine'},
+      {palace:true,fresh766:true,arrival:()=>{if(arrived)return false;return arrived=true}},
+      label=>marks.push(label),()=>marks.push('failed'),assert.fail)
+    const state=phase=>step({type:'state',phase,scene:'terrain/tatooine.trn',position:[1,2,3]})
+    for(const phase of ['connecting','authorizing','selecting','loading'])state(phase)
+    if(!early){state('ready');step({type:'objects',count:1})}
+    state('loading')
+    state('ready')
+    step({type:'objects',count:1})
+    assert.deepEqual(marks,['connecting','authorizing','selecting','loading','ready','objects'])
+    state('loading')
+    assert.equal(marks.at(-1),'failed')
+  }
+})

@@ -80,6 +80,29 @@ async function edition(){
   proof=proof.slice(0,proof.indexOf('cancel:v=>'))+'equip})\n}'
   need(proof.endsWith('healthy:valid,equip})\n}'))
   let base=pinned(session,'e59b31853f952d27a44d21a87ae9b274922318842beaf8943ff43b23048e5270')
+  // The same CREO6 collection layouts used by owner289.collection and
+  // equipment484. Step over each complete sibling before reading field 2.
+  // Do not change the shared decoder or use a projection to fill missing data.
+  const combat='./comm_client289.mjs'
+  let stream=pinned(combat,'f2fa58baaf0c441f37bc25a2bfda59adafe53d386f2f79b96e297daed6b7edb2')
+  stream=replace(stream,'else if(delta&&f===23&&equipment){',`
+    else if(delta&&[3,5,6,7].includes(f)){
+      const n=r.u32();r.u32()
+      need(n>0&&n<=1024)
+      for(let j=0;j<n;j++){
+        const op=r.byte();need(op<=2)
+        if(f===7){r.text();r.text();r.text();r.take(16)}
+        else if(op!==2)r.take(f===6?4:8)
+      }
+    }
+    else if(delta&&f===33){
+      const n=r.u32()
+      need(n>0&&equipment(r,n)===true)
+    }
+    else if(delta&&f===23&&equipment){`)
+  stream=replace(stream,'delta&&i===count-1&&r.pos<r.packet.length',
+                         'delta&&f===26&&i===count-1&&r.packet.length-r.pos>=9')
+  base=replace(base,"from './comm_client289.mjs'","from './comm_client289.mjs?fresh766'")
   base=replace(base,"from './swg_test_studio/armor236.mjs'","from './swg_test_studio/armor236.mjs?fresh766'")
   base=replace(base,"task.mode!=='scout236'","task.mode!=='scout1002'")
   base=replace(base,"import {scoutSite589} from './site589.mjs'","import {skipEquipment484} from './equipment484.mjs'")
@@ -87,6 +110,28 @@ async function edition(){
     'combat6(new reader.Reader(packet.subarray(23)),op===delta,(r,count)=>skipEquipment484(r,base,count))')
   for(const part of [',site=scoutSite589(actor)','site.scene(e)','site.observe(e,entities.get(actor),accepted)',
                      "store:(...a)=>bound.store(...a),","'store',"])base=replace(base,part,'')
+  // Retain the first actual invalidating condition. A later packet cannot
+  // clear a lifetime, command map, combat or transfer failure.
+  base=replace(base,'let combatOwner,combatValue','let combatOwner,combatValue,ownerFault')
+  base=replace(base,'const lostCombat=()=>{','const lostCombat=(why="owner-lifetime")=>{ownerFault??=why;')
+  base=replace(base,'const value=combat6(', 'let value;try{value=combat6(')
+  base=replace(base,'          if(op===base){',`
+          }catch{return lostCombat(op===base?'combat-baseline':'combat-delta')}
+          if(op===base){`)
+  base=replace(base,'projected!==value)return lostCombat()',"projected!==value)return lostCombat('combat-conflict')")
+  base=replace(base,'catch{lostCombat()}',"catch{lostCombat('owner-frame')}")
+  base=replace(base,'await loaded(()=>status().eligible)\n      return status()',`await loaded(()=>status().eligible)
+      const row=status()
+      if(!row.eligible){
+        const me=entities.get(actor)
+        row.reason=modeError||ownerFault||(transfer?'transfer':!bound?'not-bound':!seenScene?'scene':
+          stopped||!client.healthy()?'stopped':!protectedEntity(me)?'owner-lifetime':
+          me.parent!=='0'?'parent':![0,8].includes(me.posture)?'posture':
+          row.ordinary!==true?'mode-missing':!row.direct?'inventory':
+          !row.combat_known?'combat-missing':row.in_combat?'combat-active':
+          !row.no_open_prompts?'prompt':'unavailable')
+      }
+      return row`)
   base=replace(base,'    const target=candidates[0]',`
     const target=candidates[0]
     if(container.id!==armed.bag||target.template!=='armor_scouttrooper_gloves_camo_04_01')return
@@ -110,7 +155,65 @@ async function edition(){
   let notices=pinned(pages,'0a7538a6c4659da07d22ef2ab321a9e1e87d1e2fa111fa8b84eef59dc57890cb')
   notices="import {loginPages} from './login423.mjs'\nimport {scoutPeer236 as peer766} from './scout_worker400.mjs?fresh766'\n"+
     notices.slice(notices.indexOf('function promptReason(')).replace('loaded.scoutPeer659(', 'peer766(')
-  const modules=new Map([[armor,proof],[session,base],[pages,notices]].map(([file,code])=>[path(file+'?fresh766').href,code]))
+  // Only the complete, independent veteran list may remain unanswered.
+  // no_open_prompts refers to the armor channel. Report an outstanding
+  // reminder separately, never forward its ID or controls to that channel.
+  notices=replace(notices,'const notices=loginPages(),',
+                  'const notices=loginPages({serverClose:true,expertiseReset:true}),')
+  // Close-before-create is stale even when it races the equip response.
+  notices=replace(notices,'if(!prior.has(e.page))return peer.receive(e)',`
+      if(!prior.has(e.page)){
+        if(e.type==='pageClose'){
+          prior.add(e.page)
+          if(prior.size>1024)return block('prompt-unsupported')
+        }
+        return peer.receive(e)
+      }`)
+  notices=replace(notices,'  let startup=true,blocked',`
+  let startup=true,blocked,reminder
+  const independent=()=>reminder!==undefined&&notices.pending()
+  const observed=row=>independent()?{...row,veteran_unanswered:true}:row
+  const obstacle=()=>blocked||(notices.blocked()?promptReason(notices.diagnostic()):
+    notices.pending()&&!independent()?'prompt-choice':null)`)
+  notices=replace(notices,"if(e.type==='pageClose'&&passive.delete(e.page))return",`
+      if(e.type==='pageClose'&&e.page===reminder&&independent()){
+        notices.receive(e,false)
+        return
+      }
+      if(e.type==='pageClose'&&passive.delete(e.page))return`)
+  notices=splice(notices,'      if(!accepted||','      passive.add(e.page)',`
+      if(!accepted){
+        if(e.page===reminder||!['consequential','unknown-callback'].includes(d?.reason))block(promptReason(d))
+        return
+      }
+      // pending() can first become true only after noticeStream verified
+      // the complete producer. While pending, diagnostic() continues to
+      // describe that list even for other accepted startup displays.
+      if(notices.pending()){
+        if(d?.callback!=='veteran'||d.template!=='list'||d.inert!==false||d.reason!==null)
+          return block('prompt-choice')
+        if(reminder===undefined){
+          if(e.update!==false||e.template!=='Script.listBox'||d.event!=='create')
+            return block('prompt-choice')
+          reminder=e.page
+        }
+        if(e.page===reminder)return
+      }else if(!d?.inert||!['display','quest','generic','chronicles'].includes(d.callback))return block(promptReason(d))
+`)
+  notices=splice(notices,"    if(op!=='original'","  return Object.freeze({...peer",`
+    if(op==='status'){
+      const row=await peer.advance(data,authorize)
+      const reason=obstacle()
+      const dialog=notices.summary()
+      return observed(reason?{...row,eligible:false,no_open_prompts:false,reason,...(dialog?{dialog}:{})}:row)
+    }
+    if(obstacle())return {issue:'unavailable'}
+    startup=false
+    const result=await peer.advance(data,authorize)
+    return blocked?{issue:'unverified'}:observed(result)
+  }
+`)
+  const modules=new Map([[armor,proof],[session,base],[pages,notices],[combat,stream]].map(([file,code])=>[path(file+'?fresh766').href,code]))
   const h=registerHooks({load(url,ctx,next){
     return modules.has(url)?{format:'module',source:modules.get(url),shortCircuit:true}:next(url,ctx)
   }})

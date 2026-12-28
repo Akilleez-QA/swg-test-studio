@@ -16,7 +16,12 @@ def _end(peer):
     """Keep custody on timeout. Neither terminate the process nor assume logout."""
     try:
         peer.record('leave_requested')
-        peer.send('leave')
+        try:
+            peer.send('leave')
+        except BrokenPipeError:
+            # The child can close stdin after emitting its terminal frame.
+            # Drain stdout, but never infer a logout from a closed pipe.
+            pass
         output, _ = peer.process.communicate(timeout=165)
         peer.record('exit', code=peer.process.returncode)
         events = [json.loads(line)['event'] for line in (peer.buffer+output).splitlines()]

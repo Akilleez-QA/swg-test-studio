@@ -194,6 +194,31 @@ class FreshExchange(unittest.TestCase):
             self.assertEqual(self.ex.setup()["status"],"hold")
             self.assertEqual(self.ex.hold,"setup-hold-"+(reason if i<2 else "unknown"))
 
+    def test_jedi_setup_refusal_is_bound_to_phase_and_recipe(self):
+        jedi="Controller-P02-89"
+        for i,(case,reason,summary) in enumerate((
+                (jedi,"jedi-start-working03","jedi-start-working03"),
+                (jedi,"jedi-jedi-level-skill02","jedi-jedi-level-skill02"),
+                (jedi,"jedi-target-strike","jedi-target-strike"),
+                (jedi,"jedi-arm-strike","unknown"),
+                (jedi,"jedi-start-unknown","unknown"),
+                ("Controller-P03-727","jedi-start-novice","unknown"))):
+            self.inputs(case,actor=str(731+i))
+            self.ex.arm()
+            self.receipt(held=True,patch_fields=dict(reason=reason))
+            self.assertEqual(self.ex.setup()["status"],"hold")
+            self.assertEqual(self.ex.hold,"setup-hold-"+summary)
+            self.assertRaises(ValueError,self.ex.setup)
+        for i,(reason,summary) in enumerate((("jedi-arm-buff","jedi-arm-buff"),("jedi-start-buff","unknown"))):
+            self.inputs(jedi,actor=str(741+i))
+            self.ready()
+            row={k:self.ex._setup[k] for k in x._ENVELOPE}
+            row.update(status="hold",reason=reason)
+            self.write("bonus.json",json.dumps(row))
+            self.assertEqual(self.ex.bonus("7"*64),row)
+            self.assertEqual(self.ex.hold,"bonus-hold-"+summary)
+            self.assertFalse((self.folder/"bonus.arm").exists())
+
     def test_terminal_hold_before_arming_cannot_publish_or_substitute_success(self):
         for i,case in enumerate(("Controller-P03-727","Controller-P02-89","Controller-P01-77")):
             self.inputs(case,actor=str(440+i))
@@ -319,3 +344,108 @@ class FreshExchange(unittest.TestCase):
         self.ex.end()
         self.assertEqual((self.folder/"read.end").read_text(),self.ex.setup_sha)
         self.assertRaises(ValueError,self.ex.self,3)
+
+    def test_exclusive_publication_preserves_both_inodes_on_conflict(self):
+        import ast
+        ast.parse(x._program([]).decode("ascii"), feature_version=(3,6))
+        scope = {}
+        exec(x._CHILD,scope)
+        move, flag = scope["exclusive_rename"]()
+        a, b = self.root/"out", self.root/"in"
+        a.mkdir()
+        b.mkdir()
+        handles = []
+        for path in (a,b):
+            handles.append(os.open(path, os.O_DIRECTORY|os.O_RDONLY))
+            self.addCleanup(os.close, handles[-1])
+        src, dst = a/"tmp", b/"cast.arm"
+        src.write_bytes(b"first")
+        ino = src.stat().st_ino
+        def publish():
+            return move(handles[0],b"tmp",handles[1],b"cast.arm",flag)
+        self.assertEqual(publish(),0)
+        self.assertFalse(src.exists())
+        self.assertEqual((dst.stat().st_ino,dst.stat().st_nlink),(ino,1))
+        src.write_bytes(b"second")
+        self.assertNotEqual(publish(),0)
+        self.assertEqual((src.read_bytes(),dst.read_bytes()),(b"second",b"first"))
+        self.assertEqual(dst.stat().st_ino,ino)
+
+    def test_old_linux_requires_verified_header_before_syscall(self):
+        import ctypes
+        for arch,nr in (("aarch64",276),("x86_64",316)):
+            for valid in (True,False):
+                scope = dict(os=os,re=x.re,verify=Mock(side_effect=None if valid else ValueError))
+                # No Linux files or real syscall. Substitute only the UAPI verification.
+                program=x._CHILD.replace("verify_header(path,number)\n", "verify(path,number)\n")
+                exec(program,scope)
+                sys_call=Mock(return_value=0)
+                with patch.object(sys,"platform","linux"), patch.object(os,"uname",
+                        return_value=SimpleNamespace(machine=arch)), patch.object(ctypes,"CDLL",
+                        return_value=SimpleNamespace(syscall=sys_call)):
+                    if valid:
+                        move, flag = scope["exclusive_rename"]()
+                        scope["_need"]=lambda v:self.assertTrue(v)
+                        self.assertEqual(move(10,b"name",11,b"cast.arm",flag),0)
+                        self.assertEqual(sys_call.call_args.args[0],nr)
+                        self.assertEqual([v.value for v in sys_call.call_args.args[1:]],[10,b"name",11,b"cast.arm",1])
+                    else:
+                        self.assertRaises(OSError,scope["exclusive_rename"])
+                        sys_call.assert_not_called()
+                    self.assertEqual(scope["verify"].call_args.args[1],nr)
+
+    def during_publish(self, actions):
+        # Simulate the Java writer deterministically at the first incomplete
+        # read inside this fixture's temporary child. Never use Docker.
+        script = """
+_updates = iter(%r)
+def finish_piece(_):
+    path, change, body = next(_updates)
+    if change == "replace":
+        with open(path+".replacement","xb") as f:
+            os.fchmod(f.fileno(),0o600)
+            f.write(body)
+        os.replace(path+".replacement", path)
+    else:
+        with open(path,change) as f:
+            f.write(body)
+time.sleep = finish_piece
+""" % [(str(self.folder/k),change,value) for k,change,value in actions]
+        return patch.object(x,"_CHILD",x._CHILD+script)
+
+    def test_just_created_markers_and_json_must_finish_in_place(self):
+        self.ex.arm()
+        row=self.receipt()
+        used=self.folder/"setup.used"
+        marker=used.read_bytes()
+        used.write_bytes(marker[:10])
+        data=(self.folder/"setup.json").read_bytes()
+        (self.folder/"setup.json").write_bytes(b"")
+        with self.during_publish([("setup.used","ab",marker[10:]),("setup.json","ab",data[:23]),
+                                  ("setup.json","ab",data[23:])]):
+            self.assertEqual(self.ex.setup(),row)
+        self.assertEqual(self.ex.setup_sha,sha256(data).hexdigest())
+        self.assertRaises(ValueError,self.ex.setup)
+
+    def test_incomplete_replaced_or_rewritten_receipt_never_authorizes(self):
+        for n,change in enumerate(("replace","wb","ab")):
+            self.inputs(actor=str(661+n))
+            self.ex.arm()
+            self.receipt()
+            result=self.folder/"setup.json"
+            full=result.read_bytes()
+            result.write_bytes(b"{" if change=="replace" else b'{"wrong":')
+            with self.during_publish([("setup.json",change,full)]):
+                self.assertRaises(ValueError,self.ex.setup)
+            self.assertIsNone(self.ex.setup_sha)
+            self.assertRaises(ValueError,self.ex.cast,self.gate())
+
+    def test_partial_preexisting_hold_prevents_arm(self):
+        self.ready()
+        hold={k:self.ex._setup[k] for k in x._ENVELOPE}
+        hold.update(status="hold",reason="relogin")
+        self.write("cast.json","")
+        with self.during_publish([("cast.json","ab",json.dumps(hold).encode("ascii"))]):
+            self.assertEqual(self.ex.cast(self.gate()),hold)
+        self.assertFalse((self.folder/"cast.arm").exists())
+        self.assertEqual(self.ex.hold,"cast-hold-relogin")

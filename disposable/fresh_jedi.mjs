@@ -62,6 +62,7 @@ function peerSource(){
       source=globalThis.world766(source)
       source=source.replace(receive,receive+' globalThis.studioGame.raw(packet,event);')
 `)
+  r("notices=loginPages({serverClose:true})","notices=loginPages({serverClose:true,expertiseReset:true})")
   r("task.mode==='jedi442'","task.mode==='jedi89'")
   r("slots.includes(task.slot)","/^qa(0[1-9]|10)$/.test(task.slot)")
   region('  if(comparisonScope!==undefined)','  const entities=',`

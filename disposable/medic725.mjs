@@ -83,10 +83,10 @@ export function medic725(task,profile,EntityIndex,reader){
   const actor=profile.characterId,{Reader,opcode}=reader,entities=new EntityIndex(),mode={}
   const {scope,generation,attempt,expires}=task
   const base=opcode('BaselinesMessage'),delta=opcode('DeltasMessage')
-  const pages=loginPages({serverClose:true})
   let bus,scene,skills,life,gate,checks,meter,admin=false,seen6=false,issue=null
   let frameStage=null,level,states,standing,setupRequest,armed,armPools=false
   const fresh=freshMedic766(task),setupScope=fresh||task.scope756==='C741POOL-A729'
+  const pages=loginPages({serverClose:!fresh,expertiseReset:fresh})
   if(task.scope756!==undefined)need(setupScope&&task.slot==='iota'&&task.tester==='W3')
   const setup=setupScope?expertise756(task,actor,reader,()=>{
     const s=projection()
@@ -95,8 +95,16 @@ export function medic725(task,profile,EntityIndex,reader){
   }):null
   let chosen,requested=false,attempted=false,sent=false,closed=false
   const stop=(why='stopped')=>{issue??=why}
+  // The fresh self cast has no UI channel. Only the complete, validated
+  // independent veteran list may coexist with it. Keep that page unanswered
+  // and its ID reserved for this entire session, even after a server close.
+  const blockingChoice=()=>{
+    if(!pages.pending())return false
+    const p=pages.diagnostic()
+    return !fresh||p?.callback!=='veteran'||p.template!=='list'||p.reason!==null
+  }
   const eligibleContext=()=>!issue&&!closed&&Date.now()<expires*1000&&
-    !!bus&&!!scene&&!pages.blocked()&&!pages.pending()
+    !!bus&&!!scene&&!pages.blocked()&&!blockingChoice()
   function choose(){
     const self=entities.get(actor)
     const options=ranks.filter(r=>mode.current?.entries.get(r.command)>0)
@@ -163,6 +171,16 @@ export function medic725(task,profile,EntityIndex,reader){
       (x.phase==='learned'||x.phase==='blocked'&&x.issue==='posture')
     const posture=standing&&entities.get(actor)?.posture!==0?'pending':
       standing?'stood':seated&&able?'available':null
+    if(fresh&&x.issue==='context'){
+      if(!bus||!scene||closed)x.issue='context-peer'
+      else if(pages.blocked()){
+        x.dialog=pages.summary()
+        const reason=pages.diagnostic()?.reason
+        x.issue=reason==='consequential'?'context-consequential':
+          ['changed-page','stale-or-duplicate','unbound-update'].includes(reason)?
+          'context-page-order':'context-page'
+      }else if(blockingChoice())x.issue='context-choice'
+    }
     return {...x,posture,ground:states===undefined?null:onFoot()}
   }
   function intent(action){
@@ -230,10 +248,17 @@ export function medic725(task,profile,EntityIndex,reader){
         scene=event.scene
       }
       if(event?.type==='logout')return stop('logout')
+      if(fresh){
+        const op=packet.readUInt32LE(2)
+        const updating=op===opcode('SuiUpdatePageMessage')
+        if((updating||op===opcode('SuiCreatePageMessage'))&&
+           (event?.type!=='page'||event.update!==updating||packet.length<10||
+            packet.readUInt32LE(6)!==event.page))return stop('dialog')
+      }
       if(event?.type==='page'||event?.type==='pageClose'){
         parsing='dialog'
         pages.receive(event,!requested)
-        if(requested&&event.type==='page')return stop('dialog')
+        if((requested||fresh&&armed)&&event.type==='page')return stop('dialog')
       }
       parsing='envelope'
       const op=packet.readUInt32LE(2)
@@ -253,7 +278,7 @@ export function medic725(task,profile,EntityIndex,reader){
         if(pack===1){
           parsing=op===base?'skills-base':'skills-delta'
           if(op===base){need(!skills);skills=skillSet(r)}
-          else if(setup)setup.delta(r)
+          else if(setup)setup.delta(r,fresh?stage=>{parsing=stage}:undefined)
           else {
             // No training in this peer. Do not retain obsolete evidence
             // on any skill change or unparsed sibling before a skill.

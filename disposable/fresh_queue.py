@@ -164,7 +164,7 @@ def _code(recipe):
     from pathlib import Path
     from swg_test_studio.pull_board import sha
     here=Path(__file__).resolve().parent
-    common = """fresh_capacity.py fresh_create.py fresh_create.mjs fresh_queue.py fresh_exchange.py fresh_service.py
+    common = """fresh_capacity.py fresh_create.py fresh_create.mjs fresh_queue.py fresh_exchange.py fresh_service.py fresh_build.py fresh_dialog.py
         fresh_requirements.py fresh_input.py fresh_input.mjs fresh_operator.py fresh_peer.py fresh_volume.py
         enter616.py equipment484.mjs login423.mjs""".split()
     ordinary="""ordinary_worker727.mjs quest_world541.mjs medic725.mjs expertise756.mjs palace_peer723.mjs

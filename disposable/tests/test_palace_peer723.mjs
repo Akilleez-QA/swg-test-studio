@@ -5,6 +5,7 @@ import {pathToFileURL} from 'node:url'
 import {join} from 'node:path'
 import {readFileSync} from 'node:fs'
 import {palacePlan457} from '../palace457.mjs'
+import {receipt,choice} from './notices113.mjs'
 import {bindPalace723} from '../palace_peer723.mjs'
 import {world} from '../swg_test_studio/travel_walk.mjs'
 import {emptyOwner,fullOwner} from './owner103.mjs'
@@ -110,8 +111,28 @@ function fixture(opts={}){
     if(ops.length===0)opts.loading?.(feed,waits)
   })
   api=bind()
-  feed({type:'scene',scene})
-  api.state({phase:'loading',scene})
+  if(opts.initial){
+    feed({type:'scene',scene,position:[1,2,3]})
+    api.state({phase:'loading',scene,position:[1,2,3]})
+    if(opts.initial==='ready')api.state({phase:'ready',scene,position:[1,2,3]})
+    if(opts.notice)feed(opts.notice)
+    if(opts.retire){
+      feed({type:'object',id:actor,present:true})
+      feed({type:'object',id:actor,present:false})
+      assert.equal(api.boarding(),true)
+      if(opts.retire==='twice'){
+        feed({type:'object',id:actor,present:false})
+        assert.equal(api.boarding(),false)
+      }
+    }
+    if(opts.warning)feed({type:'chat',kind:'system',text:'@theme_park_jabba/warning:jabba'})
+  }
+  const landing={scene,position:local.slice()}
+  feed({type:'scene',...landing})
+  api.state({phase:'loading',...landing})
+  if(opts.initial)assert.equal(api.arrivalState({phase:'loading',...landing}),!opts.wrongApron&&opts.retire!=='twice')
+  assert.equal(api.arrivalState({phase:'loading',...landing}),false)
+  if(opts.third)feed({type:'scene',...landing})
   function object(id,data,owner,body){
     feed({type:'object',present:true,id,...data})
     feed({type:'parent',id,parent:owner})
@@ -296,4 +317,40 @@ check('mixed own CREO6 equipment and combat requires a complete vector before th
     if(expected)assert.deepEqual([f.ops,f.moves],[[],[]])
     else assert.equal(f.ops[0],'open')
   }
+})
+
+check('one fresh placement before approach, rebind only to the actual apron',async()=>{
+  for(const initial of ['loading','ready']){
+    const f=fixture({task:disposable,initial,wire:true})
+    const r=await f.api.advance('approach')
+    assert.equal(r.issue,null)
+    assert.equal(r.cohort,'fresh')
+    assert.deepEqual(f.ops,['self'])
+    for(const invalid of [{wrongApron:true},{third:true},{warning:true},{noMap:true}]){
+      const blocked=fixture({task:disposable,initial,...invalid})
+      if(invalid.noMap||invalid.warning)assert.ok((await blocked.api.advance('approach')).issue)
+      else{
+        assert.equal(blocked.api.report().issue,'origin')
+        await assert.rejects(blocked.api.advance('approach'),/sequence/)
+      }
+      assert.deepEqual(blocked.moves,[])
+    }
+  }
+})
+
+check('E804 keeps guarded history and real choices across the signed exterior re-load',async()=>{
+  const login=receipt(44)
+  login.commands[2].wide[0]='@spam:expertise_reset_from_changes'
+  for(const retire of [false,true]){
+    const f=fixture({task:disposable,initial:'ready',wire:true,notice:login,retire})
+    assert.equal(f.api.boarding(),false)
+    assert.equal((await f.api.advance('approach')).cohort,'fresh')
+    assert.deepEqual(f.ops,['self'])
+    const b=fixture({task:disposable,initial:'ready',notice:choice(45),retire})
+    assert.equal((await b.api.advance('approach')).issue,'dialog-blocked')
+    assert.deepEqual(b.ops,[])
+  }
+  const repeated=fixture({task:disposable,initial:'ready',retire:'twice'})
+  assert.equal(repeated.api.report().issue,'changed-lifetime')
+  assert.deepEqual(repeated.ops,[])
 })

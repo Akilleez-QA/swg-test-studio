@@ -6,6 +6,7 @@ fresh_build.py
 fresh_capacity.py
 fresh_create.mjs
 fresh_create.py
+fresh_dialog.py
 fresh_exchange.py
 fresh_input.mjs
 fresh_input.py
@@ -58,12 +59,16 @@ swg_test_studio/ship_catalog.mjs
 swg_test_studio/ship_observe.mjs
 swg_test_studio/trade_wire.mjs
 swg_test_studio/travel_walk.mjs
+tests/forward810.json
 tests/fresh_create.mjs
 tests/fresh_jedi.mjs
+tests/notices113.mjs
 tests/owner103.mjs
 tests/test_enter616.py
+tests/test_fresh_arrival804.mjs
 tests/test_fresh_capacity.py
 tests/test_fresh_create.py
+tests/test_fresh_dialog.py
 tests/test_fresh_exchange.py
 tests/test_fresh_input.mjs
 tests/test_fresh_input.py
@@ -75,8 +80,10 @@ tests/test_fresh_queue.py
 tests/test_fresh_requirements.py
 tests/test_fresh_scout.mjs
 tests/test_fresh_scout.py
+tests/test_fresh_service810.py
 tests/test_login780.mjs
 tests/test_medic725.py
 tests/test_medic766.mjs
 tests/test_ordinary_worker727.mjs
+tests/test_palace819.mjs
 tests/test_palace_peer723.mjs

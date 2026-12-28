@@ -1,5 +1,6 @@
 """C766AUTO Palace. A single already observed peer, no old quest channel or return leg."""
 import json
+import fresh_dialog
 import math
 import re
 import time
@@ -72,6 +73,12 @@ def _history(h):
 
 def _report(r, prior, legs, parents):
     """Only bounded evidence may leave the private transport."""
+    if "dialog" in r:
+        require(r.get("issue") == "dialog-blocked", ERR)
+        dialog = fresh_dialog.project(r["dialog"])
+        clean = dict(r)
+        del clean["dialog"]
+        return dict(_report(clean, prior, legs, parents), dialog=dialog)
     require(set(r) == {"stage","cohort","before","after","issue","phase","rooms","warnings","last","entered"}
             and r["stage"] in ("approach","walk","done") and r["cohort"] in ("unclassified","fresh")
             and r["phase"] in (None,"SITE") and (r["issue"] is None or r["issue"] in _ISSUES)

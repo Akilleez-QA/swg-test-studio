@@ -1,4 +1,4 @@
-"""Sealed ordinary setup and deployment commitments. No actor data."""
-SEALED="3989d443e2bb2c6c9519dc313d1f1446fa538de384aca68bbb4bbde5b89abc6b"
-BINDINGS="01533a367c2703ca882489702587d79ade7c34f3c9839c8d82fb0c56d2d3e9f8"
-STATIC_SHA="4077b8eff14bc05a436b0f2fc489991a2e7946820087cdbf946f0d46b8bc8669"
+"""Sealed C810COMMON forward package and generation-independent 21-field readback."""
+SEALED="4827f981cdd2755599a3e1664378211737cdf9ad83ec2458129b8bb3c8e41838"
+BINDINGS="2256eafec4169ab9301636362bd695cc1649ba826f38c46ee38d653566afba09"
+STATIC_SHA="1a875c840479e632ce84be1cbf3d525b8d5bb1f2cec2e94c7a0972a7d7976d75"

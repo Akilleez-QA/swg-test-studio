@@ -23,12 +23,35 @@ RECIPES={
 }
 
 
+_WORLD_EVENTS = ("connecting","authorizing","selecting","loading","ready","objects",
+                 "reply","failed","leaving","loggedOut","disconnected","cancelled")
+
+
+class _WorldFrames:
+    """Keep only the typed expectation and category on a startup stop."""
+    def receive(self, event, timeout=90):
+        if not isinstance(event,str) or event not in _WORLD_EVENTS or self.matched_clocks >= 2:
+            return super().receive(event,timeout)
+        self.world_expected=event
+        self.world_received="unknown"
+        message=super().receive(_WORLD_EVENTS,timeout)
+        self.world_received=message["event"]
+        if self.world_received=="failed":
+            reason=message.get("reason")
+            self.world_stop=reason if reason in ("phase","population","actor","placement","control") else "other"
+        if self.world_received!=event:
+            raise ValueError("Unexpected World event")
+        return message
+
+
 def _peer(node,worker,folder,slot,window):
     spec=spec_from_file_location("swg_test_studio._fresh",parity.__file__)
     local=module_from_spec(spec)
     spec.loader.exec_module(local)
     local.WORKER=worker
-    return local.Peer(node,folder,slot,window)
+    class Peer(_WorldFrames,local.Peer):
+        pass
+    return Peer(node,folder,slot,window)
 
 
 def _task(j):
@@ -196,6 +219,12 @@ def run(ctx,case,attempt,work,library):
         frames=traceback.extract_tb(exc.__traceback__)
         spot=next((f for f in reversed(frames) if f.name not in ("require","_check")),frames[-1])
         result.update(issue=stage+"-"+type(exc).__name__,site=Path(spot.filename).name+":"+str(spot.lineno))
+        if stage=="world" and peer is not None:
+            result.update(last_progress=getattr(peer,"progress",None),
+                          expected_event=getattr(peer,"world_expected",None),
+                          received_event=getattr(peer,"world_received",None),
+                          world_stop=getattr(peer,"world_stop",None),
+                          matched_replies=getattr(peer,"matched_clocks",0))
     finally:
         if exchange is not None:
             result["receipts"]={k:getattr(exchange,k,None) for k in ("request_sha","setup_sha","cast_sha","bonus_sha")}

@@ -13,6 +13,8 @@ CHECKS = ("cleanModifiers", "noSickness", "cooldownReady", "uncontended")
 CONDITIONS = ("ordinary", "live", "learned", "rank_one", "expertise", "not_in_combat",
               "posture_ok", "room", "health_above_cost", "pools")
 FRAME_STAGES = ("envelope", "scene", "dialog", "owner-envelope", "skills-base", "skills-delta",
+                "skills-profession", "skills-fields", "skills-sibling", "skills-armed",
+                "skills-counter", "skills-op", "skills-name", "skills-replay", "skills-member", "skills-tail",
                 "commands", "posture", "pools-base", "pools-delta", "owner-index", "gate")
 GATE = {"actor", "sequence", "life", "health", "action", "maxHealth", "maxAction",
         "revision", "maxRevision", "attempt", "scope", "generation", "command"}

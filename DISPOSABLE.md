@@ -7,9 +7,10 @@ password. The supervisor creates a random ordinary QA identity, requires an
 empty roster, requests one normal character and verifies it on the new roster.
 It binds that identity to the signed assignment before requesting test setup.
 
-The server portion is the separately installed C766COMMON QA package. Admission
-requires the approved two-class update, a matching 22-field measurement and
-the manager's accepted forward transition on the original instance. An offline
+This operator targets the C810COMMON QA package on the original shared
+instance. W1 must have accepted the measured forward transition from
+C766COMMON. It changes one QA class. The operator verifies the signed service
+record and all 22 readback fields, including the actual new generation. An offline
 manifest, pre-update service or rollback cannot open a job. Use the same approved
 Studio release for all members of a running driver group. Do not overwrite an
 active installation, change the persistent lease or copy the board.
@@ -101,6 +102,21 @@ For a real setup correction, after a retired pre-action partial, W1 uses
 the prior attempt and allocates the next fresh offer. The named operator uses
 the new attempt once. Unchanged setup or an authorized gameplay action refuses
 replacement. There is no diagnostic login or automatic retry of a game action.
+
+## Independent login notices
+
+The client leaves the verified veteran reminder, expertise reset display and
+Chronicles information page unanswered. It never selects a reward, accepts
+terms, dismisses a notice or reuses its ID for the glove confirmation.
+Changed or unknown choices remain protected. For a blocked setup, report
+only the fixed dialog category fields when available. Keep text, IDs, page
+data and account details private. A missing category stays unknown.
+
+A Palace arrival can include a second scene load during the authorized
+placement. The observer checks the expected exterior before rebinding to
+the current actor, discards old clocks and obtains all eligibility facts
+again before walking. The Medic requires the real learned rank and observed
+Action deficit. Incidental startup skill changes cannot establish either fact.
 
 ## Account name format
 

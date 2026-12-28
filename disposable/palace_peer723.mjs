@@ -55,18 +55,44 @@ export function bindPalace723(task,host,peer,edition,sleep=delay){
   const {building:b,cells,legs}=palacePlan457(),start=legs[0].samples[0]
   const roomById=new Map(Object.entries(cells).map(([name,c])=>[c.id,name]))
   const byCell=new Map(Object.values(cells).map(c=>[c.index,c.id]))
-  const observer=observe541(actor,false,edition,true),pages=loginPages({serverClose:true})
-  const log=journal464({actor,reader,scope:'P01-77'})
+  const pages=loginPages({serverClose:true,expertiseReset:disposable})
+  let observer=observe541(actor,false,edition,true),log=journal464({actor,reader,scope:'P01-77'})
+  let loads=0,placed=false,firstPosition,retired=false
+  const deadline=Math.min(task.expires*1000,Date.now()+180000)
+  const initial=()=>disposable&&!closed&&loads===1&&Date.now()<deadline&&
+    vector(firstPosition)&&!near(firstPosition,start.position,.12)&&
+    progress.stage==='approach'&&!busy&&!awaiting&&!bag&&!serial&&!progress.issue
   const crc=reader.opcode(inventory)
-  const index=new EntityIndex(t=>t===crc||t===inventory?'inventory':t)
+  const entities=()=>new EntityIndex(t=>t===crc||t===inventory?'inventory':t)
+  let index=entities()
   const progress={stage:'approach',cohort:'unclassified',before:null,after:null,exited:null,
     issue:null,exterior_return:false,restored:false,phase:null,rooms:[],warnings:[],last:null,entered:[]}
   let serial=0,seq=0,leg=0,busy=false,closed=false,expected,target,bag,origin,anchor,transforms=0
   used.add(peer)
   let awaiting=false,interrupted
-  const unsafe=()=>observer.hazard()??(pages.blocked()?'dialog-blocked':pages.pending()?'dialog-pending':null)
+  let dialog
+  function unsafe(){
+    const hazard=observer.hazard()
+    if(hazard)return hazard
+    if(pages.blocked()){
+      // Capture the actual blocking page, even if it closes while waiting.
+      // Only the producer's fixed categories ever leave this peer.
+      if(disposable&&!dialog){
+        const d=typeof pages.summary==='function'?pages.summary():pages.diagnostic()
+        if(d)dialog={reason:d.reason,template:d.template,callback:d.callback,event:d.event}
+      }
+      return 'dialog-blocked'
+    }
+    if(!pages.pending())return null
+    // A verified, unanswered veteran reminder has no bearing on walking.
+    // Keep it open and tracked. Never relax another role or a changed page.
+    const d=pages.diagnostic()
+    return disposable&&d?.inert===false&&d.reason===null&&d.template==='list'&&
+      d.callback==='veteran'&&(d.event==='create'||d.event==='update')?null:'dialog-pending'
+  }
   function check(anyPosture=false,opening=false){
     guard()
+    need(!retired&&!placed,'origin')
     const hazard=interrupted??unsafe()
     need(!hazard,hazard)
     const now=observer.current()
@@ -106,6 +132,43 @@ export function bindPalace723(task,host,peer,edition,sleep=delay){
     if(closed)return
     try{
       const e=messages.parseWorld(packet,{id:actor})
+      // World can retire the original presentation during a forced load.
+      // Zero population by itself, a replacement or another retirement never
+      // authorizes an arrival. The next same-actor scene is independently bound.
+      if(initial()&&e?.id===actor&&e.type==='object'&&e.present===false){
+        guard()
+        need(!retired&&index.get(actor)?.present===true,'changed-lifetime')
+        retired=true
+        return
+      }
+      if(retired&&e?.id===actor&&e.type==='object')throw new Stop('changed-lifetime')
+      if(disposable&&e?.type==='scene'){
+        // Native World permits another loading during the login callback.
+        // Only the one server placement at the signed exterior can begin a
+        // second projection. Nothing sampled before arrival proves eligibility.
+        if(!loads){loads=1;firstPosition=e.position}
+        else{
+          guard()
+          need(initial()&&e.scene===scene&&near(e.position,start.position,.12),'origin')
+          // The transport must finish loading even when gameplay is barred.
+          // A pre-existing danger or positive history stays terminal. Login
+          // pages stay live across the transition until their real close.
+          const prior=log.read()
+          interrupted??=observer.hazard()
+          if(progress.warnings.length)interrupted??='warning'
+          if(!['current','loading'].includes(prior.status)||questKeys.some(k=>prior[k]===true))
+            interrupted??='history'
+          retired=false
+          loads=2
+          observer.stop()
+          log.stop()
+          observer=observe541(actor,false,edition,true)
+          log=journal464({actor,reader,scope:'P01-77'})
+          index=entities()
+          transforms=0
+          placed=true
+        }
+      }
       observer.receive(packet)
       if(awaiting)interrupted??=observer.hazard()
       log.receive(packet,e)
@@ -243,8 +306,7 @@ export function bindPalace723(task,host,peer,edition,sleep=delay){
     }finally{awaiting=false}
     need(observer.current().exterior,'origin')
     if(disposable){
-      // A766 setup takes place before the peer enters this scene. Corroborate
-      // the current starting point, without waiting for a second placement.
+      // Require the current post-setup exterior, even on a single-scene warp.
       need(near(observer.current().position,start.position,.12),'origin')
       for(let i=0;i<65&&log.read().status==='loading';i++){check();await sleep(100)}
       const initial=await read(start)
@@ -341,6 +403,7 @@ export function bindPalace723(task,host,peer,edition,sleep=delay){
   const report=()=>{
     const result=structuredClone(progress)
     if(disposable){
+      if(dialog&&result.issue==='dialog-blocked')result.dialog={...dialog}
       delete result.exited
       delete result.exterior_return
       delete result.restored
@@ -362,5 +425,13 @@ export function bindPalace723(task,host,peer,edition,sleep=delay){
     finally{busy=false}
     return report()
   }
-  return Object.freeze({receive,state:e=>observer.state({...e,type:'state'}),advance,report,stop:()=>stop()})
+  function arrivalState(e){
+    if(closed||!placed||!disposable||e.phase!=='loading'||e.scene!==scene||
+       !near(e.position,start.position,.12))return false
+    placed=false
+    return true
+  }
+  const boarding=()=>retired&&initial()
+  return Object.freeze({receive,state:e=>observer.state({...e,type:'state'}),arrivalState,boarding,
+    advance,report,stop:()=>stop()})
 }

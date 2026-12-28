@@ -1,5 +1,6 @@
 """C766AUTO Medic. One authenticated, already observed peer. No login or cleanup."""
 import json
+import fresh_dialog
 import math
 import re
 import time
@@ -62,9 +63,16 @@ def _gate(task, gate, receipt, previous=None):
 
 
 def _setup(row):
-    # Two fresh-only diagnostic slugs supplement the original shape.
+    # Only bounded categories from the same observation can leave the worker.
     issue = row["issue"]
-    if issue in ("level","expertise-root"):
+    if "dialog" in row:
+        require(issue in ("context-page", "context-page-order", "context-consequential"), ERR)
+        dialog = fresh_dialog.project(row["dialog"])
+        clean = dict(row)
+        del clean["dialog"]
+        return dict(_setup(clean), dialog=dialog)
+    if issue in ("level","expertise-root","context-peer","context-choice","context-consequential",
+                 "context-page-order","context-page"):
         require(row["phase"] == "blocked", ERR)
         medic._setup756(dict(row, issue=None))
     else:

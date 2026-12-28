@@ -39,7 +39,16 @@ function bind(task,profile,Index,reader,messages,step){
       step:(op,fields)=>step(op,fields)}
     const visit=bindPalace723(task,host,peer,{EntityIndex:Index,reader,messages})
     return Object.freeze({palace:true,fresh766:fresh,raw:visit.receive,state:visit.state,
-      bind:b=>{need(!bus);bus=b},advance:visit.advance,stop(){active=false;visit.stop()}})
+      arrival:e=>{
+        if(!active||!fresh||!visit.arrivalState(e))return false
+        bus=undefined
+        return true
+      },
+      boarding:visit.boarding,
+      clockPending:()=>fresh&&(!bus||visit.boarding()),
+      // A rejected second load can still reach World.ready to begin ordinary
+      // leave. Do not bind or resurrect its stopped presentation.
+      bind:b=>{if(!active)return;need(!bus);bus=b},advance:visit.advance,stop(){active=false;visit.stop()}})
   }
   need(digest(task.scope))
   return medic725(Object.freeze(task),profile,Index,reader)
@@ -180,7 +189,24 @@ async function start({root,hashes,profile,task,entry766}){
   const [{exchange},{World},entities,reader,{readPool},messages]=await loadLibrary(root,pins,fresh?"fresh766":true)
   game=globalThis.studioGame=globalThis.bind727(task,profile,entities.EntityIndex,{...reader,readPool},messages,step723)
 `)
-splice('      const prior = phase',"      if (phase === 'leaving'",'      phase=e.phase\n      game.state?.(e)\n')
+splice('      const prior = phase',"      if (phase === 'leaving'",`
+      const prior=phase
+      phase=e.phase
+      game.state?.(e)
+      if(game.palace&&game.fresh766&&!stopping&&!checking&&
+         phase==='loading'&&['loading','ready'].includes(prior)){
+        if(!game.arrival(e))return fail('placement')
+        count=0
+        pending=undefined
+        return
+      }
+      if(game.palace&&game.fresh766&&prior==='loading'&&phase==='ready'&&step===phases.length){
+        if(e.scene!=='terrain/'+profile.scene+'.trn'||!Array.isArray(e.position)||
+           e.position.length!==3||!e.position.every(Number.isFinite))return fail()
+        if(stopping)leave()
+        return
+      }
+`)
 splice('          ((direct ? game.acceptsScene', '           e.position.length',
        "          (e.scene === 'terrain/' + profile.scene + '.trn' && Array.isArray(e.position) &&\n")
 swap('((direct || flight) ? !announcedObjects : !game?.crossed?.())','!announcedObjects')
@@ -197,10 +223,15 @@ splice('    } else if(game?.attachComparison','  } catch { fail() }',`
       }).catch(fail)
     } else {
       check(!stopping&&!checking&&samples<2&&!challenge&&/^[a-f0-9]{32}$/.test(line)&&
-        phase==='ready'&&count>0)
+        (phase==='ready'&&count>0||game.palace&&game.fresh766&&step===phases.length&&(phase==='loading'||phase==='ready'&&game.boarding())))
       challenge=line
     }
 `)
+swap("  if (!failed) mark('failed')", "  if (!failed) mark('failed',{reason:['phase','population','actor','placement','control'].includes(arguments[0])?arguments[0]:'other'})")
+swap('queueMicrotask(fail)',"queueMicrotask(()=>fail('actor'))")
+swap('if (!valid) return fail()', "if (!valid) return fail('phase')")
+swap('!game?.boarding?.())) return fail()', "!game?.boarding?.())) return fail('population')")
+swap('  } catch { fail() }', "  } catch { fail('control') }")
 swap('  world.start({host: target.host, gamePort: expected})','  entry?.(world)\n  world.start({host: target.host, gamePort: expected})')
 swap('  stopping = true','  globalThis.studioInput766?.close()\n  stopping = true')
 swap('  ended = true','  globalThis.studioInput766?.close()\n  ended = true')

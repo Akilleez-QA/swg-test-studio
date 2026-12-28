@@ -97,6 +97,16 @@ class Fresh(unittest.TestCase):
     def invoke(self):
         return f.run(self.task,self,self,self.record)
 
+    def test_setup_context_uses_only_public_block_categories(self):
+        for issue in ("context-peer","context-choice","context-consequential","context-page-order","context-page"):
+            row=dict(self.setup756,phase="blocked",issue=issue)
+            self.assertEqual(f._setup(row),row)
+            with self.assertRaises(ValueError):f._setup(dict(row,phase="learned"))
+        with self.assertRaises(ValueError):f._setup(dict(row,issue="private"))
+        self.setup756.update(phase="blocked",issue="context-choice")
+        self.assertFalse(self.invoke()["attempted"])
+        self.assertNotIn("arm",self.log)
+
     def test_measured_once_each_side_of_arm(self):
         result=self.invoke()
         self.assertIsNone(result["issue"])
@@ -108,6 +118,22 @@ class Fresh(unittest.TestCase):
         text=json.dumps([result,self.signed])
         for private in (self.first["actor"],self.first["nonce"],self.first["request_sha"]):
             self.assertNotIn(private,text)
+
+    def test_e793_only_fixed_skill_labels_reach_observation_without_arm(self):
+        for stage in ("delta","profession","fields","sibling","armed","counter","op","name",
+                      "replay","member","tail","private-sentinel"):
+            self.log.clear()
+            self.state.update(issue="frame", frame_stage="skills-"+stage)
+            result=self.invoke()
+            self.assertEqual(self.log,["setup.json","status"])
+            self.assertFalse(result["attempted"])
+            self.assertFalse(result["sent"])
+            if stage=="private-sentinel":
+                self.assertIsNone(result["status"])
+                self.assertNotIn(stage,json.dumps(result))
+            else:
+                self.assertEqual(result["issue"],"frame")
+                self.assertEqual(result["status"]["frame_stage"],"skills-"+stage)
 
     def test_no_controls_without_actual_authority(self):
         self.live.pop("cleanModifiers")
