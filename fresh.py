@@ -54,4 +54,6 @@ if __name__=="__main__":
         detail=str(exc) if type(exc) is ValueError and frame.filename.endswith("fresh_queue.py") else type(exc).__name__
         if type(exc) is ValueError and str(exc) in ("local-udp-denied","local-udp-unavailable"):
             detail=str(exc)+" before acceptance. Use the authorized local operator context with UDP."
+        if type(exc) is ValueError and str(exc) in ("different-driver-group","held-driver-resource"):
+            detail=str(exc)+" before creation. Keep the current reservation and shared driver."
         sys.exit(f"Stopped at {code} ({detail}). Preserve the original operation.")

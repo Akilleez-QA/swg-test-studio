@@ -67,6 +67,32 @@ class Operator(TestCase):
         self.assertFalse(self.reg.called)
         self.assertFalse(list(self.work.iterdir()))
 
+    def test_driver_mismatch_cannot_spend_the_offer_or_create_any_actor(self):
+        from fresh_peer import _grant
+        with q.transaction(*self.ctx) as (_,state):
+            grant=_grant(state,state["fresh766"][CASE])
+        owner={"operation":"a"*32}
+        other=dict(grant,attempt="b"*32,locks=["slot:qa10"])
+        for conflict,reason in ((dict(other,group="c"*64),"different-driver-group"),
+                                (dict(other,attempt=grant["attempt"]),"held-driver-resource"),
+                                (dict(other,locks=grant["locks"]),"held-driver-resource"),
+                                (dict(other,world=True),"held-driver-resource")):
+            with self.subTest(conflict=reason):
+                op.driver_claim.enter(parity.LEASE,owner,conflict,{},[])
+                before=op.driver_claim.manifest(parity.LEASE)
+                with self.assertRaisesRegex(ValueError,reason):
+                    op.run(*self.args)
+                self.assertEqual(before,op.driver_claim.manifest(parity.LEASE))
+                self.assertEqual(q.status(self.ctx,CASE),[self.offer])
+                self.assertFalse(self.reg.called)
+                self.assertFalse(list(self.work.iterdir()))
+                op.driver_claim.leave(parity.LEASE,owner,conflict["attempt"])
+        op.driver_claim.enter(parity.LEASE,owner,other,{},[])
+        before=op.driver_claim.manifest(parity.LEASE)
+        self.assertTrue(op.run(*self.args)["exit"]["ordinary_logout"])
+        self.assertEqual(op.driver_claim.manifest(parity.LEASE),before)
+        op.driver_claim.leave(parity.LEASE,owner,other["attempt"])
+
     def test_login_rejection_can_replace_only_on_a_corrected_revision(self):
         self.reg.side_effect=lambda a,b:dict(status="blocked",reason="login-rejected")
         out=op.run(*self.args)

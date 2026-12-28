@@ -120,6 +120,24 @@ def _preflight(root,j,work,library):
     return base,lib,module,worker,node
 
 
+def _check_shared_driver(grant):
+    """Refuse a known conflict before creating an identity.
+
+    This is only a read under the membership lock. The authoritative admission
+    still runs after birth with the actual account and actor commitments.
+    """
+    with driver_claim.gate(parity.LEASE):
+        try:
+            parity.LEASE.lstat()
+        except FileNotFoundError:
+            return
+        book=driver_claim.manifest(parity.LEASE)
+        require(book["shared_v1"]==grant["group"],"different-driver-group")
+        for other in book["members"].values():
+            require(not other["world"] and other["attempt"]!=grant["attempt"]
+                    and set(other["locks"]).isdisjoint(grant["locks"]),"held-driver-resource")
+
+
 def run(ctx,case,attempt,work,library):
     # Reject wrong users and incomplete inputs before spending the assignment.
     args=ctx,case,attempt
@@ -128,7 +146,10 @@ def run(ctx,case,attempt,work,library):
         require(prior["tester"]==ctx[1] and prior["status"]=="assigned"
                 and prior["attempt"]==attempt,"wrong or spent offer")
         q._check(ctx[0],state,prior)
+        from fresh_peer import _grant
+        grant=_grant(state,prior)
     base,lib,adapter,worker,node=_preflight(ctx[0],prior,work,library)
+    _check_shared_driver(grant)
     j=q.begin(*args)
     task_ticket=q.ticket(ctx,j)
     folder=base/("fresh-"+attempt)
