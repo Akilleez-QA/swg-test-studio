@@ -287,6 +287,66 @@ class WorkflowTests(unittest.TestCase):
         commit["target"].update(parent="f" * 40, remote_head="f" * 40, tree="e" * 40, commit="d" * 40)
         self.assertEqual(self.ledger.record(commit)["next"], ["pushed", "rechecked"])
 
+    def test_recheck_and_retest_keep_original_required_count(self):
+        for review in (False, True):
+            with self.subTest(review=review):
+                self.ledger = TicketLedger(self.workspace / str(review))
+                if review:
+                    self.review_steps()
+                self.through("committed")
+                for count in (1, 3):
+                    item = dict(self.receipt("implemented" if review else "tested", 5),
+                                event="rechecked" if review else "retested")
+                    item["game"].update(required=count, passed=count, evidence_sha256="1" * 64)
+                    if review:
+                        item["game"]["status"] = "passed"
+                    self.assert_rejected(item)
+                    item["targets"][0]["tree"] = "f" * 40
+                    self.assert_rejected(item)
+
+    def test_review_recheck_cannot_reuse_a_superseded_report(self):
+        self.review_steps()
+        initial = self.through("committed")
+        partial = dict(self.receipt("implemented", 5), event="rechecked")
+        partial["game"].update(status="partial", passed=1, evidence_sha256="1" * 64)
+        self.ledger.record(partial)
+        self.ledger = TicketLedger(self.workspace)
+        replay = dict(self.receipt("implemented", 6), event="rechecked")
+        self.assert_rejected(replay)
+        replay["game"].update(status="passed", passed=2)
+        self.assert_rejected(replay)
+        replay["game"]["evidence_sha256"] = "2" * 64
+        current = self.ledger.record(replay)
+        self.assertEqual(current["targets"], initial["targets"])
+        self.assertEqual(current["game"]["status"], "passed")
+
+    def test_review_later_results_require_new_evidence_across_the_whole_ticket(self):
+        self.review_steps()
+        self.through("implemented")
+        recheck = dict(self.receipt("implemented", 4), event="rechecked")
+        recheck["game"]["evidence_sha256"] = "1" * 64
+        self.ledger.record(recheck)
+        self.ledger.record(self.receipt("committed", 5))
+        self.ledger.record(self.receipt("pushed", 6))
+        self.ledger.record(dict(self.receipt("commented", 7), evidence_sha256="1" * 64))
+        initial = self.receipt("implemented")["game"]
+        first = dict(self.receipt("commented", 8), event="updated", test_status="partial",
+                     evidence_sha256="2" * 64, game=dict(initial, status="partial", passed=1,
+                                                        evidence_sha256="2" * 64))
+        self.ledger.record(first)
+        self.ledger = TicketLedger(self.workspace)
+        for digest in (initial["evidence_sha256"], "1" * 64, "2" * 64, "3" * 64):
+            later = dict(self.receipt("commented", 9), event="updated", test_status="passed",
+                         evidence_sha256=digest, game=dict(initial, status="passed", passed=2,
+                                                          evidence_sha256=digest))
+            if digest != "3" * 64:
+                self.assert_rejected(later)
+            else:
+                state = self.ledger.record(later)
+                self.assertEqual(state["game"]["status"], "passed")
+                self.assertEqual(state["status"], "In Progress")
+                self.assertEqual(state["next"], ["updated"])
+
     def test_claim_cannot_switch_review_and_tested_routes_after_publication_begins(self):
         candidate = self.receipt("tested", 5)
         self.review_steps("passed", passed=2)

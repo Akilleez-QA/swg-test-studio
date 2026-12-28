@@ -220,6 +220,30 @@ def _game(game, *, review):
     return game
 
 
+def _check_history(db, state):
+    """Keep the acceptance count fixed and prevent replay of superseded reports."""
+    if state["event"] not in ("rechecked", "retested", "updated"):
+        return
+    game = state["game"]
+    # A branch recheck can carry forward only the current, unchanged evidence.
+    # Read inside the write transaction, including receipts from earlier versions.
+    current = state["event"] != "updated"
+    rows = db.execute("SELECT snapshot FROM history WHERE ticket=? ORDER BY revision DESC",
+                      (state["key"],))
+    for row in rows:
+        previous = json.loads(row[0])
+        prior = previous.get("game")
+        if not prior:
+            continue
+        _check(prior["required"] == game["required"], "Keep the original number of required game checks")
+        if prior["evidence_sha256"] != game["evidence_sha256"]:
+            current = False
+            continue
+        _check(current and prior == game and
+               all(t["tree"] == previous["targets"][repo]["tree"] for repo, t in state["targets"].items()),
+               "Supply a new report for changed trees, changed results and later Jira updates")
+
+
 def _publication(state, event, row):
     fields = ("repo", "branch", "remote_head", "commit")
     commit = event == "committed"
@@ -271,14 +295,9 @@ def _advance(state, receipt, now, holds):
         state["targets"] = _targets(receipt["targets"], None)
     if event in ("implemented", "rechecked", "tested", "retested"):
         review = event in ("implemented", "rechecked")
-        game = _game(receipt["game"], review=review)
         targets = _targets(receipt["targets"], state["targets"])
-        if event == "rechecked" and game["evidence_sha256"] == state["game"]["evidence_sha256"]:
-            _check(game == state["game"] and
-                   all(t["tree"] == state["targets"][repo]["tree"] for repo, t in targets.items()),
-                   "Supply fresh evidence for a changed tree or game result")
         state["targets"] = targets
-        state["game"] = game
+        state["game"] = _game(receipt["game"], review=review)
         state["stage"] = "implemented" if review else "tested"
         if all("commit" in t for t in targets.values()):
             state["stage"] = "committed"
@@ -287,11 +306,7 @@ def _advance(state, receipt, now, holds):
     else:
         if event in ("commented", "updated"):
             if event == "updated":
-                game = _game(receipt["game"], review=True)
-                _check(game["required"] == state["game"]["required"]
-                       and game["evidence_sha256"] != state["game"]["evidence_sha256"],
-                       "Use new evidence for the same required checks")
-                state["game"] = game
+                state["game"] = _game(receipt["game"], review=True)
             commits = {repo: t["published"] for repo, t in state["targets"].items()}
             _check(receipt["commits"] == commits and receipt["evidence_sha256"] == state["game"]["evidence_sha256"],
                    "Verify the evidence comment and every published commit")
@@ -370,6 +385,7 @@ class TicketLedger:
             row = db.execute("SELECT snapshot FROM history WHERE ticket=? ORDER BY revision DESC LIMIT 1",
                              (key,)).fetchone()
             state = _advance(json.loads(row[0]) if row else {}, receipt, time.time_ns() // 1_000_000, self.holds)
+            _check_history(db, state)
             try:
                 db.execute("INSERT INTO history VALUES(?,?,?,?)",
                            (key, state["issue_id"], state["revision"], json.dumps(state, allow_nan=False)))

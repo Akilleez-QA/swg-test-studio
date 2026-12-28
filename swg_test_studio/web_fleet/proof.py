@@ -18,6 +18,13 @@ def seconds(value):
     return value
 
 
+def _progress(row):
+    """Validate each copy of a passing sample before relying on numeric equality."""
+    require(type(row.get("frames")) is int and 1 < row["frames"] < 2**53)
+    return (seconds(row.get("started")), seconds(row.get("first_frame")),
+            seconds(row.get("last_frame")), seconds(row.get("ended")))
+
+
 def peak(intervals):
     """Half-open periods. A handover at exactly the same instant adds no overlap."""
     events = sorted((t, k) for a, b in intervals if a < b for t, k in ((a, 1), (b, -1)))
@@ -122,7 +129,7 @@ class Proof:
         self.n = request["clients"]
         self.stamp = self.hold = self.terminal = self.minimum = None
         self.starts, self.shown, self.ends = {}, {}, {}
-        self.multi = False
+        self.ready_at = None
 
     def receive(self, row):
         ev = row.get("event")
@@ -135,22 +142,25 @@ class Proof:
             require(self.stamp is None and row.get("wasm_sha256") == self.request["wasm_sha256"]
                     and type(row.get("clients")) is int and row["clients"] == self.n)
             self.stamp = seconds(row.get("at"))
+            if self.kind != "multi":
+                self.ready_at = self.stamp
             return
         require(self.stamp is not None)
         if ev == "multi":
-            require(self.kind == "multi" and not self.multi and not self.starts and self.hold is None
+            ready_at = seconds(row.get("at"))
+            require(self.kind == "multi" and self.ready_at is None and not self.starts and self.hold is None
                     and type(row.get("clients")) is int and row["clients"] == self.n
                     and type(row.get("switch_ms")) is int and 40 <= row["switch_ms"] <= 250
-                    and seconds(row.get("at")) >= self.stamp)
-            self.multi = True
+                    and ready_at >= self.stamp)
+            self.ready_at = ready_at
             return
-        if ev in ("starting", "presenting", "waiting"):
-            require(self.multi == (self.kind == "multi"))
+        if ev in ("starting", "presenting", "waiting", "hold"):
+            require(self.ready_at is not None)
         if ev == "hold":
             require(self.hold is None and type(row.get("presenting")) is int
                     and row["presenting"] == len(self.shown.keys() - self.ends.keys()))
             self.hold = seconds(row.get("at"))
-            require(self.hold >= self.stamp and len(self.shown.keys() | self.ends.keys()) >= self.n - 1)
+            require(self.hold >= self.ready_at and len(self.shown.keys() | self.ends.keys()) >= self.n - 1)
             return
         i = row.get("index")
         require(type(i) is int and 0 <= i < self.n and i not in self.ends)
@@ -163,7 +173,7 @@ class Proof:
             require(self.hold is None and i == len(self.starts) and type(free) is int
                     and free >= minimum)
             start = seconds(row.get("at"))
-            require(start >= self.stamp)
+            require(start >= self.ready_at)
             if i:
                 # Allow timer quantization, never a catch-up burst or a
                 # backwards timestamp. Measure from the actual previous start.
@@ -202,7 +212,7 @@ class Proof:
             require(code != 0)
             result.error = _reason(end.get("error")) if result.clean else "Cleanup unconfirmed"
             return result
-        require(self.stamp is not None and self.hold is not None and self.multi == (self.kind == "multi"))
+        require(self.ready_at is not None and self.hold is not None)
         require(len(rows) == len(self.ends) == self.n)
         for i, row in enumerate(rows):
             require(isinstance(row, dict) and type(row.get("index")) is int and row["index"] == i
@@ -219,15 +229,12 @@ class Proof:
                 continue
             require("error" not in row and i in self.starts and i in self.shown)
             show, received = self.shown[i]
-            start = seconds(row.get("started"))
-            first = seconds(row.get("first_frame"))
-            last = seconds(row.get("last_frame"))
-            finish = seconds(row.get("ended"))
+            _progress(previous)
+            start, first, last, finish = _progress(row)
             require(self.starts[i] == start <= first < show <= self.hold < last <= finish)
             require(last - self.hold >= self.request["seconds"])
             require(finish - self.stamp <= self.request["timeout_s"] + 2)
             require(finish - self.stamp <= self.finished - self.origin + .1)
-            require(type(row.get("frames")) is int and 1 < row["frames"] < 2**53)
             # Each worker uses a monotonic clock. Its verified event follows dispatch.
             # Its presenting event precedes receipt. Thus this narrower interval can
             # be compared across workers without equating different wall clocks.

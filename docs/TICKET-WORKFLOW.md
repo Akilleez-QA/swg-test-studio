@@ -56,6 +56,8 @@ After `claimed`, use the team's approved receipt. It fixes the workflow for the 
 
 Both receipts require the full list of `targets` with a fresh duplicate check, branch head and exact Git `tree` for each repository. Supply `game` with `implementation_complete` set to true, `kind` set to `in-game`, positive integer `required`, nonnegative integer `passed` and `failed`, and the SHA-256 of the private report in `evidence_sha256`. Count each required check once. Record the build, environment, completed checks, observed results, cleanup and remaining gaps. An untested change needs a report of what remains and why. Record build and regression checks separately. A rehearsal, timeout or connected actor alone cannot establish a game pass.
 
+The first game report fixes the number of required checks. Keep this count through branch rechecks, retests and later Jira updates. A recheck or retest can retain the **current** report only if all Git trees and results are unchanged. Every `updated` receipt requires a new report. The ledger rejects a previously superseded report digest anywhere in the ticket's history, including across restarts.
+
 The **review** workflow requires an explicit `game.status` matching these counts. The **tested** workflow keeps its original format without a status field. It requires all checks to pass.
 
 | `game.status` | In-game results |
