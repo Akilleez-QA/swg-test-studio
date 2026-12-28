@@ -817,6 +817,29 @@ suite uses synthetic fixtures and does not compile the checkout.
 Verify live delivery separately with a sender, a recipient and an unrelated
 observer. Record the build and the chat tabs that actually received the notice.
 
+## Check waypoint capacity
+
+Use a trusted client-tools checkout and a C++11 compiler. The command compiles
+and runs local source code with your privileges. Review the checkout and
+toolchain first. Set `CXX` to one executable or use a Visual Studio Developer
+Command Prompt for MSVC.
+
+```text
+python -m swg_test_studio.waypoint_capacity --client-checkout /path/to/client-tools
+```
+
+Add `--sanitize` with Clang or GCC to enable AddressSanitizer and
+UndefinedBehaviorSanitizer. The check compiles the checkout's configuration
+unit and current player count and Datapad methods. Test doubles supply
+configuration values, waypoint entries and the two meters. The 24 cases
+include the 250 default, explicit overrides, zero capacities, text rounding,
+bar widths and repeated updates on the same widgets. Exit codes are 0 for a
+pass, 1 for a display or configuration mismatch and 2 for setup or tool errors.
+
+The over-limit case injects 251 entries to check the requested text and
+width before clipping. Verify on-screen rendering, creation at 250, rejection
+of 251, deletion, replacement and persistence in a matching client and server.
+
 ## Verify and coverage limits
 
 ```text
