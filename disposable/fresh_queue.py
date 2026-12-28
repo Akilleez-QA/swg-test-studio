@@ -242,6 +242,7 @@ def assign(ctx,case,expected):
         dep=_deployment(root,state)
         if "phase825" in j:
             phase825.supported(dep,spec)
+        fresh_capacity.ledger(state)
         code=_code(spec["recipe"])
         if j["status"]=="correctable":
             failure=j["history"][-1]
@@ -311,8 +312,8 @@ def birth(ctx,case,attempt,receipt,profile):
                                                           j["member"],j["generation"],j["serial"]]))
         _validate(ticket(ctx,j),profile,signed)
         # Old commitments remain unavailable even after ordinary retirement.
-        seen=list(state["setup"]["slots"].values())+list(state.get("fresh_actors",{}).values())
-        commitment=fresh_capacity.bind(j["spec"],j["bindings"],"actor",ctx[1],attempt,signed,seen)
+        seen,roster=fresh_capacity.ledger(state)
+        commitment=fresh_capacity.bind(j["spec"],j["bindings"],"actor",ctx[1],attempt,signed,seen,roster=roster)
         locks=sorted(j["locks"]+["actor:"+signed["actor"],"account:"+signed["account"]])
         require(not _resources(state,j)[1].intersection(locks),"actor in use")
         state.setdefault("fresh_actors",{})[attempt]=signed

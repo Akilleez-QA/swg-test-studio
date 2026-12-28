@@ -85,10 +85,21 @@ def _slots(bindings):
             and len(set(bindings.values())) == len(bindings), _ERROR)
 
 
-def bind(spec, bindings, role, who, attempt, birth, seen, *, interaction=None):
+def ledger(state):
+    """Keep optional legacy roster columns separate from mandatory creation proofs."""
+    from swg_test_studio import pull
+    pull.configure(state["setup"])
+    roster = state["setup"]["slots"].values()
+    seen = list(state.get("fresh_actors", {}).values())
+    require(all(type(row) is dict and set(_IDENTITY) <= set(row) for row in seen),
+            "Incomplete signed creation identity")
+    return seen, roster
+
+
+def bind(spec, bindings, role, who, attempt, birth, seen, *, interaction=None, roster=()):
     """Check one authenticated creation against the assignment and all prior births.
 
-    seen includes roster entries, retired identities and any already created
+    seen includes retired identities and any already created
     role. Store the returned commitment alongside the signed birth. Never use a
     slot as a long-lived actor ID.
     """
@@ -102,6 +113,14 @@ def bind(spec, bindings, role, who, attempt, birth, seen, *, interaction=None):
             and _hex(birth["creation_receipt_sha"]) and _hex(birth["profile"])
             and all(type(birth[k]) is str and birth[k].startswith(k + "_")
                     and _hex(birth[k][len(k)+1:]) for k in ("actor", "account")), _ERROR)
+    # pull.configure accepts older manual slots with only actor, account and
+    # roles. Compare every published identifier, including any profile digest.
+    # This does not allow a missing field on a signed creation receipt.
+    for slot in roster:
+        require(type(slot) is dict and set(slot) in ({"actor", "account", "roles"},
+                                                    {"actor", "account", "roles", "profile"})
+                and all(slot[k].casefold() != birth[k].casefold() for k in _IDENTITY if k in slot),
+                "Existing roster actor, account or profile")
     for prior in seen:
         require(type(prior) is dict and all(k in prior and prior[k] != birth[k] for k in _IDENTITY)
                 and prior.get("creation_receipt_sha") != birth["creation_receipt_sha"]

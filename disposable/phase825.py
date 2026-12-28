@@ -125,9 +125,9 @@ def birth(ctx, case, attempt, role, receipt, profile):
                 and "creation_receipt_sha" not in receipt, ERR)
         signed = dict(receipt, creation_receipt_sha=fingerprint([t, receipt, job["member"], job["serial"]]))
         book = state.setdefault("fresh_actors", {})
-        seen = [*state["setup"]["slots"].values(), *book.values()]
+        seen, roster = fresh_capacity.ledger(state)
         pin = fresh_capacity.bind(job["spec"], job["bindings"], role, ctx[1], attempt,
-                                  signed, seen, interaction=job["interaction"])
+                                  signed, seen, interaction=job["interaction"], roster=roster)
         record = attempt if role == "actor" else attempt + ":partner"
         require(record not in book, ERR)
         locks = sorted(job["locks"] + ["actor:"+signed["actor"], "account:"+signed["account"]])

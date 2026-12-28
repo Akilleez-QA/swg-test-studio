@@ -200,3 +200,52 @@ class Phases(TestCase):
         self.assertRaises(ValueError,self.assign,BURST)
         self.assertEqual(q.status(self.mgr,BURST),[])
         self.assertEqual(len(self.assign(CACHE)["bindings"]),1)
+
+    def test_legacy_manual_slot_and_two_unentered_record_corrections(self):
+        # Historical manual slots legitimately contain only actor, account, roles.
+        # The prior validator tried to require a profile from every such row.
+        import fresh_capacity as c
+        with transaction(*self.mgr) as (_,state):
+            state['setup']['slots']['legacy-b']=dict(actor='original_b',account='original_b',roles=['actor'])
+            q.pull.configure(state['setup'])
+        originals={}
+        check=c.bind
+        def old(*args, roster, interaction):
+            return check(*args[:-1],list(roster)+args[-1],interaction=interaction)
+        for case in (CACHE,BURST):
+            with patch.object(q,'_code',return_value='3'*64), patch.object(c,'bind',side_effect=old):
+                args,job=self.start(case)
+                folder=self.root/args[-1]
+                folder.mkdir(mode=0o700)
+                failed=phase825.provision(*args,folder,None)
+                self.assertEqual((failed["status"],failed["reason"],failed["record_stage"]),
+                                 ("uncertain","record","signed-commit"))
+                self.assertEqual(list(failed["births"]),["actor"])
+                r=q.observed(*args,dict(issue="creation-record",measured=False,role="actor",creation_state="uncertain"))
+                exits={k:dict(process_ended=True,world_entered=False,ordinary_logout=None,frame="notStarted")
+                       for k in job["bindings"]}
+                stop=q.retired(*args,exits)
+                self.assertEqual(stop["version"],4)
+                q.collect(self.mgr,case,r["expected"],"partial","No signed birth")
+                self.assertRaises(ValueError,q.corrected,self.mgr,case,r["expected"])
+                originals[case]=(args,r,failed["births"]["actor"])
+        duties=[]
+        for case,(prev,r,failed) in originals.items():
+            offer=q.corrected(self.mgr,case,r["expected"])
+            self.assertEqual(offer['request_sha'],self.request[case])
+            self.assertRaises(ValueError,q.begin,*prev)
+            args,_=self.start(case,offer)
+            job,profiles=self.birth(args)
+            self.assertEqual(job['phase825'],0)
+            self.assertEqual(job['history'][-1]['prior']['attempt'],prev[-1])
+            self.assertNotEqual(job['attempt'],prev[-1])
+            if case==CACHE:
+                self.assertEqual(job["recipe"],"cache68imperial")
+            for b in job['births'].values():
+                for key in ('actor','account','profile'):
+                    self.assertNotEqual(b[key],failed[key])
+            duties.append((args,*op.admit_profiles(args[0],job,profiles)))
+        self.assertTrue(all(guard() for _,_,guard in duties))
+        for args,owner,_ in duties:
+            self.end(args,owner)
+        self.assertEqual(self.signup.call_count,5)

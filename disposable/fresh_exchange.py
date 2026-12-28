@@ -50,6 +50,8 @@ _JEDI_HOLDS = {
     for channel, steps in (("setup", ("start", "jedi-level", "arriving", "crystal", "target")),
                            ("bonus", ("arm",)))
 }
+# C838 emits these two more precise terminal reasons only during setup.
+_JEDI_HOLDS["setup"] |= {"jedi-arriving-focus-command", "jedi-arriving-focus-toggle"}
 _PREDECESSORS = {
     "1ee452346e90069e9558ec9e3ca99ef43bd491f569b0610974ff5b0aacb80749",
     "1e7ffa751a0a6872139f96852bc20a091d137c32ef3bf972315a2bb0bc8b3618",

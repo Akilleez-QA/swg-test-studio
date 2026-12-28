@@ -138,6 +138,8 @@ def run(ctx, job, base, lib, worker, node):
         if creation["status"] != "created":
             result.update(issue="creation-"+creation["reason"], creation_state=creation["status"],
                           role=creation["role"])
+            if "record_stage" in creation:
+                result["record_stage"] = creation["record_stage"]
         else:
             progress["stage"] = "roster"
             j = queue.check(*args)

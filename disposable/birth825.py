@@ -87,14 +87,19 @@ def provision(private_dir, library, ticket_for, record):
             births[role] = result
             if result["status"] != "created":
                 return stop(result["status"], result["reason"], role)
+            step = "folder"
             try:
                 verify()
+                step = "profile"
                 p = parity.profile_set(directory, [t["slot"]])[t["slot"]]
+                step = "commitment"
                 require(result["profile"] == fingerprint(p), ERR)
+                step = "folder"
                 verify()
+                step = "signed-commit"
                 require(record(role, result.copy(), p) is not False, ERR)
             except (ValueError, KeyError, OSError, TypeError):
-                return stop("uncertain", "record", role)
+                return dict(stop("uncertain", "record", role), record_stage=step)
         return dict(status="created", births=births)
     finally:
         os.close(fd)

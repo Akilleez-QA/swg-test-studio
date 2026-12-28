@@ -141,3 +141,16 @@ class Capacity(TestCase):
         self.assertIs(d["ordinary_logout"]["partner"],False)
         self.assertRaises(ValueError,c.disposition,self.pair,dict(third=actor))
         self.assertRaises(ValueError,c.disposition,{"actor":"qa01","partner":"qa01"},{})
+
+    def test_optional_profile_only_on_manual_roster(self):
+        spec=requirements(CASES[0],{})
+        b=birth('qa01','one')
+        args=spec,{'actor':'qa01'},'actor','W3',ATTEMPT,b,[]
+        slot=dict(actor='LEGACY',account='MANUAL',roles=['actor'])
+        self.assertTrue(c.bind(*args,roster=[slot]))
+        for key in ('actor','account','profile'):
+            with self.subTest(key=key):
+                self.assertRaises(ValueError,c.bind,*args,roster=[dict(slot,**{key:b[key].upper()})])
+        prior=birth('qa02','two')
+        del prior['profile']
+        self.assertRaises(ValueError,c.bind,*args[:-1],[prior])

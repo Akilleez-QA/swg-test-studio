@@ -200,6 +200,10 @@ class FreshExchange(unittest.TestCase):
                 (jedi,"jedi-start-working03","jedi-start-working03"),
                 (jedi,"jedi-jedi-level-skill02","jedi-jedi-level-skill02"),
                 (jedi,"jedi-target-strike","jedi-target-strike"),
+                (jedi,"jedi-arriving-focus-command","jedi-arriving-focus-command"),
+                (jedi,"jedi-arriving-focus-toggle","jedi-arriving-focus-toggle"),
+                (jedi,"jedi-start-focus-toggle","unknown"),
+                ("Controller-P03-727","jedi-arriving-focus-command","unknown"),
                 (jedi,"jedi-arm-strike","unknown"),
                 (jedi,"jedi-start-unknown","unknown"),
                 ("Controller-P03-727","jedi-start-novice","unknown"))):

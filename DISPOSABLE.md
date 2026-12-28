@@ -103,6 +103,22 @@ the prior attempt and allocates the next fresh offer. The named operator uses
 the new attempt once. Unchanged setup or an authorized gameplay action refuses
 replacement. There is no diagnostic login or automatic retry of a game action.
 
+### Recording a fresh identity
+
+Studio checks the configured roster before allocating a new attempt. Historical
+manual slots can lack a profile digest. Studio compares the actor, account and
+every recorded digest. Each signed fresh creation requires all three identifiers.
+A creation-record stop occurs after the creator returned a new identity, before
+the operator could attest a committed binding. Preserve its private folder.
+The public record_stage indicates where validation stopped, with no identity
+data. Keep the original attempt retired. Only W1 may apply the corrected
+pre-action path on the same request. The first Cache phase stays Imperial.
+
+A Jedi setup refusal can identify the combined Focus command and level check
+(`jedi-arriving-focus-command`) or the ordinary toggle
+(`jedi-arriving-focus-toggle`). Neither establishes an attack or its result.
+The combined check alone cannot identify which prerequisite failed.
+
 ## Independent login notices
 
 The client leaves the verified veteran reminder, expertise reset display and
