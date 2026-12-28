@@ -1,6 +1,7 @@
 // Private worker. Only typed checks and ordinary leave. No raw client events
 // or exception text may enter the supervisor pipe.
 import { actionClient, visibilityObserver } from './action_client.mjs'
+import { ordinary } from './protocol_read.mjs'
 import { interaction } from './gameplay.mjs'
 import { createHash } from 'node:crypto'
 import { readFileSync, renameSync } from 'node:fs'
@@ -112,7 +113,8 @@ function loadLibrary(root, hashes, gameplay) {
     return {format: 'module', source: files.get(url), shortCircuit: true}
   }})
   return Promise.all([import(new URL('lib/exchange.js', base)), import(new URL('lib/world.js', base)),
-    gameplay ? import(new URL('lib/entities.js', base)) : null])
+    gameplay ? import(new URL('lib/entities.js', base)) : null,
+    gameplay === 'ordinary' ? import(new URL('lib/login.js', base)) : null])
 }
 
 // A destroyed or replaced actor invalidates the ready generation even if
@@ -151,10 +153,12 @@ function retire(token, sending) {
 }
 
 async function start({root, hashes, profile, task}) {
-  const [{exchange}, {World}, entities] = await loadLibrary(root, hashes, !!task)
+  const [{exchange}, {World}, entities, reader] = await loadLibrary(root, hashes, task?.kind === 'ordinary' ? 'ordinary' : !!task)
   if (task) {
     const create = task.kind === 'action' ? actionClient : interaction
-    game = globalThis.studioGame = create(task, profile.characterId, entities.EntityIndex, retire)
+    game = globalThis.studioGame = task.kind === 'ordinary'
+      ? ordinary(task, profile.characterId, entities.EntityIndex, reader)
+      : create(task, profile.characterId, entities.EntityIndex, retire)
     if (task.kind === 'peer' && !game.authorized) {
       Object.assign(game, visibilityObserver(profile.characterId, task.partnerId))
     }

@@ -20,7 +20,7 @@ RELEASE = ("sessions_closed", "saved_or_unchanged", "actors_restored",
            "items_restored", "input_released", "setup_restored", "leases_clear")
 MANAGEMENT = {"roster", "extend", "review-change", "assign", "idle", "withdraw", "authorize", "configure", "pause", "resume", "ready", "block",
               "collect", "recover", "hold", "unhold", "advance"}
-WORK = {"slot-proof", "prepare-738", "fixture-738", "bind-738", "rollback-proof", "begin-change", "end-change", "claim", "start", "heartbeat", "finish", "abandon", "reconcile", "node-launch", "node-ended", "node-proof", "node-check", "node-738", "fault", "hold-proof", "inspect-service", "refresh", "switch"}
+WORK = {"protocol-spec", "protocol-launch", "protocol-check", "slot-proof", "prepare-738", "fixture-738", "bind-738", "rollback-proof", "begin-change", "end-change", "claim", "start", "heartbeat", "finish", "abandon", "reconcile", "node-launch", "node-ended", "node-proof", "node-check", "node-738", "fault", "hold-proof", "inspect-service", "refresh", "switch"}
 
 
 def message(value):
@@ -506,6 +506,9 @@ def process(root, con, state, actor, action, key, data, expected, attempt, reaso
         if action == "begin-change":
             return pull_window.before(root,state,job,data)
         return pull_window.after(root,state,job,data)
+    if action in ("protocol-spec","protocol-launch","protocol-check"):
+        from .protocol_read import operate as protocol_operation
+        return protocol_operation(root, state, job, actor, attempt, data, action)
     if action == "node-proof":
         require(job["status"] in ("running", "quarantined") and job["tester"] == actor
                 and job["attempt"] == attempt and job["driver_active"]
@@ -762,7 +765,7 @@ def operate(board, actor, key_file, action, *, key=None, data=None, expected=Non
     identity(actor)
     with transaction(root, actor, key_file) as (con, state):
         result = process(root, con, state, actor, action, key, data, expected, attempt, reason)
-        if action not in {"show", "status", "audit", "deliver", "why", "idle", "node-proof", "node-check"}:
+        if action not in {"show", "status", "audit", "deliver", "why", "idle", "node-proof", "node-check", "protocol-spec", "protocol-check"}:
             row = result if isinstance(result, dict) else {}
             audit(con, actor, action, key or row.get("id", ""),
                   {"attempt": row.get("attempt"), "status": row.get("status"), "digest": fingerprint(result)})

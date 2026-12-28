@@ -148,6 +148,38 @@ python3 swg-tests.py --workspace "$PRIVATE/attempts" run-node --file "$PLAN" --p
 
 Use distinct private workspaces and settings. Each supervisor joins a common durable lease only under the same board, service generation, setup and driver revision. The membership check protects private account, actor and fixture identity in addition to queue aliases. A short file gate serializes membership updates. Separate processes may run concurrently. A bad release retains that member without freeing its claims. Never delete the canonical directory or sibling gate to bypass an existing owner.
 
+## Ordinary inspection on an existing protocol claim
+
+Two explicit procedures can use a read-only adapter without converting the reservation, reassigning the profile or creating a second session. The authenticated named tester uses their existing `kind: protocol` claim, on the same server, with one verified slot, no GUI, no world change and no Node manifest. No other case can use this entry point.
+
+| Existing request | Slot | Read-only scope |
+|---|---|---|
+| W7-636-city-banners | beta | Own citizenship and place_streetlamp baseline, direct inventory and banner templates. Only independently verified safe banners can have their menu requested. |
+| W3-185-redeed | gamma | Own inventory, datapad, YT-2400 device, contained hull and deed templates. A unique nearby Test Center character builder can have its menu requested. |
+
+Use the existing tester key, actor, board, assigned case ID and attempt. Verify accepted, started and refreshed state on the single current generation. Keep the heartbeat current. Never repeat the command for a spent attempt. Resolve the directory through the authorized private operator handoff, with tracing off. The profile must match the previously attested digest. Do not read, copy or display credentials. Use the pinned web client source directory and Node 24.4.0.
+
+```sh
+export SWG_PULL_ID="$ID" SWG_PULL_ATTEMPT="$TOKEN"
+python3 swg-tests.py pull protocol-observe --id "$ID" --attempt "$TOKEN" \
+    --directory "$PRIVATE" --library "$PINNED_LIBRARY"
+```
+
+If independent persistence evidence is unavailable for this approved ordinary observation, add `--unverified-hold` to that **one** command. It performs the read-only observation, verifies ordinary client exit and leaves a durable hold on uncertain resources. Give W1 the measured partial result and the exact missing evidence. This is never a verified release. Do not reconnect or delete the membership directory. Only the normal reconciliation procedure can restore the allocation.
+
+Without that flag, the worker can independently attest the observed save and removal after receiving verify_save_and_unload. Use a separate shell with the same role, board and assignment variables. Substitute OPERATION from the observation output. Do not submit an unverified digest.
+
+```sh
+python3 swg-tests.py confirm-node --attempt "$PRIVATE/protocol-$TOKEN/$OPERATION/ordinary" \
+    --verified-save-removal-sha256 "$PROOF_SHA"
+```
+
+The normal confirmation window is 480 seconds. Missing or uncertain release preserves the affected member. The private evidence is under the same directory in observation.json and events.jsonl. Report the actual readout, limits, process exit and restoration independently to W1. A received menu does not establish a grant, trade, successful placement, capacity or removal. A baseline does not establish later state. Record a flagged delta or unsupported package as a limit. Never infer an absent command from a partial package or city membership from a missing field. An unavailable nearby terminal is not a scene-wide negative.
+
+Banner menu requests can themselves trigger recovery on a placed item. The default performs no such request. Only if W1 has specifically reserved those exact objects and the holder independently verified unplaced, city_id zero and buildable conditions, provide a private 0600 file named unplaced-ATTEMPT.json before connecting. It must bind id, attempt, slot, generation, profile digest, unplaced true, buildable true, city_id integer zero, independent_proof SHA-256 and items with one or both exact jedi and sith object IDs as decimal strings. No item may be selected by template alone. The observer rechecks direct custody in the same actor inventory and exact template before requesting type 111 availability. It never selects any menu entry. No terminal grant, inventory alteration, world change, chat or movement is supported.
+
+The bounded receive decoder uses [the server package declarations](https://github.com/SWG-Source/src/blob/d0cd99e0bc4aa20a61247ac2db37caf164557557/engine/server/library/codegen/package_data.txt), [baseline identifiers](https://github.com/SWG-Source/src/blob/d0cd99e0bc4aa20a61247ac2db37caf164557557/engine/shared/library/sharedNetworkMessages/src/shared/common/BaselinesMessage.h) and [map packing](https://github.com/SWG-Source/src/blob/d0cd99e0bc4aa20a61247ac2db37caf164557557/external/ours/library/archive/src/shared/AutoDeltaMap.h#L350-L363). Only the selected actor’s owner command map and directly attached player record contribute to the public assessment. No city name, actor identity, raw packet or chat text is included.
+
 ## Submission, verified release and next phase
 
 Keep sanitized evidence and an independent restoration JSON in evidence/ATTEMPT/. Pin each. The restoration record includes id, tester, attempt, bindings, build, cleanup and observations. Observations explain the independent checks. The report repeats those fields except observations, and adds outcome (pass, partial, fail or blocked), summary, limits, evidence and release. The last two are distinct pin objects. Use explicit booleans for all seven cleanup fields.

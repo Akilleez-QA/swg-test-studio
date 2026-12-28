@@ -12,6 +12,7 @@ OPERATIONS = {
     "bind-738": "id attempt slot directory", "rollback-proof": "id attempt file", "begin-change": "id attempt file", "end-change": "id attempt file",
     "review-change": "id attempt expect reason",
     "authorize": "file", "why": "", "fault": "id attempt reason", "inspect-service": "id attempt file", "refresh": "id attempt file", "switch": "id attempt file", "status": "", "audit": "", "show": "id",
+    "protocol-observe": "id attempt directory library",
     "extend": "file", "roster": "", "slot-proof": "slot directory",
     "configure": "file", "pause": "reason", "resume": "file",
     "request": "id expect", "ready": "id expect file", "block": "id expect reason",
@@ -31,6 +32,8 @@ def parser(commands):
     subs = child.add_subparsers(dest="operation", required=True)
     for action, fields in OPERATIONS.items():
         cmd = subs.add_parser(action)
+        if action == "protocol-observe":
+            cmd.add_argument("--unverified-hold", action="store_true")
         if action == "fixture-738":
             cmd.add_argument("--proof", type=Path)
         for field in fields.split():
@@ -46,6 +49,13 @@ def execute(args):
         return make_key(args.out)
     require(args.board, "Set --board or SWG_PULL_BOARD")
     board = args.board.resolve(strict=True)
+    if action == "protocol-observe":
+        from .protocol_read import run
+        try:
+            return run(board,args.actor,args.key_file,args.id,args.attempt,args.directory,
+                       args.library,args.unverified_hold)
+        except (KeyError, OSError, UnicodeError, TypeError):
+            raise ValueError("Protocol prerequisites or cleanup unavailable. Preserve this attempt.") from None
     if action in ("prepare-738", "fixture-738", "bind-738", "slot-proof"):
         try:
             if action == "slot-proof":
