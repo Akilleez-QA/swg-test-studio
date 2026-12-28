@@ -125,6 +125,25 @@ print(result["peak_actions"], result["passed_jobs"], result["failed_jobs"], resu
 
 A failed check followed by a passing retry with clean exit yields one qualifying outcome, zero passed outcomes and two attempts. `peak_actions` requires overlapping, command-specific progress. `eligible_wait_ms` sums waits per job. `free_surface_wait_ms` counts each free surface with eligible waiting work once per millisecond. Two waiting surfaces can contribute at the same time. Check frame progress and intentional pauses separately before diagnosing a dispatch delay.
 
+### Measure logout delays
+
+One recorded drain took 420.215 seconds to reach the last verified roster. Nine submissions, including their checks, took 57.006 seconds. Their return waits took 363.209 seconds. A tenth actor stayed on hold. Measure the waits separately when evaluating a change to logout scheduling.
+
+Add `--drain timing.json` to the activity command, or pass `drain=Path("timing.json")` to `read_activity`. The optional JSON object contains exactly five fields.
+
+| Field | Required evidence |
+| --- | --- |
+| `schema` | `swg-drain-v1` |
+| `run`, `sha256` | Same run and build as the activity recording |
+| `activity_sha256` | Lowercase SHA-256 of the exact activity file bytes |
+| `exits` | One row per actor in activity order, including holds |
+
+Use the same millisecond clock and at most 1 MiB. An example row is `{"actor":1,"start_ms":2500,"stop_ms":7000,"result":"returned","background":[[3500,4000]]}`. Start when handling this exit after the actor’s last job. Activity `logout_ms` records actual submission. Stop on the actor’s verified roster (`returned`, matching `roster_ms`), an explicit post-submission deadline (`timeout`) or a safety stop (`held`). Only a hold can lack a submission. Record each observed interval off the selected view between submission and stop as an ordered, nonoverlapping half-open pair. Use an empty list when unobserved.
+
+The `drain` report gives counts and summed milliseconds. `submit` covers handling through submission. `returned`, `timeout` and `held` cover the remaining wait, or all handling for an unsubmitted hold. `background` counts observed windows on verified returns. `submit_overlap_ms` counts simultaneous submission and background return time once per surface, shrinking both intervals by the clock uncertainty at each end. Compare `elapsed_ms` from first start to last stop across equivalent runs to measure wall time saved. Overlap alone cannot establish savings.
+
+`clean_close` covers stop to clean closure. `unloaded` requires two independent post-closure absence sweeps and measures closure to the second sweep. `unverified_unloads` counts missing confirmations. These timings cannot repair a failed return, qualify gameplay or authorize input.
+
 ### Compare individual and group readiness
 
 To compare individual server sightings with full groups, add `--readiness readings.json` to the activity command. A trusted adapter exports a separate JSON object with exactly these fields.

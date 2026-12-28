@@ -37,6 +37,7 @@ def register(commands):
         task.add_argument("--expected-run", required=True, help="Fresh 32-digit lowercase hex nonce pinned before dispatch")
         if verb == "activity":
             task.add_argument("--readiness", type=Path, help="Compare actor and group timing from swg-readiness-v1")
+            task.add_argument("--drain", type=Path, help="Measure logout and unload timing from swg-drain-v1")
         if verb == "drafts":
             task.add_argument("--plan", required=True, type=Path, help="Independent swg-draft-plan-v1 case list")
     task = verbs.add_parser("compare", help="Compare repeated real single-host runs")
@@ -77,7 +78,7 @@ def execute(args, workspace, emit):
     if action == "activity":
         from .activity import read_activity
         summary = read_activity(args.recording, expected_sha=args.expected_sha, expected_run=args.expected_run,
-                                readiness=args.readiness)
+                                readiness=args.readiness, drain=args.drain)
         emit(summary)
         return int(not summary["passed"])
     if action == "import":

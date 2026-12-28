@@ -350,7 +350,7 @@ def summarize_activity(data: Activity, *, expected_sha: str, expected_run: str) 
 
 
 def read_activity(path: Path, *, expected_sha: str, expected_run: str,
-                  readiness: Path | None = None) -> dict:
+                  readiness: Path | None = None, drain: Path | None = None) -> dict:
     """Read one bounded local JSON recording, omitting private data from errors."""
     path = Path(path)
     try:
@@ -364,4 +364,7 @@ def read_activity(path: Path, *, expected_sha: str, expected_run: str,
     if readiness is not None:
         from .readiness import _read_readiness
         result["readiness"] = _read_readiness(readiness, raw, data)
+    if drain is not None:
+        from .drain import _read_drain
+        result["drain"] = _read_drain(drain, raw, data)
     return result
