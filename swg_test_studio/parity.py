@@ -277,12 +277,19 @@ class Peer:
         self.visibility = {}
         self.team = None
         self.slot = slot
+        self.progress = None
+        self.matched_clocks = 0
+        self.sample_timeout = False
+        self.exit_frame = None
         self.process = subprocess.Popen(
             [node, str(WORKER)], cwd=self.directory, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
             stderr=subprocess.DEVNULL, start_new_session=True, bufsize=0,
             env={"HOME": str(self.directory), "TMPDIR": str(self.directory), "TZ": "UTC"})
 
     def record(self, event, **data):
+        if event in ("started", "connecting", "authorizing", "selecting", "loading", "ready",
+                     "objects", "round_start", "matched_clock_reply"):
+            self.progress = event
         when = stamp()
         with self.timeline.open("a", encoding="utf-8") as output:
             print(json.dumps(dict(when, event=event, **data)), file=output)
@@ -303,18 +310,23 @@ class Peer:
                 self.window.guard()
                 if time.monotonic() > deadline:
                     raise TimeoutError("Timed out waiting for " + str(event))
+                if event=="interaction" and getattr(self,"feedback209",None):
+                    self.feedback209()
                 if selector.select(.2):
                     chunk = os.read(self.process.stdout.fileno(), 1024)
-                    if not chunk or len(self.buffer) > 4096:
+                    limit=160*1024 if event=="interaction" and getattr(self,"comparison209",False) else 4096
+                    if not chunk or len(self.buffer) > limit:
                         raise ValueError("Worker channel closed or invalid")
                     self.buffer += chunk
         line, self.buffer = self.buffer.split(b"\n", 1)
         message = json.loads(line)
+        if message.get("event") in ("loggedOut", "disconnected"):
+            self.exit_frame = message["event"]
         if message.get("event") not in (event if isinstance(event, tuple) else (event,)):
             raise ValueError("Missing " + str(event))
         return message
 
-    def observe(self, config, team=None):
+    def observe(self, config, team=None, *, before_samples=None):
         self.team = team
         self.record("started", pid=self.process.pid)
         self.window.guard()
@@ -328,6 +340,8 @@ class Peer:
         self.record("objects", count=count)
         if team:
             return team.interact(self)
+        if before_samples:
+            before_samples()
         self.window.observe(self)
 
     def quiet(self):
@@ -352,12 +366,17 @@ class Peer:
         token = secrets.token_hex(16)
         start = self.record("round_start", index=index)
         self.send(token)
-        message = self.receive("reply", 68)
+        try:
+            message = self.receive("reply", 68)
+        except TimeoutError:
+            self.sample_timeout = True
+            raise
         port = message.get("port")
         if (message.get("challenge") != token or type(port) is not int or not 0 < port < 65536
                 or self.port not in (None, port)):
             raise ValueError("Stale or mismatched game peer observation")
         self.port = port
+        self.matched_clocks += 1
         return start, self.record("matched_clock_reply", index=index)
 
     def close(self):
@@ -377,6 +396,8 @@ class Peer:
             return False
         self.record("exit", code=child.returncode)
         events = [json.loads(line)["event"] for line in (self.buffer + output).splitlines()]
+        if events and events[-1] in ("loggedOut", "disconnected"):
+            self.exit_frame = events[-1]
         # A cancellation while loading or sampling can leave observations in
         # the pipe. Never treat a second exit, error or reconnect as a drain.
         prior = {"connecting", "authorizing", "selecting", "loading", "ready", "objects", "reply", "available", "interaction", "verified", "step"}
@@ -392,6 +413,7 @@ class Window:
         self.root, self.validate = root, validate
         self.cancelled, self.expires = cancelled, expires
         self.stop = Event()
+        self.guard_failed = False
         self.slots = slots
         self.barrier = Barrier(len(slots))
         self.lock = Lock()
@@ -424,11 +446,13 @@ class Window:
             try:
                 self.check()
             except Exception:
+                self.guard_failed = True
                 self.abort()
                 raise ValueError("Lost worker assignment") from None
             self.next_check = time.monotonic() + .5
         if (self.stop.is_set() or self.cancelled() or self.lost_peer() or time.time() >= self.expires or
                 not driver_claim.owner_at(LEASE, self.root.name)):
+            self.guard_failed = True
             raise ValueError("Stopped or lost exclusive window")
 
     def rendezvous(self, timeout=180):
@@ -458,6 +482,7 @@ class Window:
                     self.ports.add(peer.port)
             self.rendezvous()
             if self.stop.wait(.5):
+                self.guard_failed = True
                 raise ValueError("Stopped before second observation")
             upper, _ = peer.sample(2 * wave + 1)
             if self.visibility:

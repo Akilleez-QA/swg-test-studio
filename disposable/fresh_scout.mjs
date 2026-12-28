@@ -1,0 +1,186 @@
+// One fresh C766AUTO wearer. No historical role, recovery stage, or disposal.
+import {createHash} from 'node:crypto'
+import {registerHooks} from 'node:module'
+import {readFileSync} from 'node:fs'
+const path=name=>new URL(name,import.meta.url)
+const sha=text=>createHash('sha256').update(text).digest('hex')
+const need=ok=>{if(!ok)throw Error('Unverified fresh Scout controls')}
+const hex=(s,n=64)=>typeof s==='string'&&s.length===n&&/^[0-9a-f]+$/.test(s)&&!/^0+$/.test(s)
+const id=s=>typeof s==='string'&&/^[1-9][0-9]{0,18}$/.test(s)&&BigInt(s)>1n&&BigInt(s)<2n**63n
+const pinned=(file,digest)=>{
+  const src=readFileSync(path(file),'utf8')
+  need(sha(src)===digest)
+  return src
+}
+function replace(text,a,b){
+  need(text.split(a).length===2)
+  return text.replace(a,()=>b)
+}
+function splice(text,a,b,body){
+  const first=text.indexOf(a),last=text.indexOf(b,first)
+  need(first>=0&&last>first)
+  return replace(text,text.slice(first,last),body)
+}
+
+// Preserve the original independently checked command completions,
+// parent/lifetime tests, strict Prompt and raw Examine implementations.
+async function edition(){
+  const armor='./swg_test_studio/armor236.mjs', session='./scout_worker400.mjs', pages='./scout_worker715.mjs'
+  let proof=pinned(armor,'8efd02a374a432c2b0106f5de0288df80f95532da1af64d9a621a3e47a9fefd3')
+  proof=replace(proof,"pin.tester==='W7'&&pin.slot==='eta'","['W2','W3','W7','W8'].includes(pin.tester)&&/^qa(0[1-9]|10)$/.test(pin.slot)")
+  proof=replace(proof,"supportsScout236(pin.piece)","pin.piece==='gloves_camo'")
+  proof=replace(proof,"tag('W3-1002-scout:70e:W7:eta:'+actor)","tag(JSON.stringify(['object',actor]))")
+  proof=replace(proof,"linked?'eta'","linked?'wearer'")
+  proof=splice(proof,"  async function action(stage,v)","  return Object.freeze({raw,receive,stop",`
+  async function equip(v) {
+    const report={action:'worn',piece:pin.piece,item:v.item,previous:v.receipt}
+    if (running||!valid()||refs)return {issue:'unavailable'}
+    running=true
+    try{
+      need(v.action==='setup'&&v.piece===pin.piece&&digest(v.receipt)&&digest(v.item)&&
+           v.type===1&&v.faction===-615855020&&v.level===90&&v.pending===true&&
+           v.no_trade===true&&!open.size,'stage')
+      piece=v.item
+      const view=snapshot(false)
+      need(refs.bag===v.bag&&view.no_children===true,'bag')
+      previous={parent:refs.bag,arrangement:-1}
+      report.before=await inspect(false)
+      need(report.before.link==='pending'&&report.before.no_trade,'pending')
+      await requireApproval(report,false,'transfer')
+      need(!open.size,'page-open')
+      active={expectPage:true,results:new Map()}
+      report.transfer_attempted=true
+      await completion(ops.equip(refs.id,pin.piece),()=>!!active.page)
+      snapshot(false)
+      const page=active.page,reply=prompt(page,refs.id,true,sui)
+      const pageTag=tag(pin.attempt+':'+page.page)
+      await requireApproval(report,false,'answer',{page:pageTag,reply:'Yes'})
+      need(open.size===1&&open.has(page.page),'page-changed')
+      active.answered=true
+      active.destination=pin.actor
+      active.arrangement=index
+      report.answer_attempted=true
+      need(ops.answer(page.page,reply.index,reply.values)!==false,'answer')
+      open.delete(page.page)
+      report.page=pageTag
+      report.reply='Yes'
+      report.prompt_binding=page.object==='0'?'correlated':'object'
+      await wait(()=>active.moved)
+      const after=snapshot(true)
+      previous={parent:refs.t.parent,arrangement:refs.t.arrangement}
+      report.regular_slots=[...after.regular_slots]
+      report.after=await inspect(true)
+      need(report.after.link==='wearer'&&report.after.no_trade&&valid()&&!open.size,'wearer')
+      return {...report,wearer_matches:true,no_trade:true,no_open_prompts:true,
+              no_transfer:true,exclusive_clean_ordinary:true}
+    }catch{stop();return {...report,issue:'unverified'}}
+    finally{active=null}
+  }
+`)
+  proof=proof.slice(0,proof.indexOf('cancel:v=>'))+'equip})\n}'
+  need(proof.endsWith('healthy:valid,equip})\n}'))
+  let base=pinned(session,'e59b31853f952d27a44d21a87ae9b274922318842beaf8943ff43b23048e5270')
+  base=replace(base,"from './swg_test_studio/armor236.mjs'","from './swg_test_studio/armor236.mjs?fresh766'")
+  base=replace(base,"task.mode!=='scout236'","task.mode!=='scout1002'")
+  base=replace(base,"import {scoutSite589} from './site589.mjs'","import {skipEquipment484} from './equipment484.mjs'")
+  base=replace(base,'combat6(new reader.Reader(packet.subarray(23)),op===delta)',
+    'combat6(new reader.Reader(packet.subarray(23)),op===delta,(r,count)=>skipEquipment484(r,base,count))')
+  for(const part of [',site=scoutSite589(actor)','site.scene(e)','site.observe(e,entities.get(actor),accepted)',
+                     "store:(...a)=>bound.store(...a),","'store',"])base=replace(base,part,'')
+  base=replace(base,'    const target=candidates[0]',`
+    const target=candidates[0]
+    if(container.id!==armed.bag||target.template!=='armor_scouttrooper_gloves_camo_04_01')return
+    const wornName=actorLife.customName||bound.name
+    if(typeof wornName!=='string'||!wornName.trim()||wornName.startsWith('@')||
+       (actorLife.customName&&bound.name&&actorLife.customName!==bound.name))return`)
+  base=splice(base,'    if(retiring&&','    if(!armed){','')
+  base=splice(base,'    if(retiring)return','  function bind({armor})',`
+    if(op!=='worn'||armed||busy||!status().eligible||typeof authorize!=='function')return {issue:'unavailable'}
+    busy=true
+    armed=Object.freeze({...stage})
+    grant=authorize
+    try{
+      await loaded(()=>current(armed.item))
+      return await client.equip(armed)
+    }finally{grant=null;busy=false}
+  }
+`)
+  base=base.slice(0,base.indexOf('  function site589()'))+'  return Object.freeze({raw,receive,bind,stop,advance})\n}'
+  // Same passive-login recognition, no reply, no dismiss, no old page reuse.
+  let notices=pinned(pages,'0a7538a6c4659da07d22ef2ab321a9e1e87d1e2fa111fa8b84eef59dc57890cb')
+  notices="import {loginPages} from './login423.mjs'\nimport {scoutPeer236 as peer766} from './scout_worker400.mjs?fresh766'\n"+
+    notices.slice(notices.indexOf('function promptReason(')).replace('loaded.scoutPeer659(', 'peer766(')
+  const modules=new Map([[armor,proof],[session,base],[pages,notices]].map(([file,code])=>[path(file+'?fresh766').href,code]))
+  const h=registerHooks({load(url,ctx,next){
+    return modules.has(url)?{format:'module',source:modules.get(url),shortCircuit:true}:next(url,ctx)
+  }})
+  try{return (await import(path(pages+'?fresh766'))).scoutPeer715}finally{h.deregister()}
+}
+const make=await edition()
+export function freshScout(task,actor,Index,reader,sui){
+  need(task?.mode==='scout1002'&&task.id==='W3-1002-scout'&&task.scope766==='C766AUTO'&&
+    task.kind==='ordinary'&&task.plan_kind==='protocol'&&task.scene==='tatooine'&&
+    ['W2','W3','W7','W8'].includes(task.tester)&&/^qa(0[1-9]|10)$/.test(task.slot)&&
+    id(actor)&&task.actor_binding===sha(JSON.stringify(['object',actor]))&&
+    hex(task.attempt,32)&&['scope','digest','generation','build','profile','setup','player_utility'].every(k=>hex(task[k]))&&
+    Number.isSafeInteger(task.expires)&&task.expires*1000>Date.now())
+  return make({...task,piece:'gloves_camo'},actor,Index,reader,sui)
+}
+
+const worker='./swg_test_studio/parity_worker.mjs'
+export function program(){
+  let code=pinned(worker,'377ec12ce697bffbe443ba28b8097456a496900441416a2c16b560da07368b0d')
+  const hashes=pinned('./swg_test_studio/parity_modules.json','605d958b71f98981e9041ed1d6410bdb0ad7da2a7c372ab874103ae322d66f6e')
+  code=splice(code,'import { actionClient','import { createHash',`
+import {freshScout} from '../fresh_scout.mjs?observer'
+import {pending766,world766} from '../fresh_input.mjs'
+import {extendArmor236} from './armor236.mjs'
+import {isDeepStrictEqual} from 'node:util'
+const expectedHashes=${hashes}
+`)
+  code=splice(code, "      if (gameplay === 'compare209')", "        source=source.replace(receive,receive+' globalThis.studioGame.raw(packet);", '')
+  code=splice(code,'              store:(item,bag)=>','              attributes:item=>','')
+  code=splice(code,"      } else if (gameplay === 'direct194')",'    files.set(url.href, source)','    }\n')
+  code=replace(code,'globalThis.studioGame.raw(packet);','globalThis.studioGame.raw(packet,event);')
+  code=splice(code,'// A private random marker','  const target = {host:',`
+async function start({root,hashes,task,profile,entry766}){
+  const entry=pending766(task,entry766)
+  check(isDeepStrictEqual(hashes,expectedHashes)&&root.startsWith('/')&&profile.scene==='tatooine'&&
+    /^qa[0-9a-f]{28}$/.test(profile.username)&&Object.keys(profile).length===3&&
+    task.profile===createHash('sha256').update(JSON.stringify(profile,Object.keys(profile).sort())).digest('hex'))
+  const [{exchange},{World},entities,reader,sui]=await loadLibrary(root,expectedHashes,'scout236')
+  const direct=false, flight=false
+  scoutMode=true
+  game=globalThis.studioGame=freshScout(task,profile.characterId,entities.EntityIndex,reader,sui)
+`)
+  code=splice(code,'    } else if(game?.attachComparison','  } catch { fail() }',`
+    }else if(line==='leave')leave()
+    else if(!stopping&&checking&&scoutGate&&line==='scout-yes')scoutGate(true)
+    else if(!checking&&!stopping&&phase==='ready'&&!challenge&&line.startsWith('next ')){
+      const data=JSON.parse(line.slice(5))
+      check(['status','worn'].includes(data.op)&&Object.keys(data).sort().join(',')==='op,stage')
+      checking=true
+      game.advance(data,authorizeScout).then(result=>{
+        checking=false
+        if(!stopping&&!ended)mark('step',result)
+      }).catch(fail)
+    }else{
+      check(!checking&&!stopping&&phase==='ready'&&count>0&&!challenge&&/^[a-f0-9]{32}$/.test(line))
+      challenge=line
+    }
+`)
+  code=replace(code,'source=source.replace(receive,receive+','source=world766(source).replace(receive,receive+')
+  code=replace(code,'  world.start({host: target.host, gamePort: expected})',
+                    '  entry(world)\n  world.start({host: target.host, gamePort: expected})')
+  code=replace(code,'  stopping = true','  globalThis.studioInput766?.close()\n  stopping = true')
+  code=replace(code,'  ended = true','  globalThis.studioInput766?.close()\n  ended = true')
+  return code
+}
+if(import.meta.main){
+  const source=program()
+  const target=path(worker+'?fresh766').href
+  const hook=registerHooks({load(url,ctx,next){
+    return url===target?{format:'module',source,shortCircuit:true}:next(url,ctx)
+  }})
+  try{await import(target)}finally{hook.deregister()}
+}

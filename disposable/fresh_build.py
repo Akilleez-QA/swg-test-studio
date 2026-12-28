@@ -1,0 +1,4 @@
+"""Sealed ordinary setup and deployment commitments. No actor data."""
+SEALED="3989d443e2bb2c6c9519dc313d1f1446fa538de384aca68bbb4bbde5b89abc6b"
+BINDINGS="01533a367c2703ca882489702587d79ade7c34f3c9839c8d82fb0c56d2d3e9f8"
+STATIC_SHA="4077b8eff14bc05a436b0f2fc489991a2e7946820087cdbf946f0d46b8bc8669"

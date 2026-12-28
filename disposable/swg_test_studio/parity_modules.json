@@ -1,0 +1,21 @@
+{
+  "lib/dialogue-text.js": "0e075db58d574c0e36be6950d6c2acd8f4c2cded2a2ba306f07ba8bc5683d537",
+  "lib/dialogues.js": "41ed2721b5daba36eeae5a19ae2fdee34c239e6288239fd466bd2a8c8859261a",
+  "lib/entities.js": "d42cbb5ad37a7a7900220c12a2d30c224aa17caa554b503ccee4963a7d059b08",
+  "lib/exchange.js": "32446c3443e268a7b30f2ecb718c77b2229b7aedd12c8dd788288464ef1035da",
+  "lib/game-peer.js": "190cabbdf0f32c12de1b7a063f494feb110e141497e8b05235834ae1938e2fd3",
+  "lib/iff.js": "60d51a0ef9f7913c08be9900040b7f7cc2520a3e1a9b8d39472176321b8a114b",
+  "lib/interactions.js": "a3b4d09d0b87d0bafbe76e92c1e6c4e9f2703d4a8f717cc66e3dab1307e4fe7c",
+  "lib/inventory.js": "3dce6b111829d141c7ca9292106a211f64d0425e6433d8d6ccc83ca962ad17ed",
+  "lib/login.js": "45d4fc5ecdb5e1a4e8aea77eabd21793f4791d31f647b7df5be7649ce7d6185a",
+  "lib/preview-inventory.js": "0ff791c05344a6301aae38bd3af738fc49fd57fcedc046be48458fc08dd061ad",
+  "lib/scene.js": "b1f75739f2ea488420fbc4d5298f0a548a1c38d2503d4fa0dea147d2a4e1c01c",
+  "lib/status.js": "e71b946828deb55adec76975d8128d9c8c3652c3c77db4d9da8c71c5656527eb",
+  "lib/strings.js": "4d555bcf7524e2ebdcc8f007fa7ac8964fab91541c0c671596faaeec0b4b9630",
+  "lib/sui.js": "51c55d44e5d44fe889bd7a2ea88f2799f32c999b2c41f7f0d74ae43f24e6f5aa",
+  "lib/udp.js": "9d966bdd036de16f954505a8be13e8d739315d231884ecbad4697850574bc553",
+  "lib/world-messages.js": "4ee89c325183e72a29d2c68af002e4e84b2c42888e5b6aae38c053dd3656c311",
+  "lib/world.js": "73c602e5938b3f4f311fd884fab82f86235202d5c5dc9298a0d810f0e9f7afbd",
+  "public/endpoint.js": "e19f6ece541fcb5a5375e87378df769bf0b52080c74fecfd70f61c4049fa5b17",
+  "public/navigation.js": "f6e3032d365e7f32785a35d1e99dc73a328a475d3d55451d941eec55f6722fbe"
+}

@@ -23,7 +23,9 @@ class ReleaseTests(unittest.TestCase):
             with zipfile.ZipFile(paths[0]) as archive:
                 self.assertIn("swg_test_studio/examples/terminal_journey.json", archive.namelist())
                 self.assertIn("tests/test_release.py", archive.namelist())
-                for name in ("PULL.md", "SWG738.md", "swg_test_studio/banner636.java.inc",
+                for name in ("PULL.md", "SWG738.md", "fresh.py", "DISPOSABLE.md",
+                             "disposable/fresh_operator.py", "disposable/fresh_create.mjs",
+                             "disposable/swg_test_studio/parity_worker.mjs", "swg_test_studio/banner636.java.inc",
                              "swg_test_studio/fixture738.java.inc"):
                     self.assertEqual(archive.read(name), (root/name).read_bytes())
                 names = {name for name in archive.namelist() if name.startswith("devtools/")}

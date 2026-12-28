@@ -22,6 +22,19 @@ def main():
     sources += sorted((root / "swg_test_studio/examples").glob("*.json"))
     sources += sorted((root / "tests").glob("*.py"))
     sources += sorted((root / "swg_test_studio/collections").glob("*.json"))
+    sources += [root / "DISPOSABLE.md", root / "fresh.py"]
+    # Explicit public runtime inventory. Never glob an operator work directory.
+    manifest = root / "disposable" / "SOURCES.txt"
+    names = manifest.read_text(encoding="utf-8").splitlines()
+    if names != sorted(set(names)):
+        raise ValueError("Invalid disposable source inventory")
+    sources.append(manifest)
+    for name in names:
+        path = manifest.parent / name
+        if (path.suffix not in {".py", ".mjs", ".json"} or path.is_symlink() or
+                path.resolve(strict=True) != path or manifest.parent not in path.parents):
+            raise ValueError("Invalid disposable source file")
+        sources.append(path)
     sources += bundled_paths()
     output = args.output.absolute()
     output.parent.mkdir(parents=True, exist_ok=True)

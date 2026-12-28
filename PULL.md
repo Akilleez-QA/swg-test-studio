@@ -2,6 +2,14 @@
 
 W1 manages requests, approvals, resource availability, assignments, evidence review and delivery. W2, W3, W7 and W8 are the initial testers. W1 verifies their actual availability, assigns distinct compatible cases together, sends each person the exact ID and attempt and asks for a result. Each tester accepts only their own assignment, performs the approved procedure and reports independently. W1 fills each released slot immediately and sends the reviewed result to the requesting ticket worker. No tester selects unassigned work. A tester cannot take their own request.
 
+## New disposable tests
+
+Use [the fresh operator](DISPOSABLE.md) for the supported disposable cases.
+Keep the original case and previous evidence. Retired characters and paused
+historical custody retain their own state without consuming live client capacity.
+A case that needs a particular item or player still uses its original custody.
+Only real conflicts and the actual service transition block compatible work.
+
 ## Local setup
 
 Use a single trusted local macOS filesystem, Python 3.10+ and the same Studio revision. Keep all board clients on that host. SQLite serializes short transitions with BEGIN IMMEDIATE. The file system contains sanitized evidence. The database is bound to its original path and inode. Never copy or reinitialize a live board. This is cooperative local access control. A shared OS account does not provide adversarial isolation between users. A workflow key proves possession for a board role. It grants no game, VM or desktop rights. Worker evidence still requires human review.

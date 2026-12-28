@@ -4,6 +4,11 @@ A standalone local desktop application and CLI for SWG test authoring, existing
 ELF64 protocol-driver execution and opt-in server-side gameplay observations.
 The Windows game client is unchanged.
 
+For the coordinated local QA queue, see [Automatic test characters](DISPOSABLE.md).
+W1 assigns the original request. The named tester provisions a new ordinary
+character and runs the focused test on the one accepted server. This route
+requires the matching isolated QA build.
+
 Version 0.2 adds a focused record-to-test compiler and connected-session replay
 for Tansaari/Gamma shuttle confirmations and cancellations. Recorded terminal
 requests, offered dialogs, matching callbacks and authored arrivals become a

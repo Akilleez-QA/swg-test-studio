@@ -1,0 +1,130 @@
+# Automatic test characters
+
+W1 assigns compatible cases independently on the same isolated galaxy. A tester
+uses their own board identity, the approved local operator environment and a
+fresh client. The tester never needs a prior account, profile, alias or game
+password. The supervisor creates a random ordinary QA identity, requires an
+empty roster, requests one normal character and verifies it on the new roster.
+It binds that identity to the signed assignment before requesting test setup.
+
+The server portion is the separately installed C766COMMON QA package. Admission
+requires the approved two-class update, a matching 22-field measurement and
+the manager's accepted forward transition on the original instance. An offline
+manifest, pre-update service or rollback cannot open a job. Use the same approved
+Studio release for all members of a running driver group. Do not overwrite an
+active installation, change the persistent lease or copy the board.
+
+## Supported requests
+
+These are additional phases on existing cases. The version is the prior
+record that must remain intact. All four use one player.
+
+| Case | Prior version | Tester | Recipe | Proof |
+| --- | ---: | --- | --- | --- |
+| Controller-P03-727 | 10 | W3 | medic727 | Rank 1 Reckless Stimulation, actual Health cost and Action gain |
+| Controller-P01-77 | 15 | W8 | palace77 | Uncredited exterior approach, six room entries and current quest evidence |
+| W3-1002-scout | 134 | W7 | scout1002 | Pending glove, normal Confirm, regular equipped slot, wearer and No Trade |
+| Controller-P02-89 | 62 | W2 | jedi89 | Flurry before the setup change, Strike and Flurry after, same NPC and saber |
+
+The Medic needs CL26 and the specified expertise tree. A valid cast should
+cost 1,100 Health and restore 1,000 Action. Report actual deltas, command
+receipts, feedback and timing. The Jedi comparison requires the real matched
+rolls and controls. Keep threat or other related ticket criteria unknown
+unless the observation independently proves them. Never infer a pass from setup.
+
+## W1
+
+Use the existing SWG_PULL_BOARD, SWG_PULL_ACTOR and SWG_PULL_KEY_FILE for each
+role. The local board is cooperative. Use a trusted OS account and private
+folders. Keep work files and transport descriptors outside the board. Never
+send private values to other testers.
+
+Prepare an assignments file containing the recipe and tester, for example
+`{"recipe":"medic727","tester":"W3"}`. The pinned recipe expands this to the
+actual prerequisites and proof. An optional explicit field must match the
+recipe. Arbitrary commands and character selection are unsupported.
+
+```sh
+python3 -B fresh.py request --case "$ID" --expect "$PRIOR_VERSION" --input "$INPUT"
+python3 -B fresh.py status --case "$ID"
+python3 -B fresh.py assign --case "$ID" --expected "$REQUEST_SHA"
+```
+
+Skip request if already recorded. Use the request_sha returned by status.
+Send each named tester the exact case and attempt. Repeated dispatch returns
+the same current offer. An expired unclaimed offer gets a different attempt.
+Assignments use a serialized board transaction. They never hold that transaction
+over character creation, setup or gameplay.
+
+Up to ten concurrent QA clients share capacity. A slot is a client allocation,
+never an interchangeable identity. The allocator can reserve a complete pair
+only with a separately verified two-player interaction, its reason and both
+roles. None of these four recipes accepts an extra player. A new interaction
+also needs its own supported client and server recipe.
+
+## Named tester
+
+Use the approved local macOS foreground terminal. The local QA operator needs
+the verified SWG_QA220_VOLUME descriptor for this generation, the existing
+colima-swg-parity transport and the exact pinned local client library. The
+private parent directory must be owned by the operator with mode 0700.
+Use the same Python and Node runtimes as the local Studio protocol driver.
+
+```sh
+python3 -B fresh.py run --case "$ID" --attempt "$ATTEMPT" --work "$PRIVATE_PARENT" --library "$CLIENT_LIBRARY"
+```
+
+Press Return once at the Enter World prompt within 20 seconds. The activity
+report is bound to this foreground action and this client. No automated keepalive
+or artificial activity. The supervisor checks ordinary status and the measured
+setup and dispatches each authorized gameplay action at most once. Let it perform
+the ordinary exit. Send the real result to W1. On a stop, preserve the original
+attempt and report its stage. Never reissue a permit or replay an uncertain send.
+
+## W1 collection and turnover
+
+```sh
+python3 -B fresh.py status --case "$ID"
+python3 -B fresh.py collect --case "$ID" --expected "$EXPECTED" --outcome "$OUTCOME" --summary "$FACTS"
+```
+
+Use the expected observation digest and one of pass, fail or partial. Review
+the evidence and immediately relay the requester-addressed return. Collection
+can occur before disposal. A process end and an ordinary logout are distinct.
+A stopped disposable stays retired. Its slot is reusable after the process ends.
+An uncertain peer and its own resources stay isolated. A tester can take an
+independent job once free. Historical characters are never selected again.
+An accepted operation that disappears without an end record remains protected.
+
+For a real setup correction, after a retired pre-action partial, W1 uses
+`python3 -B fresh.py corrected --case "$ID" --expected "$EXPECTED"`. This preserves
+the prior attempt and allocates the next fresh offer. The named operator uses
+the new attempt once. Unchanged setup or an authorized gameplay action refuses
+replacement. There is no diagnostic login or automatic retry of a game action.
+
+## If character creation stops
+
+Use an authorized local operator terminal with loopback UDP access. The child
+checks its local UDP route before acceptance, without sending a packet. A
+local-udp-denied or local-udp-unavailable stop preserves the unspent offer.
+The local check cannot establish availability of the server or its response.
+After acceptance the single login distinguishes denial, incompatible version,
+server rejection, incomplete response, closed connection and malformed data.
+An explicit empty roster is required. A missing roster never establishes that
+the account is empty. If creation is uncertain, isolate that identity and
+retain the receipt. Never repeat a creation packet or gameplay action.
+
+## Offline checks
+
+Run from this source tree with Python 3.11 or newer, Node with module hook support
+and STUDIO_TEST_LIBRARY set to the approved, hash-matched SWG client source for
+the wire tests. All accounts, transport, world events and boards in the tests
+are synthetic.
+
+```sh
+PYTHONPATH=.:disposable python3 -B -m unittest discover -s disposable/tests
+node --test disposable/tests/*.mjs
+```
+
+The worker templates under disposable are source inputs for the constrained
+adapters. Use fresh.py for execution. Keep line endings intact for hash checks.

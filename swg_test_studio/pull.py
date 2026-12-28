@@ -38,12 +38,15 @@ def names(items):
 
 
 def active(state):
-    return [j for j in state["jobs"].values() if j["status"] in HELD]
+    # A disposable phase owns a separate attempt. Its earlier ticket record
+    # can still protect historical property under the same case id.
+    return [j for records in (state["jobs"], state.get("fresh766", {}))
+            for j in records.values() if j["status"] in HELD]
 
 
 def occupied(state):
     """Human occupancy only. All resource checks still use active()."""
-    return [j for j in active(state) if not (j["status"] in {"quarantined", "reconciled"}
+    return [j for j in active(state) if j["tester"] is not None and not (j["status"] in {"quarantined", "reconciled"}
                                            and j.get("tester_detached"))]
 
 
