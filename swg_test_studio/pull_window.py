@@ -16,14 +16,17 @@ STEPS = ("stage", "reload", "restore")
 def shared(job):
     """A window owns changes, not every connection to the accepted realm."""
     plan = job.get("plan", {})
-    return (job.get("id") in (CASE, ITEM_CASE) and "window" in plan and plan["world"]
+    scoped = job.get("id") in (CASE, ITEM_CASE) and "window" in plan
+    planned = plan.get("kind") == "maintenance" and not job.get("service_check")
+    return ((scoped or planned) and plan["world"]
             and not job.get("pending") and job["status"] in ("ready", "assigned", "claimed", "running"))
 
 
 def blockers(state, owner):
     """The same single service is affected by a physical transition."""
     from .pull import active, offline
-    blocked = [j["id"] for j in active(state) if j["id"] != owner["id"] and not offline(j)]
+    blocked = [j["id"] for j in active(state) if j["id"] != owner["id"]
+               and not offline(j) and j["status"] != "parked"]
     blocked.extend("hold:" + key for key in state["holds"])
     return sorted(blocked)
 
@@ -38,20 +41,44 @@ def protect_overlap(con, state):
     held = [j for j in active(state) if not offline(j)]
     if len(held) < 2 or not any(shared(j) for j in held):
         return
-    con.execute("""
-        CREATE TRIGGER IF NOT EXISTS studio_window_drain
+    # Keep the name of the original window guard for boards already using it.
+    for name,condition in (
+        ("studio_window_drain", "json_type(w.value,'$.pending')='object'"),
+        ("studio_transition_drain", "json_type(w.value,'$.service_check')='object' "
+                                    "AND json_extract(w.value,'$.plan.kind')='maintenance'"),
+    ):
+        con.execute(f"""
+        CREATE TRIGGER IF NOT EXISTS {name}
         BEFORE UPDATE OF body ON board
         WHEN EXISTS (
             SELECT 1 FROM json_each(NEW.body, '$.jobs') AS w
             JOIN json_each(NEW.body, '$.jobs') AS peer ON peer.key <> w.key
-            WHERE json_type(w.value,'$.plan.window') = 'object'
-              AND json_type(w.value,'$.pending') = 'object'
+            WHERE {condition}
               AND json_extract(w.value,'$.status') = 'running'
               AND json_extract(peer.value,'$.status') IN
                     ('assigned','claimed','running','quarantined','recovering','reconciled')
               AND json_extract(peer.value,'$.plan.kind') NOT IN ('offline','preflight')
         )
         BEGIN SELECT RAISE(ABORT, 'Coordinate active clients before service change'); END
+    """)
+
+
+def protect_checkpoint(con):
+    # Old queue binaries don't recognize a parked status. A stale assignment
+    # must still be unable to borrow its tester, actor, input or other locks.
+    con.execute("""
+        CREATE TRIGGER IF NOT EXISTS studio_parked_claim
+        BEFORE UPDATE OF body ON board
+        WHEN EXISTS (
+            SELECT 1 FROM json_each(NEW.body,'$.jobs') AS a
+            JOIN json_each(NEW.body,'$.jobs') AS b ON a.key <> b.key
+            WHERE json_extract(a.value,'$.status')='parked'
+              AND json_extract(b.value,'$.status') IN ('assigned','claimed','running')
+              AND (json_extract(a.value,'$.tester')=json_extract(b.value,'$.tester')
+                   OR EXISTS (SELECT value FROM json_each(a.value,'$.locks')
+                              INTERSECT SELECT value FROM json_each(b.value,'$.locks')))
+        )
+        BEGIN SELECT RAISE(ABORT, 'Resource retained by paused tester'); END
     """)
 
 

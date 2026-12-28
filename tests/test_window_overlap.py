@@ -1,4 +1,6 @@
 """Synthetic named assignments sharing one accepted temporary service."""
+from test_pull import command
+import json
 from concurrent.futures import ThreadPoolExecutor
 import sqlite3
 import tempfile
@@ -93,6 +95,50 @@ class StableRealm(unittest.TestCase):
             s.assign("W7","W6-other")
         s.request("W6-new",kind="protocol",setup=self.setup,roles={"actor":["beta"]})
         self.start("W7","W6-new")
+
+    def test_same_assignment_resumes_before_the_operator_finishes(self):
+        s,key=self.s,"W6-vendor"
+        s.request(key,kind="protocol",roles={"actor":["beta"]},setup=self.setup)
+        j=self.start("W3",key)
+        token=j["attempt"]
+        old=s.proof(j,"first",**self.fresh)
+        s.call("W3","refresh",key,attempt=token,data=old)
+        point=dict(last="Checked stock",next="Read price",generation=self.fresh["generation"],
+                   disconnected=True,changes_pending=False)
+        for who,data in [("W1",point),("W7",point),("W3",dict(point,changes_pending=True)),
+                         ("W3",dict(point,disconnected=False))]:
+            with self.assertRaises(ValueError):
+                s.call(who,"checkpoint",key,attempt=token,data=data)
+        path=s.root.parent/"step.json"
+        path.write_text(json.dumps(point))
+        saved=command(s,"W3","checkpoint","--id",key,"--attempt",token,"--file",path)
+        self.assertEqual(saved["status"],"parked")
+        self.assertEqual(s.call("W1","status")["parked"][key]["next"],point["next"])
+        s.request("W6-conflict",roles={"actor":["beta"]},setup=self.setup)
+        with self.assertRaises(ValueError):
+            s.assign("W7","W6-conflict")
+        with patch("swg_test_studio.pull.HELD", {"assigned","claimed","running"}), self.assertRaises(sqlite3.IntegrityError):
+            s.assign("W7","W6-conflict")
+        self.begin("reload")
+        with self.assertRaises(ValueError):
+            s.call("W3","refresh",key,attempt=token,data=old)
+        s.request("W6-paper",kind="offline")
+        read=self.start("W7","W6-paper")
+        self.accept("reload")
+        with self.assertRaises(ValueError):
+            s.call("W3","refresh",key,attempt=token,data=old)
+        self.assertEqual(s.call("W1","show",key)["status"],"parked")
+        path.write_text(json.dumps(s.proof(j,"again",**self.fresh)))
+        resumed=command(s,"W3","refresh","--id",key,"--attempt",token,"--file",path)
+        for name in ("attempt","tester","bindings","locks","started"):
+            self.assertEqual(resumed[name],j[name])
+        self.assertEqual(resumed["checkpoints"][-1]["checked"],old)
+        self.assertEqual(resumed["checkpoints"][-1]["next"],"Read price")
+        self.assertEqual(resumed["realm"]["generation"],self.fresh["generation"])
+        self.assertEqual(s.call("W1","show",self.key)["status"],"running")
+        self.assertEqual(s.call("W1","status")["change_blockers"][self.key],[key])
+        s.finish(resumed,outcome="partial")
+        s.finish(read)
 
     def test_change_and_assignment_have_one_winner(self):
         s=self.s

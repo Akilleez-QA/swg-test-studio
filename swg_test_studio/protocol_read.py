@@ -43,6 +43,7 @@ def operate(root, state, job, actor, attempt, data, action):
         return {"current": True}
     require(not job.get("node_started") and not job.get("driver_active"), "Single connection already spent")
     spec = dict(slot=slot, build=job["realm"]["build"], profile=state["setup"]["slots"][slot]["profile"],
+                terminal=job["id"]=="W3-185-redeed" and "shipTerminal185" in job["plan"]["resources"],
                 mode=CASES[job["id"]], generation=job["realm"]["generation"], expires=job["plan"]["expires"])
     if action == "protocol-spec":
         return spec
@@ -75,13 +76,14 @@ def permission_file(folder, attempt, key, spec):
     return items
 
 
-def run(board, actor, key_file, key, attempt, directory, library):
+def run(board, actor, key_file, key, attempt, directory, library, *, terminal=False):
     from .pull import operate as call
 
     def board_call(action, data=None):
         return call(board,actor,key_file,action,key=key,attempt=attempt,data=data)
 
     spec = board_call("protocol-spec")
+    require(not terminal or spec["terminal"], "Need the designated gamma procedure with shipTerminal185")
     slot = spec["slot"]
     p = Path(directory).absolute()
     require(p.resolve() == p and board not in p.parents and p != board, "Private profile directory needed")
@@ -113,14 +115,14 @@ def run(board, actor, key_file, key, attempt, directory, library):
             window.guard()
             require(parity.profile_set(p,(slot,)) == profiles, "Changed profile")
             peer = parity.Peer(node,folder,slot,window)
-            task = dict(kind="ordinary",mode=spec["mode"],attempt=attempt,banners=allowed,
+            task = dict(kind="ordinary",mode=spec["mode"],attempt=attempt,banners=allowed,terminal=terminal,
                         expires=window.expires)
             peer.observe(dict(root=str(client),hashes=parity.HASHES,profile=profiles[slot],task=task))
             window.guard()
             board_call("protocol-check",owner)
             require(permission_file(p,attempt,key,spec)==allowed,"Banner authority changed")
             peer.send("interact")
-            observed = peer.receive("interaction",20)
+            observed = peer.receive("interaction",32 if terminal else 20)
             require(observed.get("mode")==spec["mode"] and observed.get("actor_ready") is True,
                     "No current actor baseline")
             window.guard()

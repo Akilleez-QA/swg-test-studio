@@ -2,6 +2,7 @@
 // BaselinesMessage.h, AutoDeltaMap.h and AutoDeltaSet.h define package tags,
 // count/revision pairs and the ADD marker. Never infer absence on a partial map.
 import { createHash } from 'node:crypto'
+import { packedDatapad, shipTerminal } from './ship_terminal.mjs'
 import { radial } from './radial.mjs'
 
 const need = value => { if (!value) throw Error('incomplete baseline') }
@@ -58,7 +59,7 @@ const paths = {
 const live=o=>o?.present===true && o.ready===true && o.visible!==false
 const validPosition=o=>Array.isArray(o?.position) && o.position.length===3 && o.position.every(Number.isFinite)
 const indexed=new Set(['object','parent','baselines','transform','motion','details'])
-export function ordinary(task, actor, Index, {Reader,opcode}) {
+export function ordinary(task, actor, Index, {Reader,opcode}, sui) {
   const kinds=new Map()
   for (const [name,path] of Object.entries(paths)) {
     kinds.set(path,name)
@@ -71,11 +72,25 @@ export function ordinary(task, actor, Index, {Reader,opcode}) {
   const exact=id=>!retired.has(id) && live(entities.get(id))
   const bound=()=>!stopped && exact(actor) && Date.now()<task.expires*1000
   const mark=id=>createHash('sha256').update(task.attempt+':'+id).digest('hex')
+  let packed, invalidPad=false, terminal, contact, menuEntries
+  const interactive = task.mode==='ship' && task.terminal===true
   function raw(packet) {
     if(!Buffer.isBuffer(packet) || packet.length<23) return
     const op=packet.readUInt32LE(2)
     if(op!==base && op!==delta) return
     const id=String(packet.readBigInt64LE(6)),tag=packet.toString('ascii',14,18),pack=packet[18]
+    if (interactive && id===actor && tag==='OERC' && pack===6) {
+      if (op===delta) {
+        // Any unparsed delta can affect the packed slot.
+        invalidPad=true
+        return
+      }
+      try {
+        need(!packed && packet.readUInt16LE(0)===5 && packet.readUInt32LE(19)===packet.length-23)
+        packed=packedDatapad(new Reader(packet.subarray(23)),opcode(paths.datapad),base)
+      } catch {invalidPad=true}
+      return
+    }
     if(!((id===actor && tag==='OERC' && pack===4) || (tag==='YALP' && pack===6)))return
     if (own.size>512) { stopped=true; return }
     const data=own.get(id) ?? {}
@@ -96,6 +111,7 @@ export function ordinary(task, actor, Index, {Reader,opcode}) {
       entities.apply(e)
       if(active && !active.allowed()) active.end()
     }
+    terminal?.receive(e)
     if(e.type==='menu') {
       if(active && active.id===e.id && active.seq===e.sequence && !oldMenus.has(e.id) && active.allowed()) {
         active.end(e.entries)
@@ -110,9 +126,23 @@ export function ordinary(task, actor, Index, {Reader,opcode}) {
     const matches=children(actor).filter(o=>o.template===name)
     return matches.length===1 ? matches[0] : null
   }
+  function datapad() {
+    // Individual slot records can be hidden as wearables. Resolve the owner's
+    // direct slot or its packed baseline, never an unrelated visible device.
+    const candidates=[...entities.children(actor)].filter(o=>o.template==='datapad')
+    if (candidates.length) {
+      const obj=candidates[0]
+      if (candidates.length!==1 || obj.parent!==actor || !obj.present || !obj.ready || retired.has(obj.id) ||
+          (!invalidPad && packed && obj.id!==packed)) return
+      return obj
+    }
+    if (invalidPad || !packed || retired.has(packed) || entities.get(packed)) return
+    return {id:packed,packed:true}
+  }
   function near(o) {
     const a=entities.get(actor)
-    return a?.parent==='0' && o?.parent==='0' && validPosition(a) && validPosition(o) &&
+    return a && a.parent!=null && a.parent===o?.parent &&
+       (a.parent==='0' || (interactive && exact(a.parent))) && validPosition(a) && validPosition(o) &&
        Math.hypot(...a.position.map((x,i)=>x-o.position[i]))<=6
   }
   async function menu(o, permitted) {
@@ -123,7 +153,11 @@ export function ordinary(task, actor, Index, {Reader,opcode}) {
         clearTimeout(timer)
         active=undefined
         if(!allowed() || !entries || radial(entries,7)!=='enabled') return resolve('unknown')
-        if(o.template==='terminal') return resolve(entries.map(r=>[r.type,radial(entries,r.type)]).slice(0,32))
+        if(o.template==='terminal') {
+          menuEntries=entries
+          return resolve(entries.map(r=>[r.type,radial(entries,r.type)]).slice(0,32))
+        }
+        if(o.template==='device') return resolve(radial(entries,112))
         resolve(radial(entries,111))
       }
       const timer=setTimeout(end,3500)
@@ -133,13 +167,18 @@ export function ordinary(task, actor, Index, {Reader,opcode}) {
   }
   return {
     raw,receive,authorized:true,
-    bind(ops){send={menu:ops.menu}},
-    stop(){stopped=true; active?.end()},
+    bind(ops){
+      send={menu:ops.menu}
+      if (interactive) terminal=shipTerminal({actor,sui,controls:ops.terminal,
+        valid:()=>bound() && contact && entities.get(contact.id)===contact && exact(contact.id) && near(contact)
+          && ![...entities.values()].some(o=>o.template==='terminal' && o!==contact && exact(o.id) && near(o))})
+    },
+    stop(){stopped=true; terminal?.stop(); active?.end()},
     ready:bound,valid:bound,
     async run(){
       need(!used && bound() && send)
       used=true
-      const bag=container('inventory'),pad=container('datapad')
+      const bag=container('inventory'),pad=interactive ? datapad() : container('datapad')
       const visible=bag?children(bag.id):[]
       const result={mode:task.mode,inventory:bag?visible.length:'unknown'}
       if(task.mode==='city') {
@@ -158,14 +197,40 @@ export function ordinary(task, actor, Index, {Reader,opcode}) {
         }
       } else {
         const devices=pad?children(pad.id):[]
-        result.datapad=pad?devices.length:'unknown'
+        result.datapad=pad && (!pad.packed || devices.length) ? devices.length : 'unknown'
+        if(interactive) {
+          result.datapad_source=!pad?'unresolved':pad.packed?'packed_slot':'direct_slot'
+          if(pad) result.datapad_tag=mark(pad.id)
+          result.packed_datapad_observed=Boolean(packed)
+          result.packed_slot_invalidated=invalidPad
+        }
         const held=[...visible,...devices]
         for (const d of devices.filter(o=>o.template==='device')) held.push(...children(d.id))
         result.yt_templates=held.filter(o=>['device','hull','packed','reward'].includes(o.template))
           .slice(0,8).map(o=>({kind:o.template,tag:mark(o.id)}))
-        const terminals=[...entities.values()].filter(o=>o.template==='terminal' && exact(o.id) && near(o))
+        const visibleTerminals=[...entities.values()].filter(o=>o.template==='terminal' && exact(o.id))
+        const terminals=visibleTerminals.filter(near)
+        if (interactive) {
+          result.visible_terminal_count=visibleTerminals.length
+          result.same_frame_count=visibleTerminals.filter(o=>o.parent===entities.get(actor)?.parent).length
+          result.interior=entities.get(actor)?.parent!=='0'
+          contact=terminals.length===1 ? terminals[0] : undefined
+        }
         result.nearby_terminal_count=terminals.length
         result.terminal_menu=terminals.length===1 ? await menu(terminals[0],()=>near(terminals[0])) : 'unknown'
+        if (interactive) {
+          result.chassis=contact ? await terminal.inspect(contact.id,menuEntries) : {pages:0,yt2400:'unknown',cancel_sent:false}
+          const ships=devices.filter(o=>o.template==='device')
+          const deeds=visible.filter(o=>o.template==='packed')
+          if(ships.length===1) {
+            const obj=ships[0]
+            result.pack112=await menu(obj,()=>datapad()?.id===pad.id && obj.parent===pad.id)
+          }
+          if(deeds.length===1) {
+            const obj=deeds[0]
+            result.create111=await menu(obj,()=>container('inventory')===bag && obj.parent===bag.id)
+          }
+        }
       }
       return {...result,actor_ready:!!bound()}
     },

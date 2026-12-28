@@ -233,12 +233,12 @@ class PullTest(unittest.TestCase):
         s.request(key,kind="maintenance",world=True,designated="W7",generation=old["generation"],
                   approval=s.file("approvals/change.md","Approved synthetic change"),
                   rollback=s.file("procedures/rollback.md","Restore original baseline"),target=target)
-        with self.assertRaisesRegex(ValueError,"world"):
-            s.assign("W7",key)
-        s.finish(first)
         with self.assertRaisesRegex(ValueError,"designated"):
             s.assign("W8",key)
         j=s.take("W7")
+        with self.assertRaisesRegex(ValueError,"W5-live"):
+            s.call("W7","inspect-service",key,attempt=j["attempt"],data=s.proof(j,"not_drained"))
+        s.finish(first)
         s.request("W6-reads",kind="offline")
         read=s.take("W3")
         s.inspect(j,state="healthy",generation=old["generation"],drained=True,rollback_verified=True)

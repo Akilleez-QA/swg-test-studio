@@ -34,3 +34,34 @@ test('city role requires a complete, consistent player package',()=>{
    assert.throws(()=>baseline(new Reader(packet.subarray(0,-1)),'YALP'))
  }
 })
+
+import { packedDatapad, shipTerminal } from '../swg_test_studio/ship_terminal.mjs'
+
+test('own packed slot is bounded and rejects duplicate identity or truncated data',()=>{
+ const slot=cat(str(''),u(1),u(42),u(0),u(123),z(1))
+ const prefix=cat(count(34),z(12+1+8+4+24),z(2+4+4+24+2+8+4+16+1+8+16))
+ const read=(n,entries)=>packedDatapad(new Reader(cat(prefix,u(n),u(1),entries)),123,99)
+ assert.equal(read(1,slot),'42')
+ assert.throws(()=>read(2,cat(slot,slot)))
+ assert.throws(()=>read(1,slot.subarray(0,-1)))
+ assert.throws(()=>read(129,z(0)))
+})
+
+test('No non-notifying use, stale, reordered or uncorrelated terminal actions',async()=>{
+ for (const reason of ['disabled','nonotify','stale','expiry','wrong','moved','duplicate','update']) {
+   const sent=[]
+   const state={view:{title:'Test Center Terminal',prompt:'Current Testing Options:',rows:Array(9).fill('no').concat('Ships'),
+      buttons:[{role:'ok',event:0}],layout:'list',list:true},options:new Map(),subscriptions:[]}
+   if (reason==='moved') state.view.rows.reverse()
+   if (reason==='duplicate') state.view.rows.push('Ships')
+   const controls={use:id=>{
+     sent.push(id)
+     machine.receive({type:'page',page:1,object:reason==='wrong'?'9':id,range:16,update:reason==='update'})
+     if(reason==='stale') machine.receive({type:'pageClose',page:2})
+   },answer:()=>sent.push('unexpected')}
+   const machine=shipTerminal({actor:'1',valid:()=>reason!=='expiry',controls,sui:{buildPage:()=>state}})
+   const r=await machine.inspect('2',[{type:21,item:1,parent:0,label:'',flags:reason==='disabled'?2:reason==='nonotify'?1:3}])
+   assert.equal(r.yt2400,'unknown')
+   assert.deepEqual(sent,['expiry','disabled','nonotify'].includes(reason)?[]:['2'])
+ }
+})

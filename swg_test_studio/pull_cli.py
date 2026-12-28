@@ -12,9 +12,11 @@ OPERATIONS = {
     "bind-738": "id attempt slot directory", "rollback-proof": "id attempt file", "begin-change": "id attempt file", "end-change": "id attempt file",
     "review-change": "id attempt expect reason",
     "authorize": "file", "why": "", "fault": "id attempt reason", "inspect-service": "id attempt file", "refresh": "id attempt file", "switch": "id attempt file", "status": "", "audit": "", "show": "id",
+    "checkpoint": "id attempt file",
     "close-ticket": "id attempt expect reason",
     "attest-exit": "id attempt directory file", "detach": "id attempt expect reason",
     "protocol-observe": "id attempt directory library",
+    "protocol-terminal": "id attempt directory library",
     "extend": "file", "roster": "", "slot-proof": "slot directory",
     "configure": "file", "pause": "reason", "resume": "file",
     "request": "id expect", "ready": "id expect file", "block": "id expect reason",
@@ -58,11 +60,11 @@ def execute(args):
                                 reason=getattr(args,"reason",None))
         except (KeyError, OSError, UnicodeError, TypeError, IndexError):
             raise ValueError("Exit evidence or protected membership unavailable. Preserve the hold.") from None
-    if action == "protocol-observe":
+    if action in ("protocol-observe","protocol-terminal"):
         from .protocol_read import run
         try:
             return run(board,args.actor,args.key_file,args.id,args.attempt,args.directory,
-                       args.library)
+                       args.library,terminal=action=="protocol-terminal")
         except (KeyError, OSError, UnicodeError, TypeError):
             raise ValueError("Protocol prerequisites or cleanup unavailable. Preserve this attempt.") from None
     if action in ("prepare-738", "fixture-738", "bind-738", "slot-proof"):

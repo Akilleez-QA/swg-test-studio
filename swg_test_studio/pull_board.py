@@ -15,7 +15,7 @@ from .model import exact
 
 MANAGER = "W1"
 TESTERS = ("W2", "W3", "W7", "W8")
-HELD = {"assigned", "claimed", "running", "quarantined", "recovering", "reconciled"}
+HELD = {"parked", "assigned", "claimed", "running", "quarantined", "recovering", "reconciled"}
 DIRECTORY = ".studio-pull"
 LEGACY = ("W1-1160-10A", "W1-870-872", "W1-1163", "W1-488-1162")
 

@@ -126,6 +126,32 @@ W1 dispatches each ready case as soon as an eligible tester and its actual resou
 * When a physical transition becomes necessary, coordinate only the active sessions and reservations affected by that change. A restart affects every connected client of the one service. Check `status.change_blockers` by window ID. Allow active clients to exit normally and coordinate unstarted offers with W1. Never interrupt an active client. Offline work can continue. The ordinary assignment and `begin-change` transactions exclude one another. The first overlapping assignment also installs a local SQLite trigger that refuses a stale CLI's change over reserved clients. A refusal does not authorize a change.
 * Once authorized, stop new admissions during the actual transition through W1's acceptance of the effective build with `review-change`. Continue normal compatible assignments on that generation. Renew only plans that became stale. Standalone maintenance and incompatible world changes still require exclusivity.
 
+## Returning to the same assignment after a restart
+
+Each tester reports whether a restart is needed, the reason and exact step, updating W1 when that changes. W1 notifies all four testers before the actual stop, coordinates affected live sessions and sends the return notice to all four as soon as the same server accepts play. The CLI records reservations and steps. W1 sends the messages, including each affected worker's next step. There is no wait for idle responses. Continue offline preparations during the outage.
+
+1. Finish a completed test normally. For an unfinished ordinary assignment, reach a safe boundary, disconnect the allocated clients and settle changes. Do not split a single-session action or interrupt a driver. Leave existing evidence intact. The transition owner retains the normal service procedure.
+2. The named worker on a running ordinary job records the actual generation from the assignment and the current steps in a private file. An example follows.
+
+```json
+{"generation":"CURRENT_DIGEST","last":"Recorded menu contents","next":"Check the quoted price","disconnected":true,"changes_pending":false}
+```
+
+```sh
+pull checkpoint --id "$ID" --attempt "$TOKEN" --file "$PRIVATE/step.json"
+pull status
+```
+
+3. The job appears in `parked`. This preserves the exact tester, attempt, previous evidence, actor and resource locks without an active session or heartbeat. W1 sees affected assignments under `change_blockers`. Do not pause the entire board. Allow normal work until the actual transition. Existing driver, scene, account, input and item conflicts still apply.
+4. Once the designated worker returns the service to play, W1 records the normal `review-change` for that generation or collects the standalone maintenance result. W1 notifies all four immediately and directs affected workers to continue. Do not wait for the operator's case, an unrelated test, a future restart or a timer. Each worker uses their normal fresh service observation for the new build and generation, under the same attempt.
+
+```sh
+pull refresh --id "$ID" --attempt "$TOKEN" --file "$PRIVATE/health-ref.json"
+pull show --id "$ID"
+```
+
+5. A valid refresh returns the assignment to running in the same transaction. Read the last checkpoints entry and resume at next. Resume normal heartbeats. No second assignment, start or replay. Missing required scenes or incompatible builds affect only the work that depends on them. No checkpoint permits a second invocation of a spent single-use action. Report actual limitations using ordinary finish. Keep all cooperating clients on the current CLI for these commands.
+
 ## Live test types
 
 Set generation to the accepted digest and scenes to the required supported subset. Each tester holds one test. Use a single role by default, for example `"roles":{"pilot":["alpha"]}`. A required interaction needs exactly two distinct playing clients atomically bound and released. Include both interaction and necessity in the plan, verbatim from the request or approved amendment. Explain the interaction and why one player or sequential steps cannot prove it. No passive witnesses, duplicate pairs or capacity trials. Independent compatible tests can overlap.
@@ -175,6 +201,23 @@ The observer performs ordinary logout and releases its own membership on exit. R
 Banner menu requests can themselves trigger recovery on a placed item. The default performs no such request. Only if W1 has specifically reserved those exact objects and the holder independently verified unplaced, city_id zero and buildable conditions, provide a private 0600 file named unplaced-ATTEMPT.json before connecting. It must bind id, attempt, slot, generation, profile digest, unplaced true, buildable true, city_id integer zero, independent_proof SHA-256 and items with one or both exact jedi and sith object IDs as decimal strings. No item may be selected by template alone. The observer rechecks direct custody in the same actor inventory and exact template before requesting type 111 availability. It never selects any menu entry. No terminal grant, inventory alteration, world change, chat or movement is supported.
 
 The bounded receive decoder uses [the server package declarations](https://github.com/SWG-Source/src/blob/d0cd99e0bc4aa20a61247ac2db37caf164557557/engine/server/library/codegen/package_data.txt), [baseline identifiers](https://github.com/SWG-Source/src/blob/d0cd99e0bc4aa20a61247ac2db37caf164557557/engine/shared/library/sharedNetworkMessages/src/shared/common/BaselinesMessage.h) and [map packing](https://github.com/SWG-Source/src/blob/d0cd99e0bc4aa20a61247ac2db37caf164557557/external/ours/library/archive/src/shared/AutoDeltaMap.h#L350-L363). Only the selected actor’s owner command map and directly attached player record contribute to the public assessment. No city name, actor identity, raw packet or chat text is included.
+
+### SWG-185 terminal inspection on gamma
+
+Use the explicit terminal command for the authorized owner interaction only. W1 reserves shipTerminal185 on the W3-185-redeed protocol plan with the single registered gamma profile on Tatooine, world false. Use a single login. A prior spent attempt cannot run again. Neither this command nor an ordinary menu check requires a server restart.
+
+```sh
+set +x
+export SWG_PULL_ID="$ID" SWG_PULL_ATTEMPT="$TOKEN"
+python3 swg-tests.py pull protocol-terminal --id "$ID" --attempt "$TOKEN" \
+  --directory "$PROFILE_DIR" --library "$WEB_CLIENT"
+```
+
+The direct datapad slot and the owner's packed equipment are checked against the exact template. See [the packed object format](https://github.com/SWG-Source/src/blob/d0cd99e0bc4aa20a61247ac2db37caf164557557/engine/shared/library/sharedGame/src/shared/core/WearableEntry.cpp#L83-L113). A changed or missing packed slot cannot establish current ownership. Record datapad_source, the visible child count and device or deed menus. Only the exact owned YT-2400 device and non-reward deed can be queried for Pack or Create Vehicle. Neither action is selected.
+
+The command counts visible and reachable builder terminals. It requires one reachable in the same coordinate frame within the client's six-metre use limit, with enabled server-notified Use. It recognizes only the matching Test Center Terminal list, Ships and Ship Chassis. On the final list it records the exact Factionless YT-2400 listing and can send only Cancel. Record chassis.pages, yt2400 and cancel_sent. An unavailable page, absent local terminal or unresolved datapad is a limitation. Cancellation sent does not imply server acknowledgement. The adapter cannot move, accept a grant, convert, equip, trade or delete items. Submit the observations with ordinary logout and exit.
+
+For SWG-636 the ordinary static-item handler writes a character flag even if issuance fails. A later item deletion cannot undo this write. No reversible builder issuance or deletion is enabled. A noncitizen baseline alone does not prove presence in the correct isolated test city. Do not repeat a baseline to substitute for the nonmayor interaction.
 
 ## Submission and next phase
 

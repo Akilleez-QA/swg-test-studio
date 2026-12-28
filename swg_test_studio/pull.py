@@ -20,7 +20,7 @@ RELEASE = ("sessions_closed", "saved_or_unchanged", "actors_restored",
            "items_restored", "input_released", "setup_restored", "leases_clear")
 MANAGEMENT = {"close-ticket", "detach", "roster", "extend", "review-change", "assign", "idle", "withdraw", "authorize", "configure", "pause", "resume", "ready", "block",
               "collect", "recover", "hold", "unhold", "advance"}
-WORK = {"attest-exit", "protocol-spec", "protocol-launch", "protocol-check", "slot-proof", "prepare-738", "fixture-738", "bind-738", "rollback-proof", "begin-change", "end-change", "claim", "start", "heartbeat", "finish", "abandon", "reconcile", "node-launch", "node-ended", "node-proof", "node-check", "node-738", "fault", "hold-proof", "inspect-service", "refresh", "switch"}
+WORK = {"checkpoint", "attest-exit", "protocol-spec", "protocol-launch", "protocol-check", "slot-proof", "prepare-738", "fixture-738", "bind-738", "rollback-proof", "begin-change", "end-change", "claim", "start", "heartbeat", "finish", "abandon", "reconcile", "node-launch", "node-ended", "node-proof", "node-check", "node-738", "fault", "hold-proof", "inspect-service", "refresh", "switch"}
 
 
 def message(value):
@@ -436,7 +436,11 @@ def process(root, con, state, actor, action, key, data, expected, attempt, reaso
     if action == "status":
         return {"realm": state.get("realm"), "healthy": service.healthy(state),
                 "change_blockers": {j["id"]: pull_window.blockers(state,j)
-                                    for j in active(state) if "window" in j["plan"]},
+                                    for j in active(state) if "window" in j["plan"]
+                                    or j["plan"]["kind"] == "maintenance"},
+                "parked": {j["id"]:dict(tester=j["tester"],attempt=j["attempt"],
+                                        last=j["checkpoints"][-1]["last"],next=j["checkpoints"][-1]["next"])
+                           for j in active(state) if j["status"]=="parked"},
                 "fault": state.get("fault"), "paused": state["paused"], "epoch": state["epoch"], "holds": state["holds"],
                 "manifest": state["manifest"], "jobs": [
                     {k: j[k] for k in ("id", "version", "status", "requester", "reason", "tester",
@@ -518,6 +522,44 @@ def process(root, con, state, actor, action, key, data, expected, attempt, reaso
     job = jobs[key]
     if action == "show":
         return job
+    if action == "checkpoint":
+        require(job["status"] == "running" and job["tester"] == actor and job["attempt"] == attempt
+                and job["plan"]["kind"] in service.PLAY and not job["world"]
+                and not job["driver_active"] and not job.get("pending"),
+                "Only the named worker at a safe point with no active driver can checkpoint")
+        exact(data, ("last", "next", "generation", "disconnected", "changes_pending"), "restart checkpoint")
+        require(data["generation"] == job["realm"]["generation"] == state["realm"]["generation"]
+                and data["disconnected"] is True and data["changes_pending"] is False,
+                "Finish outstanding changes and disconnect the assigned clients first")
+        job.setdefault("checkpoints", []).append(dict(last=message(data["last"]), next=message(data["next"]),
+            at=now, realm=job["realm"], checked=job.get("checked"), bindings=job["bindings"]))
+        # Preserve the tester, attempt, slots, locks, one-shot state and previous evidence.
+        pull_window.protect_checkpoint(con)
+        change(job, "parked", checked=None, deadline=None)
+        return job
+    if job["status"] == "parked":
+        require(actor == job["tester"] and job["attempt"] == attempt, "Stale or foreign checkpoint")
+        if action == "heartbeat":
+            return job
+        if action == "refresh":
+            require(not state["paused"] and not state.get("fault")
+                    and not any(j.get("pending") for j in active(state)), "Wait for the active shared service")
+            point = job["checkpoints"][-1]
+            realm = state["realm"]
+            require(realm["instance"] == point["realm"]["instance"]
+                    and set(job["plan"]["scenes"]) <= set(realm["scenes"]), "Incompatible returned service")
+            # Resume inside the ordinary refresh transaction. Any validation
+            # failure leaves the job parked, including stale generation proof.
+            point.update(resumed=now, generation=realm["generation"], refresh=data)
+            current = service.baseline(realm)
+            change(job, "running", realm=realm, baseline=current, active_build=current,
+                   epoch=state["epoch"], deadline=now+TTL,
+                   plan=dict(job["plan"],generation=realm["generation"],setup=realm["setup"]))
+        elif action == "finish" and data["outcome"] != "pass":
+            # A case can report a genuine limit while disconnected.
+            change(job, "running")
+        else:
+            raise ValueError("Parked assignment needs its ordinary refresh before continuing")
     if action in ("prepare-738","fixture-738"):
         from . import fixture738
         require(job["status"]=="running" and job["attempt"]==attempt and actor==job["tester"]
@@ -609,12 +651,12 @@ def process(root, con, state, actor, action, key, data, expected, attempt, reaso
         job["history"].append(dict(attempt=job["attempt"], plan=job["plan"], change=data["sha256"],
                                    report=job["report"], review=job["review"], amendment=data,
                                    switches=job.get("switches", []), checked=job.get("checked"),
-                                   ticket_close=job.get("ticket_close"), exit_proof=job.get("exit_proof"),
+                                   checkpoints=job.get("checkpoints", []), ticket_close=job.get("ticket_close"), exit_proof=job.get("exit_proof"),
                                    tester_detached=job.get("tester_detached")))
         for field in ("attempt", "report", "tester", "started", "deadline", "bindings",
                       "report_sha256", "plan", "review", "recovery", "service_check", "inspection", "checked",
                       "protocol_driver", "exit_proof", "tester_detached", "ticket_close", "driver_owner", "node_passed", "node_digest", "admitting", "admitted", "phase", "pending", "initial_generation",
-                      "transitions", "interrupted", "rollback_proof", "recovered_realm", "switches", "locks", "world"):
+                      "checkpoints", "transitions", "interrupted", "rollback_proof", "recovered_realm", "switches", "locks", "world"):
             job.pop(field, None)
         change(job, "blocked", reason=message(reason), amendment=data)
     elif action == "ready":
@@ -641,6 +683,9 @@ def process(root, con, state, actor, action, key, data, expected, attempt, reaso
             require(job["status"] == "running" and not state["paused"], "Need running claim")
             check_current(root, state, job)
             if action == "inspect-service":
+                if job["plan"]["kind"] == "maintenance":
+                    busy = pull_window.blockers(state, job)
+                    require(not busy, "Coordinate before service change: " + ", ".join(busy))
                 return service.inspect_service(root, state, job, data)
             if "window" in job["plan"]:
                 require(not job["pending"] and job["phase"] in ("reload","restore"),
@@ -649,6 +694,7 @@ def process(root, con, state, actor, action, key, data, expected, attempt, reaso
                 require(job["realm"] and not state.get("fault"), "Refresh only a known live generation")
                 fresh = service.proof(root, state, job, data, refresh=True)
                 require(fresh["observed"] >= job.get("last_switch", 0)
+                        and (not job.get("checkpoints") or fresh["observed"] >= job["checkpoints"][-1]["at"])
                         and data["sha256"] not in job.setdefault("health_checks", []),
                         "Use fresh service evidence after a role change")
                 job["health_checks"].append(data["sha256"])

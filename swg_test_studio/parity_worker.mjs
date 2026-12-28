@@ -97,6 +97,10 @@ function loadLibrary(root, hashes, gameplay) {
               this.#peer.send(packet);
               return seq;
             },
+            terminal: {
+              use: id => this.#peer.send(wire.notifyMenu(id, 21)),
+              answer: (id,index,values) => this.#peer.send(wire.pageResponse(id,index,values))
+            },
             menu: (id, seq) => this.#peer.send(wire.menuRequest(this.#actor.id, id, seq)),
             examine: id => {
               const seq = ++this.#sequence;
@@ -114,7 +118,8 @@ function loadLibrary(root, hashes, gameplay) {
   }})
   return Promise.all([import(new URL('lib/exchange.js', base)), import(new URL('lib/world.js', base)),
     gameplay ? import(new URL('lib/entities.js', base)) : null,
-    gameplay === 'ordinary' ? import(new URL('lib/login.js', base)) : null])
+    ['ordinary','terminal'].includes(gameplay) ? import(new URL('lib/login.js', base)) : null,
+    gameplay === 'terminal' ? import(new URL('lib/sui.js', base)) : null])
 }
 
 // A destroyed or replaced actor invalidates the ready generation even if
@@ -153,11 +158,12 @@ function retire(token, sending) {
 }
 
 async function start({root, hashes, profile, task}) {
-  const [{exchange}, {World}, entities, reader] = await loadLibrary(root, hashes, task?.kind === 'ordinary' ? 'ordinary' : !!task)
+  const [{exchange}, {World}, entities, reader, sui] = await loadLibrary(root, hashes,
+    task?.kind === 'ordinary' ? (task.terminal ? 'terminal' : 'ordinary') : !!task)
   if (task) {
     const create = task.kind === 'action' ? actionClient : interaction
     game = globalThis.studioGame = task.kind === 'ordinary'
-      ? ordinary(task, profile.characterId, entities.EntityIndex, reader)
+      ? ordinary(task, profile.characterId, entities.EntityIndex, reader, sui)
       : create(task, profile.characterId, entities.EntityIndex, retire)
     if (task.kind === 'peer' && !game.authorized) {
       Object.assign(game, visibilityObserver(profile.characterId, task.partnerId))
