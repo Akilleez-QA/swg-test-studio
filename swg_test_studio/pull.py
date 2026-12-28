@@ -1,0 +1,550 @@
+"""Transactionally assign one scoped procedure to one authenticated tester.
+
+The queue is local and cooperative. It never acquires game credentials, starts
+a VM, interprets shell text from a request or clears an underlying driver lock.
+"""
+from itertools import product
+from pathlib import Path
+import secrets
+
+from .model import exact
+from . import pull_realm as service
+from .pull_board import (HELD, MANAGER, TESTERS, audit, case_name, fingerprint,
+                         hex_digest, identity, name, pinned, require, transaction, verify)
+from .store import read_json
+
+TTL = 900
+MODES = service.OFFLINE | service.SERVICE | service.PLAY
+RELEASE = ("sessions_closed", "saved_or_unchanged", "actors_restored",
+           "items_restored", "input_released", "setup_restored", "leases_clear")
+MANAGEMENT = {"assign", "idle", "withdraw", "authorize", "configure", "pause", "resume", "ready", "block",
+              "collect", "recover", "hold", "unhold", "advance"}
+WORK = {"claim", "start", "heartbeat", "finish", "abandon", "reconcile", "node-launch", "node-ended", "hold-proof", "inspect-service", "refresh", "switch"}
+
+
+def message(value):
+    require(isinstance(value, str) and 0 < len(value.strip()) <= 2000, "Missing or excessive detail")
+    return value.strip()
+
+
+def names(items):
+    require(isinstance(items, list) and len(items) <= 100, "Expected a bounded list")
+    checked = [name(item) for item in items]
+    require(len(set(checked)) == len(items), "Repeated name")
+    return checked
+
+
+def active(state):
+    return [j for j in state["jobs"].values() if j["status"] in HELD]
+
+
+def change(job, status, **values):
+    job.update(status=status, version=job["version"] + 1, **values)
+
+
+def configure(data):
+    exact(data, (*service.BASE, "slots", "surfaces"), "setup")
+    service.validate_setup(data)
+    slots = data["slots"]
+    require(isinstance(slots, dict) and len(slots) <= 10, "Configure up to 10 distinct slots")
+    for slot, binding in slots.items():
+        name(slot)
+        exact(binding, ("actor", "account", "roles"), "slot")
+        name(binding["actor"])
+        name(binding["account"])
+        require(names(binding["roles"]), "No allowed slot roles")
+    for key in ("actor", "account"):
+        require(len({s[key].casefold() for s in slots.values()}) == len(slots),
+                "Slot aliases must identify distinct actors and accounts")
+    require(isinstance(data["surfaces"], dict), "Expected a surface-to-input mapping")
+    for surface, desktop in data["surfaces"].items():
+        name(surface)
+        name(desktop)
+    return data
+
+
+def authorize(root, state, data):
+    exact(data, ("actor", "fingerprint", "capabilities", "slots", "surfaces", "authorization"), "member")
+    who = identity(data["actor"])
+    require(who != MANAGER, "W1 is the manager only")
+    value = hex_digest(data["fingerprint"])
+    require(value != state["manager"] and not any(w != who and m["fingerprint"] == value
+            for w, m in state["members"].items()), "Credential reuse")
+    require(not any(j["tester"] == who for j in active(state)), "Cannot rebind a held tester")
+    caps = names(data["capabilities"])
+    names(data["slots"])
+    names(data["surfaces"])
+    if caps:
+        require(who != "Controller", "Controller cannot test")
+        verify(root, data["authorization"], {"results", "approvals"})
+        if who not in TESTERS:
+            require(data["authorization"]["path"].startswith("approvals/"),
+                    "Additional tester requires explicit authorization")
+    else:
+        require(data["authorization"] is None, "Requester needs no execution credentials")
+    state["members"][who] = data
+    return {"registered": who}
+
+
+def member_ok(root, state, actor):
+    profile = state["members"].get(actor)
+    require(actor != MANAGER and profile and profile["capabilities"], "Authorized tester only")
+    verify(root, profile["authorization"], {"results", "approvals"})
+    return profile
+
+
+def validate_plan(root, state, job, data):
+    extras = {"interaction", "necessity", "sequence", "generation", "scenes", "target", "designated"}
+    exact(data, ("procedure", "setup", "kind", "roles", "requires", "resources", "surface",
+                 "world", "depends", "expires", "node", *(extras & set(data))), "procedure plan")
+    conf = state["setup"]
+    require(conf and data["setup"] == conf["setup"], "Wrong galaxy setup")
+    require(type(data["expires"]) is int and data["expires"] > state["now"], "Expired plan")
+    require(type(data["world"]) is bool and data["kind"] in MODES, "Invalid procedure mode")
+    if "amendment" in job:
+        verify(root, job["amendment"], {"approvals"})
+    verify(root, job["source"], {"inbox", "assignments", "returns"})
+    verify(root, data["procedure"], {"procedures"})
+    for field in ("requires", "resources", "depends"):
+        names(data[field])
+    require(all(k in state["jobs"] and k != job["id"] for k in data["depends"]), "Bad dependency")
+    roles = data["roles"]
+    require(isinstance(roles, dict), "Expected role choices")
+    service.check_plan(state, job, data)
+    if "designated" in data:
+        require(identity(data["designated"]) in state["members"], "Unknown designated tester")
+    if len(roles) == 2:
+        require(all(isinstance(data.get(k), str) and len(data[k].strip()) >= 12
+                    for k in ("interaction", "necessity")) and data["interaction"] != data["necessity"],
+                "Specify the two-player interaction and why one or sequential players cannot prove it")
+    if "sequence" in data:
+        sequence = names(data["sequence"])
+        require(data["kind"] in {"gui", "manual", "protocol"} and len(sequence) == 2
+                and len(roles) == 1 and list(roles.values()) == [sequence[:1]]
+                and all(slot in conf["slots"] and next(iter(roles)) in conf["slots"][slot]["roles"]
+                        for slot in sequence), "Sequential roles use one playing slot at a time")
+    if job["id"] == "W5-1185-outpost" and data["kind"] in service.PLAY:
+        require("sequence" in data and data["world"], "Outpost requires sequential protected actors")
+    for role, choices in roles.items():
+        require(name(role) and names(choices) and all(slot in conf["slots"] and
+                role in conf["slots"][slot]["roles"] for slot in choices), "Ineligible role or slot")
+    require(any(len(set(x)) == len(x) for x in product(*roles.values())), "Pair needs two distinct slots")
+    if data["surface"] is not None or data["kind"] == "gui":
+        require(data["surface"] in conf["surfaces"], "An approved surface and input are required")
+    if data["kind"] == "node":
+        from .parity import prepare_node, preview
+        ref = verify(root, data["node"], {"procedures"})
+        plan = preview(prepare_node(root / ref["path"]))
+        require(len(plan["runs"]) == 1 and len(plan["clients"]) == len(roles),
+                "One Node job with the exact reserved client count required")
+        bindings = plan["runs"][0]["bindings"]
+        require(roles == {role: [slot] for role, slot in bindings.items()}
+                and set(bindings.values()) == set(plan["clients"]), "Pin the exact Node roles to slots")
+        require(not any(c["kind"] == "graphical" for c in plan["clients"].values())
+                or data["surface"] is not None, "Missing graphical reservation")
+        return plan["queue_sha256"]
+    require(data["node"] is None, "Node manifest only for Node jobs")
+    return None
+
+
+def offline(job):
+    return job.get("plan", {}).get("kind") in service.OFFLINE
+
+
+def match(state, worker, job):
+    plan = job["plan"]
+    conf = state["setup"]
+    needed = {plan["kind"], *plan["requires"]}
+    if plan.get("designated", worker["actor"]) != worker["actor"]:
+        return None, "reserved for designated worker"
+    if plan["kind"] in service.PLAY:
+        if not service.healthy(state):
+            return None, state.get("fault") or "shared generation health expired"
+        if plan["world"]:
+            needed.add("world")
+    locks = {"resource:" + x.casefold() for x in plan["resources"]}
+    if plan["surface"]:
+        needed.add("gui")
+        surface = plan["surface"]
+        if surface not in worker["surfaces"]:
+            return None, "unavailable GUI surface"
+        locks.update({"surface:" + surface.casefold(), "input:" + conf["surfaces"][surface].casefold()})
+    missing = needed.difference(worker["capabilities"])
+    if missing:
+        return None, "requires " + ", ".join(sorted(missing))
+    for dep in plan["depends"]:
+        other = state["jobs"][dep]
+        if other["status"] not in {"collected", "acknowledged"} or other["report"]["outcome"] != "pass":
+            return None, "requires collected pass for " + dep
+    occupied = set()
+    for other in active(state) + list(state["holds"].values()):
+        if not offline(job) and not offline(other) and (other["world"] or plan["world"]):
+            return None, "exclusive world conflict with " + other.get("id", "legacy hold")
+        occupied.update(other["locks"])
+    if plan["kind"] == "node" and "driver:local-node" in occupied:
+        return None, "legacy driver hold"
+    if locks & occupied:
+        return None, "busy " + ", ".join(sorted(locks & occupied))
+    conflicts = set()
+    for choice in product(*plan["roles"].values()):
+        protect = plan.get("sequence", choice)
+        if len(set(choice)) != len(choice) or not set(protect).issubset(worker["slots"]):
+            continue
+        resources = set(locks)
+        for slot in protect:
+            resources.add("slot:" + slot.casefold())
+            for key in ("actor", "account"):
+                resources.add(key + ":" + conf["slots"][slot][key].casefold())
+        if not resources & occupied:
+            return {"bindings": dict(zip(plan["roles"], choice)), "locks": sorted(resources)}, "eligible"
+        conflicts.update(resources & occupied)
+    return None, "held " + ", ".join(sorted(conflicts)) if conflicts else "no authorized eligible slots"
+
+
+def choices(root, state, worker):
+    actor = worker["actor"]
+    for job in sorted(state["jobs"].values(), key=lambda j: j["priority"]):
+        if job["status"] not in ("ready", "blocked"):
+            continue
+        why = None
+        if job["status"] == "blocked":
+            why = job["reason"]
+        elif state["paused"]:
+            why = state["paused"]
+        elif actor == job["requester"]:
+            why = "own request"
+        elif any(j["tester"] == actor for j in active(state)):
+            why = "tester holds another case"
+        if why:
+            yield job, None, why
+            continue
+        try:
+            check_current(root, state, job)
+            allocation, why = match(state, worker, job)
+        except (ValueError, OSError) as err:
+            allocation, why = None, str(err)
+        yield job, allocation, why
+
+
+def assign(root, state, data):
+    """All named offers commit together or none do. Every version is mandatory."""
+    require(not state["paused"] and isinstance(data, dict) and data, "Need an open board and named offers")
+    offers = {}
+    for actor, selected in data.items():
+        worker = member_ok(root, state, actor)
+        exact(selected, ("id", "version"), "assignment")
+        job = state["jobs"][selected["id"]]
+        require(job["status"] == "ready" and type(selected["version"]) is int
+                and job["version"] == selected["version"], "Stale or duplicate assignment")
+        require(actor != job["requester"], "No self-assignment")
+        require(not any(j["tester"] == actor for j in active(state)), "Tester already holds work")
+        check_current(root, state, job)
+        allocation, why = match(state, worker, job)
+        require(allocation, why)
+        change(job, "assigned", **allocation, tester=actor, attempt=secrets.token_hex(16),
+               world=job["plan"]["world"], deadline=state["now"] + TTL,
+               baseline=service.baseline(state["setup"]), realm=state.get("realm") if
+               job["plan"]["kind"] in service.PLAY else None, switches=[],
+               started=None, report=None, node_started=False, driver_active=False, reason="")
+        offers[actor] = {k:job[k] for k in ("id", "attempt", "deadline", "bindings", "version")}
+    return offers
+
+
+def check_current(root, state, job):
+    require(offline(job) or job["epoch"] == state["epoch"], "Setup changed, renew readiness")
+    require(validate_plan(root, state, job, job["plan"]) == job["node_digest"], "Stale Node plan")
+
+
+def validate_result(root, state, job, data, actor, recovery=False):
+    exact(data, ("id", "attempt", "tester", "bindings", "build", "outcome", "summary", "limits",
+                 "evidence", "release", "cleanup"), "worker report")
+    require(data["id"] == job["id"] and data["attempt"] == job["attempt"]
+            and data["tester"] == actor and data["bindings"] == job["bindings"]
+            and data["build"] == job["baseline"]["build"], "Stale or mismatched worker report")
+    require(data["outcome"] in (("aborted",) if recovery else ("pass", "partial", "fail", "blocked")),
+            "Invalid result")
+    message(data["summary"])
+    message(data["limits"])
+    if job["plan"]["kind"] == "node" and data["outcome"] == "pass":
+        require(job["node_started"], "No matching Node invocation")
+    exact(data["cleanup"], RELEASE, "release checks")
+    require(all(type(v) is bool for v in data["cleanup"].values()), "Explicit cleanup checks required")
+    for field in ("evidence", "release"):
+        ref = verify(root, data[field], {"evidence"})
+        require(ref["path"].startswith("evidence/" + job["attempt"] + "/"),
+                "Use the current attempt's evidence directory")
+    require(data["release"]["sha256"] != data["evidence"]["sha256"],
+            "Separate execution evidence from release proof")
+    # Bind the independent restoration record to the same attempt and exact allocation.
+    record = read_json(root / data["release"]["path"])
+    exact(record, ("id", "attempt", "tester", "bindings", "build", "cleanup", "observations"),
+          "restoration record")
+    require(all(fingerprint(record[k]) == fingerprint(data[k]) for k in record if k != "observations"),
+            "Release record is for another assignment")
+    message(record["observations"])
+    return all(data["cleanup"].values())
+
+
+def delivered(root, job):
+    """Repeatable projection of the committed result. Never overwrite a legacy return."""
+    report = job["report"]
+    result = dict(id=job["id"], requester=job["requester"], revision=job["source"],
+                  report=report, review=job["review"], report_sha256=job["report_sha256"])
+    path = root / "returns" / f'{job["requester"]}-{job["id"]}-{job["attempt"]}.json'
+    require(path.parent.resolve() == path.parent, "Unsafe return directory")
+    path.parent.mkdir(exist_ok=True)
+    from .store import write_json
+    if not path.exists():
+        try:
+            write_json(path, result)
+        except FileExistsError:
+            pass
+    require(pinned(root, path.relative_to(root).as_posix()) and read_json(path) == result,
+            "Return file does not match committed review")
+    return {"return": path.relative_to(root).as_posix(), "requester": job["requester"],
+            "receipt": fingerprint(result)}
+
+
+def process(root, con, state, actor, action, key, data, expected, attempt, reason):
+    jobs = state["jobs"]
+    now = state["now"]
+    if action in MANAGEMENT:
+        require(actor == MANAGER, "W1 management only")
+    if action in WORK:
+        worker = member_ok(root, state, actor)
+    if action == "idle":
+        held = {j["tester"]: {"id": j["id"], "status": j["status"], "attempt": j["attempt"],
+                              "deadline": j["deadline"]} for j in active(state)}
+        return {"idle": [who for who,m in state["members"].items() if m["capabilities"] and who not in held],
+                "occupied": held}
+    if action == "why":
+        answer = {}
+        for who, member in state["members"].items():
+            if member["capabilities"] and actor in (MANAGER, who):
+                try:
+                    member_ok(root, state, who)
+                    answer[who] = {j["id"]: why for j, _, why in choices(root, state, member)}
+                except (ValueError, OSError) as err:
+                    answer[who] = {"error": str(err)}
+        return answer
+    if action == "status":
+        return {"realm": state.get("realm"), "healthy": service.healthy(state),
+                "fault": state.get("fault"), "paused": state["paused"], "epoch": state["epoch"], "holds": state["holds"],
+                "manifest": state["manifest"], "jobs": [
+                    {k: j[k] for k in ("id", "version", "status", "requester", "reason", "tester",
+                                       "deadline", "bindings", "report_sha256") if k in j}
+                    for j in jobs.values()]}
+    if action == "audit":
+        return list(con.execute("SELECT seq,stamp,actor,action,job,data FROM audit ORDER BY seq DESC LIMIT 100"))
+    if action == "authorize":
+        return authorize(root, state, data)
+    if action == "pause":
+        state["paused"] = message(reason)
+        return {"paused": reason}
+    if action == "configure":
+        require(state["paused"] and not active(state) and not state["holds"],
+                "Pause and reconcile all resources before changing setup")
+        if state["setup"]:
+            require(service.baseline(state["setup"]) == service.baseline(data),
+                    "Only maintenance may change the registered target")
+        state["setup"] = configure(data)
+        state["epoch"] += 1
+        return {"epoch": state["epoch"]}
+    if action == "resume":
+        require(state["paused"] and state["setup"], "Missing paused setup")
+        exact(data, ("manifest", "no_untracked_operations", "record"), "cutover")
+        require(data["manifest"] == state["manifest"] and data["no_untracked_operations"] is True,
+                "Review every legacy operation first")
+        verify(root, data["record"], {"approvals"})
+        require(not any(h.get("imported") for h in state["holds"].values()),
+                "Unreconciled imported operation")
+        state.update(paused=False, reviewed=True)
+        return {"resumed": True, "epoch": state["epoch"]}
+    if action == "request":
+        name(key)
+        requester = identity(key.split("-")[0])
+        require(actor in (MANAGER, requester) and requester != MANAGER, "Submit the requester's own ID")
+        source = pinned(root, "inbox/" + key + ".md")
+        case = case_name(key)
+        require(expected == source["sha256"] and case and case != key.lower()
+                and all(j["case"] != case and j["source"]["sha256"] != expected for j in jobs.values()),
+                "Stale or duplicate request")
+        jobs[key] = dict(id=key, requester=requester, case=case, source=source, priority=1,
+                         status="blocked", reason="Needs readiness review", version=1, history=[])
+        return jobs[key]
+    if action == "assign":
+        return assign(root, state, data)
+    if action == "hold":
+        name(key)
+        exact(data, ("world", "locks", "reason"), "legacy hold")
+        require(key not in state["holds"] and type(data["world"]) is bool
+                and (namespaced(data["locks"], state) or data["world"]), "Invalid or duplicate hold")
+        state["holds"][key] = dict(data, nonce=secrets.token_hex(16), reason=message(data["reason"]))
+        for other in active(state):
+            if (not offline(other) and (data["world"] or other["world"])) or set(other["locks"]) & set(data["locks"]):
+                change(other, "quarantined", reason="Overlapping legacy hold")
+        return state["holds"][key]
+    if action in ("hold-proof", "unhold"):
+        hold = state["holds"][key]
+        require(attempt == hold["nonce"], "Wrong legacy hold")
+        if action == "hold-proof":
+            require("recovery" in worker["capabilities"], "Need authorized recovery reviewer")
+            verify(root, data, {"evidence"})
+            receipt = read_json(root / data["path"])
+            exact(receipt, ("id", "nonce", "tester", "released", "observations"), "legacy release")
+            require(receipt["id"] == key and receipt["nonce"] == attempt and receipt["tester"] == actor
+                    and receipt["released"] is True, "Wrong legacy release")
+            message(receipt["observations"])
+            hold.update(proof=data, reviewer=actor)
+            return hold
+        verify(root, hold["proof"], {"evidence"})
+        require(expected == hold["proof"]["sha256"], "Review legacy proof first")
+        del state["holds"][key]
+        return {"released": key}
+    job = jobs[key]
+    if action == "show":
+        return job
+    if action in ("claim", "withdraw"):
+        require(job["status"] == "assigned" and job["attempt"] == attempt, "Stale or accepted offer")
+        if action == "withdraw":
+            change(job, "ready", reason=message(reason))
+        else:
+            require(actor == job["tester"] and not state["paused"], "Only the named tester may accept")
+            check_current(root, state, job)
+            change(job, "claimed", deadline=now + TTL)
+        return job
+    if action in ("block", "ready", "recover", "advance"):
+        require(str(job["version"]) == expected, "Stale version, inspect current job")
+    if action == "block":
+        require(job["status"] in {"blocked", "ready", "claimed", "running"}, "Cannot block completed work")
+        change(job, "quarantined" if job["status"] in HELD else "blocked", reason=message(reason))
+    elif action == "advance":
+        require(job["status"] == "acknowledged" and (job["plan"]["kind"] in service.OFFLINE
+                or job["report"]["outcome"] in ("blocked", "aborted", "partial")),
+                "Only acknowledged prerequisites or unresolved work can advance")
+        verify(root, data, {"approvals"})
+        require(data["sha256"] not in [h.get("change") for h in job["history"]],
+                "This scope change has already been applied")
+        job["history"].append(dict(attempt=job["attempt"], plan=job["plan"], change=data["sha256"],
+                                   report=job["report"], review=job["review"]))
+        for field in ("attempt", "report", "tester", "started", "deadline", "bindings",
+                      "report_sha256", "plan", "review", "recovery", "service_check", "inspection"):
+            job.pop(field, None)
+        change(job, "blocked", reason=message(reason), amendment=data)
+    elif action == "ready":
+        require(job["status"] == "blocked", "Duplicate or non-runnable job")
+        node_digest = validate_plan(root, state, job, data)
+        change(job, "ready", reason="", epoch=state["epoch"], plan=data, node_digest=node_digest)
+    elif action in ("start", "heartbeat", "finish", "abandon", "node-launch", "inspect-service",
+                    "switch", "refresh"):
+        require(job["status"] in {"claimed", "running"} and actor == job["tester"]
+                and job["attempt"] == attempt, "Stale or foreign claim")
+        if action == "start":
+            require(job["status"] == "claimed" and not state["paused"], "Not a startable claim")
+            check_current(root, state, job)
+            if job["plan"]["kind"] in service.PLAY:
+                require(service.healthy(state), "Shared service needs fresh health proof")
+            change(job, "running", started=now, deadline=now + TTL)
+        elif action in ("inspect-service", "switch", "refresh"):
+            require(job["status"] == "running" and not state["paused"], "Need running claim")
+            check_current(root, state, job)
+            if action == "inspect-service":
+                return service.inspect_service(root, state, job, data)
+            if action == "refresh":
+                require(job["realm"] and not state.get("fault"), "Refresh only a known live generation")
+                state["realm"] = service.proof(root, state, job, data, refresh=True)
+                job["checked"] = data
+            else:
+                seq = job["plan"]["sequence"]
+                verify(root, data, {"evidence"})
+                proof = read_json(root / data["path"])
+                require(data["path"].startswith("evidence/" + attempt + "/") and
+                        proof == dict(id=key, attempt=attempt, tester=actor, bindings=job["bindings"],
+                                      step=len(job["switches"]), verified_logout=True, restored=True)
+                        and proof["verified_logout"] is True and proof["restored"] is True
+                        and service.healthy(state), "Verify logout and restoration before switching")
+                job["switches"].append(data)
+                job["bindings"] = {next(iter(job["bindings"])): seq[len(job["switches"]) % 2]}
+        elif action == "heartbeat":
+            require(job["status"] == "running", "Job has not started")
+            job["deadline"] = now + TTL
+        elif action == "node-launch":
+            check_current(root, state, job)
+            require(job["status"] == "running" and not state["paused"] and job["plan"]["kind"] == "node"
+                    and not job["node_started"] and data == {"plan": job["node_digest"],
+                    "build": state["setup"]["build"], "slots": sorted(job["bindings"].values())},
+                    "Unclaimed, mismatched or repeated Node invocation")
+            job["node_started"] = True
+        elif action == "abandon":
+            change(job, "quarantined", reason=message(reason))
+        else:
+            require(job["status"] == "running", "Worker must start first")
+            require(not job["driver_active"], "Driver still holds this assignment")
+            clean = validate_result(root, state, job, data, actor)
+            if data["outcome"] == "pass":
+                if job["plan"]["kind"] in service.SERVICE:
+                    verify(root, job["inspection"], {"evidence"})
+                    service.proof(root, state, job, data["evidence"])
+                if job["plan"].get("sequence"):
+                    require(job["switches"], "Missing sequential release proof")
+                    for ref in job["switches"]:
+                        verify(root, ref, {"evidence"})
+            change(job, "submitted" if clean else "quarantined", report=data,
+                   report_sha256=fingerprint(data), reason="" if clean else "Uncertain release")
+    elif action == "reconcile":
+        require(job["status"] == "quarantined" and job["attempt"] == attempt
+                and actor != job["requester"] and (actor == job["tester"] or
+                ("recovery" in worker["capabilities"] and not any(j["tester"] == actor for j in active(state)))),
+                "Recovery needs the original tester or independent authorized verification")
+        require(validate_result(root, state, job, data, actor, recovery=True), "Incomplete recovery")
+        change(job, "reconciled", recovery=data)
+    elif action == "recover":
+        require(job["status"] == "reconciled" and job["attempt"] == attempt,
+                "A worker must verify restoration before recovery")
+        recovery = job["recovery"]
+        validate_result(root, state, job, recovery, recovery["tester"], recovery=True)
+        job["history"].append({k: job.get(k) for k in ("attempt", "tester", "report", "recovery")})
+        change(job, "submitted", report=recovery, report_sha256=fingerprint(recovery), reason=message(reason))
+    elif action == "collect":
+        require(job["status"] == "submitted" and expected == job["report_sha256"],
+                "Inspect the current worker submission")
+        report = job["report"]
+        require(validate_result(root, state, job, report, report["tester"],
+                                recovery=report["outcome"] == "aborted"), "Release incomplete")
+        if job["plan"]["kind"] in service.SERVICE and report["outcome"] == "pass":
+            service.accept(root, state, job)
+        change(job, "collected", review=message(reason))
+    elif action == "ack":
+        require(actor == job["requester"] and job["status"] == "collected"
+                and delivered(root, job)["receipt"] == expected, "Only intended requester can acknowledge")
+        change(job, "acknowledged")
+    elif action == "deliver":
+        require(job["status"] in {"collected", "acknowledged"} and actor in (MANAGER, job["requester"]),
+                "No reviewed return for this actor")
+        return delivered(root, job)
+    else:
+        raise ValueError("Unknown queue operation")
+    return job
+
+
+def namespaced(items, state):
+    require(isinstance(items, list), "Expected a lock list")
+    for value in items:
+        prefix, _, tag = value.partition(":")
+        require(prefix in {"slot", "account", "actor", "resource", "input", "surface", "driver"}
+                and name(tag).casefold() == tag, "Use canonical lock names")
+    return items
+
+
+def operate(board, actor, key_file, action, *, key=None, data=None, expected=None, attempt=None, reason=None):
+    root = Path(board).resolve(strict=True)
+    identity(actor)
+    with transaction(root, actor, key_file) as (con, state):
+        result = process(root, con, state, actor, action, key, data, expected, attempt, reason)
+        if action not in {"show", "status", "audit", "deliver", "why", "idle"}:
+            row = result if isinstance(result, dict) else {}
+            audit(con, actor, action, key or row.get("id", ""),
+                  {"attempt": row.get("attempt"), "status": row.get("status"), "digest": fingerprint(result)})
+    if action == "collect":
+        return delivered(root, result)
+    return result

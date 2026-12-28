@@ -57,6 +57,8 @@ def main(argv=None):
     parser.add_argument("--run-workspace", type=Path, help="Separate output folder for an independent run")
     parser.add_argument("--collection", type=Path, help="Use an editable Studio collection JSON")
     commands = parser.add_subparsers(dest="command")
+    from . import pull_cli
+    pull_cli.parser(commands)
     commands.add_parser("gui", help="Open the local graphical application")
     commands.add_parser("list", help="List bundled examples and your saved tests")
     for action in ("show", "validate"):
@@ -91,10 +93,10 @@ def main(argv=None):
         child = commands.add_parser(action, help="Preview or run a batch of Studio suites")
         child.add_argument("--file", type=Path, required=True)
         child.add_argument("--jobs", type=int, default=1, choices=range(1, MAX_JOBS + 1))
-    child = commands.add_parser("confirm-node", help="W1 attestation after verifying save and unload")
+    child = commands.add_parser("confirm-node", help="tester attestation after verifying save and unload")
     child.add_argument("--attempt", required=True, type=Path)
     child.add_argument("--verified-save-removal-sha256", required=True)
-    child = commands.add_parser("action-pending", help="List current private W1 challenge tags")
+    child = commands.add_parser("action-pending", help="List current private tester challenge tags")
     child.add_argument("--operation", type=Path, required=True)
     child = commands.add_parser("action-evidence", help="Check independent observations or submit reviewed bytes")
     child.add_argument("--operation", type=Path, required=True)
@@ -102,13 +104,13 @@ def main(argv=None):
     child.add_argument("--submit-reviewed-sha256")
     child = commands.add_parser("review-frame", help="Review a private window-only capture offline")
     child.add_argument("--file", required=True, type=Path)
-    child.add_argument("--approved-sha256", required=True, help="W1-approved digest of the exact receipt bytes")
+    child.add_argument("--approved-sha256", required=True, help="worker-approved digest of the exact receipt bytes")
     child = commands.add_parser("actions-template", help="Preview an opt-in queue of typed reversible operations")
     child.add_argument("--clients", type=int, choices=range(1, MAX_CLIENTS + 1), default=DEFAULT_CLIENTS)
     child = commands.add_parser("surface-once", help="Execute one approved local Win32 surface assignment")
     child.add_argument("--attempt", type=Path, required=True)
     child.add_argument("--approved-sha256", required=True)
-    commands.add_parser("review-capture", help="Review one bounded W1 capture on stdin, offline only")
+    commands.add_parser("review-capture", help="Review one bounded tester capture on stdin, offline only")
     child = commands.add_parser("gameplay-template", help="Print a gameplay queue with case IDs")
     child.add_argument("--clients", type=int, choices=range(1, MAX_CLIENTS + 1), default=DEFAULT_CLIENTS)
     child = commands.add_parser("gameplay-fixtures", help="Print a blank private control manifest")
@@ -117,10 +119,10 @@ def main(argv=None):
     child.add_argument("--slot", action="append", help="One slot, twice only for reciprocal visibility")
     child.add_argument("--visibility", action="store_true", help="Check a required pair of named slots")
     for action in ("plan-node", "run-node"):
-        child = commands.add_parser(action, help="Explicit local parity Node backend (W1 only for execution)")
+        child = commands.add_parser(action, help="Explicit local parity Node backend (claimed tester only)")
         child.add_argument("--file", type=Path, required=True)
         child.add_argument("--permit", type=Path, required=action == "run-node",
-                           help="Private W1 permit. Optional for offline planning.")
+                           help="Private tester permit. Optional for offline planning.")
     commands.add_parser("queue-template", help="Print a single-galaxy protocol queue")
     for action in ("plan-queue", "run-queue"):
         child = commands.add_parser(action, help="Preview or run a single-galaxy protocol queue")
@@ -150,6 +152,13 @@ def main(argv=None):
             child.add_argument("--title", required=True)
             child.add_argument("--range", dest="capture_ranges", action="append", help="Explicit FIRST:LAST clip; repeat for separate cases")
     args = parser.parse_args(argv)
+    if args.command == "pull":
+        try:
+            emit(pull_cli.execute(args))
+            return 0
+        except (Exception, KeyboardInterrupt) as exc:
+            emit({"event": "error", "error": type(exc).__name__ + ": " + str(exc)})
+            return 130 if isinstance(exc, KeyboardInterrupt) else 1
     if args.command is None or args.command == "gui":
         from .gui import launch
         launch(args.workspace, args.collection)

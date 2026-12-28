@@ -111,7 +111,7 @@ def preview(queue):
     return dict(plan, queue_sha256=digest(plan))
 
 
-# One canonical, durable claim across checkouts and workspaces. W1 also has
+# One canonical, durable claim across checkouts and workspaces. The tester also has
 # to exclude non-cooperating legacy sessions throughout the window.
 LEASE = Path("/private/tmp/swg-studio-node-swg-44453.lease")
 WORKER = Path(__file__).with_name("parity_worker.mjs")
@@ -208,12 +208,12 @@ def operator(queue, path):
         if (not isinstance(permitted, dict) or not permitted or
                 any(k not in expected or expected[k] != v for k, v in permitted.items())):
             raise ValueError("Bind each approved action ID to its exact operation")
-    exact(permit, fields, "W1 permit")
-    if (permit["operator"] != "W1" or permit["exclusive"] is not True or permit["dedicated"] is not True
+    exact(permit, fields, "tester permit")
+    if (permit["operator"] not in ("W2", "W3", "W4", "W5", "W6", "W7", "W8", "W9", "W10") or permit["exclusive"] is not True or permit["dedicated"] is not True
             or type(permit["expires"]) is not int or not 0 < permit["expires"] - time.time() <= 3600
             or permit["queue_sha256"] != preview(queue)["queue_sha256"]
             or not isinstance(permit["server_sha256"], str) or not SHA.fullmatch(permit["server_sha256"])):
-        raise ValueError("Need a current exclusive W1 permit for this queue and build")
+        raise ValueError("Need a current exclusive tester permit for this queue and build")
     library = Path(permit["web_client"])
     if not library.is_absolute() or any(
             hashlib.sha256((library / name).read_bytes()).hexdigest() != sha for name, sha in HASHES.items()):
@@ -258,7 +258,7 @@ def runtime():
 def confirm(attempt, proof):
     """Operator assertion after checking independent, attempt-specific server evidence."""
     if not SHA.fullmatch(proof):
-        raise ValueError("Expected the SHA-256 of W1's private release evidence")
+        raise ValueError("Expected the SHA-256 of the tester's private release evidence")
     request = read_json(private(attempt / "release-request.json"))
     if request["operation"] != read_json(LEASE / "owner.json")["operation"] or attempt.name != request["job"]:
         raise ValueError("Stale release request")
@@ -698,6 +698,19 @@ def preflight(queue, path):
     return plan
 
 
+def require_pull_claim(permit, plan):
+    """Fence this one launch before acquiring the independent driver lease."""
+    from .pull import operate
+    actor = os.environ.get("SWG_PULL_ACTOR")
+    board = os.environ.get("SWG_PULL_BOARD")
+    if not board or not actor or permit["operator"] != actor:
+        raise ValueError("Run Node only from the assigned tester’s started pull claim")
+    operate(board, actor, os.environ.get("SWG_PULL_KEY_FILE"), "node-launch",
+            key=os.environ.get("SWG_PULL_ID"), attempt=os.environ.get("SWG_PULL_ATTEMPT"),
+            data={"plan": plan["queue_sha256"], "build": permit["server_sha256"],
+                  "slots": sorted(plan["clients"])})
+
+
 def run_node(queue, path, workspace, emit):
     slots = tuple(queue.clients)
     node = runtime()
@@ -712,6 +725,7 @@ def run_node(queue, path, workspace, emit):
             queue, tasks = roster(queue, path, permit, profiles)
             if not tasks:
                 raise ValueError("No eligible gameplay fixtures. Use plan-node --permit to review blockers.")
+        require_pull_claim(permit, plan)
         root.mkdir(mode=0o700, parents=True)
         write_json(root / "queue.json", plan)
         write_json(root / "module-hashes.json", HASHES)
@@ -793,7 +807,7 @@ def run_node(queue, path, workspace, emit):
             clean = False
         error = None
         if not clean:
-            error = "Unverified release. W1 must reconcile the retained realm lease."
+            error = "Unverified release. The tester must reconcile the retained realm lease."
         elif stopped() and not cancelled():
             error = "Local Node window expired or observation failed"
         if admitting and clean and not error:

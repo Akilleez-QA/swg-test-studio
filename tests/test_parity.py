@@ -97,6 +97,11 @@ class ParityTests(unittest.TestCase):
         write_json(self.queue_path, parity.template())
         self.queue = parity.prepare_node(self.queue_path)
         self.plan = parity.preview(self.queue)
+        # The fake pre-cutover driver exercises lower-level scheduling without
+        # a live board. Real claim enforcement has separate integration tests.
+        gate = patch.object(parity, "require_pull_claim")
+        gate.start()
+        self.addCleanup(gate.stop)
         self.lease = self.root / "lease"
         self.events = []
         self.profiles()
@@ -119,7 +124,7 @@ class ParityTests(unittest.TestCase):
                        replace=True)
 
     def issue(self, **kw):
-        data = {"operator": "W1", "expires": int(time.time()) + 120, "server_sha256": "a"*64,
+        data = {"operator": "W2", "expires": int(time.time()) + 120, "server_sha256": "a"*64,
                 "queue_sha256": self.plan["queue_sha256"], "web_client": str(self.root),
                 "exclusive": True, "dedicated": True}
         write_json(self.permit, dict(data, **kw), replace=True)
