@@ -91,6 +91,13 @@ def approved(job, fixture):
     return fixture
 
 
+def final_receipt(path):
+    expected = read_json(path/"action-request.json")
+    row = receipt(expected)
+    row["nonce"] = read_json(path/"final-request.json")["nonce"]
+    return row
+
+
 def receipt(expected):
     case, base = expected["case"], expected["baseline"]
     row, _ = guard.fixture(case)
@@ -161,8 +168,7 @@ class TestActions(unittest.TestCase):
                 request["nonce"] = "wrong"
             write_json(path/(stage+".json"),dict(request,evidence_sha256=graphical.digest((path.name+"/"+stage).encode())))
         if event["event"] == "verify_action_and_restoration":
-            expected = read_json(path / "action-request.json")
-            row = receipt(expected)
+            row = final_receipt(path)
             row["evidence_sha256"] = graphical.digest((path.name+"/final").encode())
             if self.dirty == event["job"]:
                 row.update(settled=False)
@@ -265,7 +271,7 @@ class TestActions(unittest.TestCase):
                 self.stale = None
             if event.get("job") == "first" and event["event"] == "verify_action_and_restoration":
                 path = Path(event["attempt"])
-                row = receipt(read_json(path / "action-request.json"))
+                row = final_receipt(path)
                 write_json(path / "action-receipt.json",dict(row,outcome="aborted",action=None))
                 return
             original(event)
@@ -389,7 +395,7 @@ class TestActions(unittest.TestCase):
         def intervene(event):
             if event["event"] == "verify_action_and_restoration":
                 folder = Path(event["attempt"])
-                r = receipt(read_json(folder/"action-request.json"))
+                r = final_receipt(folder)
                 r["credits"]["second"] += 1
                 write_json(folder/"action-receipt.json",r)
                 return

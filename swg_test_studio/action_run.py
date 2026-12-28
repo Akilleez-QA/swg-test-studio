@@ -13,6 +13,11 @@ def wait_for(path, seconds, guard):
     while time.monotonic() < end:
         guard()
         if path.exists():
+            # The inbox uses an atomic create-only link. Its temporary
+            # private name may still exist for one scheduling interval.
+            if path.lstat().st_nlink != 1:
+                time.sleep(.01)
+                continue
             value = read_json(parity.private(path))
             guard()
             if time.monotonic() >= end:
@@ -55,10 +60,13 @@ class Attempt:
         return reply["state"]
 
     def finish(self, row):
+        nonce = secrets.token_hex(16)
+        write_json(self.folder / "final-request.json",dict(self.expected,stage="final",nonce=nonce))
         self.notify("verify_action_and_restoration")
         # Cancellation must still allow the operator to attest normal cleanup.
         try:
             receipt = wait_for(self.folder / "action-receipt.json", parity.RELEASE_SECONDS, lambda: None)
+            require(receipt.pop("nonce",None) == nonce, "Wrong final challenge")
             proof = receipt.pop("evidence_sha256", None)
             self.window.claim_proof(proof)
             balances = True
@@ -104,6 +112,7 @@ class ActionTeam(parity.Team):
             if self.notified:
                 return
             self.notified = True
+        write_json(self.attempt.folder/"reconcile.json",{"job":self.plan["job"]})
         self.attempt.notify("reconcile_bound_action", kind=self.plan["kind"])
 
     def arm(self, sender):

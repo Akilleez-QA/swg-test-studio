@@ -94,6 +94,12 @@ def main(argv=None):
     child = commands.add_parser("confirm-node", help="W1 attestation after verifying save and unload")
     child.add_argument("--attempt", required=True, type=Path)
     child.add_argument("--verified-save-removal-sha256", required=True)
+    child = commands.add_parser("action-pending", help="List current private W1 challenge tags")
+    child.add_argument("--operation", type=Path, required=True)
+    child = commands.add_parser("action-evidence", help="Check independent observations or submit reviewed bytes")
+    child.add_argument("--operation", type=Path, required=True)
+    child.add_argument("--file", type=Path, required=True)
+    child.add_argument("--submit-reviewed-sha256")
     child = commands.add_parser("review-frame", help="Review a private window-only capture offline")
     child.add_argument("--file", required=True, type=Path)
     child.add_argument("--approved-sha256", required=True, help="W1-approved digest of the exact receipt bytes")
@@ -195,6 +201,14 @@ def main(argv=None):
             return int(not result["passed"])
         elif args.command == "batch-template":
             emit(batch_template())
+        elif args.command == "action-pending":
+            from .action_evidence import challenges
+            emit(challenges(args.operation.absolute()))
+        elif args.command == "action-evidence":
+            from .action_evidence import submit
+            result = submit(args.operation.absolute(),args.file.absolute(),args.submit_reviewed_sha256)
+            emit(result)
+            return int(not result["passed"])
         elif args.command == "review-frame":
             from .graphical import offline
             result = offline(args.file, args.approved_sha256)
