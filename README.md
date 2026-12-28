@@ -840,6 +840,18 @@ The over-limit case injects 251 entries to check the requested text and
 width before clipping. Verify on-screen rendering, creation at 250, rejection
 of 251, deletion, replacement and persistence in a matching client and server.
 
+On checkouts with the Guild and City waypoint controls, add `--first-open`
+to run 12 more layout cases. This second check also needs the checkout's
+Win32 UI library sources. It compiles the registry sizing block, Datapad
+meter method and the client's page and widget packing code with a small
+horizontal layout fixture. It compares both meters on first display,
+reopening, resizing and a Data volume change.
+
+With one waypoint and a limit of 250, the label rounds down to 0%. The
+expanded track has 353 usable units, so both opens should request one unit
+of fill. A zero-width fill is expected in the narrow control with 241 usable
+units. These measurements are logical widths before rendering.
+
 ## Verify and coverage limits
 
 ```text

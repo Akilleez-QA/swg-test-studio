@@ -7,7 +7,8 @@ Review the source and toolchain first. Configure CXX with one executable or
 use a Visual Studio Developer Command Prompt for MSVC.
 
 The real client configuration and display code runs with test inputs and
-widget doubles. Check rendering, creation limits and persistence in game.
+widget doubles. Add --first-open to exercise deferred layout with the checkout's UI library.
+Check rendering, creation limits and persistence in game.
 """
 import argparse
 import os
@@ -61,10 +62,15 @@ def prepare(root: Path, stage: Path) -> None:
     (stage / "capacity.cpp").write_text(HARNESS, encoding="ascii")
 
 
-def run(checkout: Path, sanitize: bool = False) -> int:
+def run(checkout: Path, sanitize: bool = False, *, layout: bool = False) -> int:
     with tempfile.TemporaryDirectory(prefix="studio-waypoints-") as folder:
         stage = Path(folder)
-        prepare(checkout.resolve(), stage)
+        root = checkout.resolve()
+        if layout:
+            from .waypoint_layout import prepare_layout
+            prepare_layout(root, stage, PANEL, method(root, PANEL, "void SwgCuiDataStorage::populate()"))
+        else:
+            prepare(root, stage)
         cxx = compiler()
         exe = stage / ("capacity.exe" if os.name == "nt" else "capacity")
         if Path(cxx).stem.lower() in {"cl", "clang-cl"}:
@@ -86,9 +92,14 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--client-checkout", required=True, type=Path, help="Trusted client-tools checkout root")
     parser.add_argument("--sanitize", action="store_true", help="Use Clang/GCC ASan and UBSan")
+    parser.add_argument("--first-open", action="store_true",
+                        help="Also compile the UI library's packing methods and compare first open with reopen")
     args = parser.parse_args(argv)
     try:
-        return run(args.client_checkout, args.sanitize)
+        result = run(args.client_checkout, args.sanitize)
+        if args.first_open and result == 0:
+            return run(args.client_checkout, args.sanitize, layout=True)
+        return result
     except ValueError as exc:
         print(exc, file=sys.stderr)
     except subprocess.CalledProcessError:
