@@ -25,6 +25,12 @@ function pvp(packet, actor) {
   check(packet.length === 22 && packet.readUInt16LE(0) === 4);
   const status = packet.readUInt32LE(6);
   check(status <= 0x1ff); // PvpData.h defines bits 0 through 8.
+  // ServerObject.cpp assigns negative NetworkIds to static buildout objects.
+  // PvpUpdateObserver broadcasts status for every nearby tangible object.
+  // Keep those non-players out of eligibility. A player must still have a
+  // canonical positive ID, and zero is never a valid status subject.
+  const subject = packet.readBigInt64LE(14);
+  if (subject < 0n && !(status & 16)) return { kind: 'buildout' };
   return { kind: 'pvp', actor, target: readId(packet, 14), status,
     faction: packet.readUInt32LE(10), isPlayer: Boolean(status & 16),
     youCanAttack: Boolean(status & 1), canAttackYou: Boolean(status & 2) };

@@ -61,7 +61,12 @@ class Attempt:
 
     def finish(self, row):
         nonce = secrets.token_hex(16)
-        write_json(self.folder / "final-request.json",dict(self.expected,stage="final",nonce=nonce))
+        challenge = dict(self.expected, stage="final", nonce=nonce)
+        if self.plan["kind"] == "trade":
+            # There might never have been a ready gate. Bind the original
+            # balances even when the clients fail before their first step.
+            challenge["initial_credits"] = self.plan["options"]["credits"]
+        write_json(self.folder / "final-request.json", challenge)
         self.notify("verify_action_and_restoration")
         # Cancellation must still allow the operator to attest normal cleanup.
         try:
@@ -133,6 +138,14 @@ class ActionTeam(parity.Team):
             require(not self.revoked and not self.barrier.broken, "Roster retired")
             peer.send("step " + json.dumps(dict(op=op, **data), separators=(",", ":")))
         reply = peer.receive("step", 5)
+        if reply.get("failed") or (op == "ready" and not reply.get("ready")) or (
+                op == "held" and not reply.get("held")):
+            reason = reply.get("reason", "binding")
+            if type(reason) is not str or not reason.isascii() or not reason.isidentifier() or len(reason)>64:
+                reason = "binding"
+            if getattr(peer, "last_block", None) != (op, reason):
+                peer.record("action_blocked", step=op, reason=reason)
+                peer.last_block = op, reason
         require(not reply.get("failed"), "Client lost action binding")
         if "sent" in reply:
             self.sent_ns = int(reply["sent_ns"])

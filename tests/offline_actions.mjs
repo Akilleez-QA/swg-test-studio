@@ -21,6 +21,9 @@ class Scenario {
     object('1'+me, 'object/tangible/inventory/shared_character_inventory.iff', me, 0)
     object('2'+me, bouquet, '1'+me)
     if (this.file.includes('occupied')) object('23',bouquet,me,4)
+    // Nearby static tangible buildout IDs are signed, unlike player IDs.
+    this.receive(hex('040026c1a1080400000000000000a0ffffffffffffff'))
+    if (this.file.includes('badsubject')) this.receive(hex('040026c1a1081000000000000000a0ffffffffffffff'))
     this.pvp(false)
     this.timer = setInterval(()=>this.drain(),5)
   }

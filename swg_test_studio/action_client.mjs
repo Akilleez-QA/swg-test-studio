@@ -12,6 +12,45 @@ const ground = row => live(row) && row.parent === '0' && Array.isArray(row.posit
   row.position.length === 3 && row.position.every(Number.isFinite)
 function check(ok) { if (!ok) throw Error('invalid action binding') }
 
+// No IDs, command data, raw bytes or error text leave this observer.
+// The same receive-only decoders run in the visibility pass and every job.
+function category(packet) {
+  if (!Buffer.isBuffer(packet) || packet.length < 6) return 'header'
+  const code = packet.readUInt32LE(2)
+  if (code === 0x08a1c126) {
+    if (packet.length !== 22 || packet.readUInt16LE(0) !== 4) return 'status_layout'
+    if (packet.readUInt32LE(6) > 0x1ff) return 'status_bits'
+    return 'status_subject'
+  }
+  if (code !== 0x80ce5e46 || packet.length < 14) return 'trade_or_header'
+  switch (packet.readUInt32LE(10)) {
+    case 204: return 'combat_display'
+    case 277: return 'trade_invitation'
+    case 279: return 'command_receipt'
+    default: return 'controller'
+  }
+}
+
+export function visibilityObserver(actor, partner) {
+  const summary = {buildout:false, partnerStatus:'unseen', blocked:null}
+  return {
+    raw(packet) {
+      try {
+        const trade = tradeEvent(packet)
+        const e = combatEvent(packet, actor)
+        if (trade) summary.blocked ??= 'unexpected_trade'
+        if (e?.kind === 'buildout') summary.buildout = true
+        if (e?.kind === 'pvp' && e.target === partner) {
+          summary.partnerStatus = e.status & 3 ? 'hostile' : 'neutral'
+          if (e.status & 3) summary.blocked ??= 'partner_hostile'
+        }
+        if (e?.kind === 'combat' || e?.kind === 'unsupported') summary.blocked ??= 'combat_activity'
+      } catch { summary.blocked ??= category(packet) }
+    },
+    report() { return {...summary} }
+  }
+}
+
 export function actionClient(task, actor, EntityIndex, retire) {
   const {role, actors, action, intent, baseline, options} = task
   check(actors[role] === actor && baseline[role].actor === actor)
@@ -20,7 +59,19 @@ export function actionClient(task, actor, EntityIndex, retire) {
   const objects = new EntityIndex(code => typeof code === 'string' ? code : options.templates?.[code])
   const roots = [actor, partner, inventory].filter(Boolean)
   const sent = new Set(), sequences = new Set(), events = []
-  let tradeRevision = 0, armed
+  let tradeRevision = 0, armed, reason
+  function missing() {
+    if (!ground(objects.get(actor))) return 'actor_ground'
+    if (partner && !ground(objects.get(partner))) return 'partner_ground'
+    if (inventory) {
+      const bag = objects.get(inventory)
+      if (!live(bag)) return 'inventory_missing'
+      if (bag.parent !== actor) return 'inventory_owner'
+      if (!Number.isInteger(bag.arrangement) || bag.arrangement < 0) return 'inventory_slot'
+      if (bag.template !== 'object/tangible/inventory/shared_character_inventory.iff') return 'inventory_template'
+    }
+    return 'range_or_lifetime'
+  }
 
   function veto() {
     if (armed) {
@@ -80,7 +131,7 @@ export function actionClient(task, actor, EntityIndex, retire) {
       }
       const e = combatEvent(packet, actor)
       check(events.length <= 8)
-      if (!e) return
+      if (!e || e.kind === 'buildout') return
       if (e.kind !== 'pvp' || e.target === partner) veto()
       if (e.kind === 'command') {
         if (frozen || pending) {
@@ -91,7 +142,7 @@ export function actionClient(task, actor, EntityIndex, retire) {
         if (e.target === partner) {
           pvp = e
           if (action === 'combat' && frozen) events.push({event:e,received_ns})
-          else if (e.status & 3) fault = true
+          else if (e.status & 3) { fault = true; reason = 'partner_hostile' }
         }
       } else {
         check(frozen && intent === 'strike' && e.kind === 'combat' &&
@@ -99,7 +150,7 @@ export function actionClient(task, actor, EntityIndex, retire) {
         events.push({event:e,received_ns})
       }
       check(events.length <= 8)
-    } catch { fault = true; veto() }
+    } catch { reason = category(packet); fault = true; veto() }
   }
 
   function current(hold_r) {
@@ -192,7 +243,7 @@ export function actionClient(task, actor, EntityIndex, retire) {
     const op = m.op
     if (op === 'ready') {
       const key = identity()
-      if (!key) return {ready:false}
+      if (!key) return {ready:false,reason:missing()}
       check(!frozen || frozen === key)
       frozen = key
       return {ready:true}
@@ -248,7 +299,14 @@ export function actionClient(task, actor, EntityIndex, retire) {
     const after = round === 1
     if (op === 'held') {
       check(events.length === 0)
-      return {held:holds(after),revision:tradeRevision}
+      const held = holds(after)
+      if (held) return {held,revision:tradeRevision}
+      const target = objects.get(baseline[after ? other : role].item)
+      const reason = !live(target) ? 'item_missing' : target.parent !== inventory ? 'item_owner' :
+        target.arrangement !== -1 ? 'item_slot' : !target.template ? 'item_template' :
+        [...objects.children(actor),...objects.children(inventory)].some(child => !child.template)
+          ? 'child_template' : 'custody'
+      return {held,revision:tradeRevision,reason}
     }
     const source = after ? other : role
     check(round < 2 && holds(after))
@@ -269,6 +327,12 @@ export function actionClient(task, actor, EntityIndex, retire) {
   return {receive,raw,bind(api){typed = api.typed},stop(){fault = true; veto()},
     step(message) {
       // The supervisor can still request normal logout on a failed assertion.
-      try { return step(message) } catch { fault = true; veto(); return {failed:true} }
+      try { return step(message) } catch {
+        reason ??= fault ? 'lost_identity' : !typed ? 'missing_sender' :
+          Date.now() >= task.expires*1000 ? 'expired' : 'binding'
+        fault = true
+        veto()
+        return {failed:true,reason}
+      }
     }}
 }

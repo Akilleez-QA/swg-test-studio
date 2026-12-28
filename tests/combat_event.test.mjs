@@ -124,3 +124,22 @@ test('all recognized prefixes, trailing bytes and invalid field layouts fail wit
   invalid(replace(toActor, 6, '0002'));
   invalid(replace(toActor, 14, '00'));
 });
+
+test('negative static tangible status cannot become player evidence or mask bad data', async () => {
+  const {visibilityObserver} = await import('../swg_test_studio/action_client.mjs')
+  const observer = visibilityObserver(actor, target)
+  const prop = replace(replace(toActor, 6, '04'), 14, 'a0ffffffffffffff')
+  assert.deepEqual(combatEvent(prop, actor), {kind:'buildout'})
+  observer.raw(prop)
+  observer.raw(replace(toActor,6,'10'))
+  assert.deepEqual(observer.report(), {buildout:true,partnerStatus:'neutral',blocked:null})
+  invalid(replace(prop,6,'10'))
+  invalid(replace(prop,6,'0002'))
+  invalid(replace(prop,14,'0000000000000000'))
+  observer.raw(toActor)
+  observer.raw(replace(toActor,6,'10'))
+  assert.equal(observer.report().blocked,'partner_hostile')
+  const bad = visibilityObserver(actor, target)
+  bad.raw(replace(prop,6,'10'))
+  assert.equal(bad.report().blocked,'status_subject')
+})

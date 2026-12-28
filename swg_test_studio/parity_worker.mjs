@@ -1,6 +1,6 @@
 // Private worker. Only typed checks and ordinary leave. No raw client events
 // or exception text may enter the supervisor pipe.
-import { actionClient } from './action_client.mjs'
+import { actionClient, visibilityObserver } from './action_client.mjs'
 import { interaction } from './gameplay.mjs'
 import { createHash } from 'node:crypto'
 import { readFileSync, renameSync } from 'node:fs'
@@ -148,6 +148,9 @@ async function start({root, hashes, profile, task}) {
   if (task) {
     const create = task.kind === 'action' ? actionClient : interaction
     game = globalThis.studioGame = create(task, profile.characterId, entities.EntityIndex, retire)
+    if (task.kind === 'peer' && !game.authorized) {
+      Object.assign(game, visibilityObserver(profile.characterId, task.partnerId))
+    }
   }
   const target = {host: '127.0.0.1', port: 44453}
   const credentials = {username: profile.username}
@@ -194,7 +197,7 @@ input.on('line', line => {
     else if (game && !stopping && phase === 'ready' && !challenge && !checking &&
              ['available', 'replacement'].includes(line)) {
       if (line === 'replacement') game.replacement()
-      mark('available', {ready:game.ready()})
+      mark('available', {ready:game.ready(), diagnostic:game.report?.()})
     } else if (game && !stopping && phase === 'ready' && !challenge && !checking && line === 'interact') {
       check(game.authorized)
       checking = true

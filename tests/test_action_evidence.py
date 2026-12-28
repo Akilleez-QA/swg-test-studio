@@ -83,6 +83,39 @@ class OperatorInbox(unittest.TestCase):
         self.assertEqual(seen,["ready","worn","stored","release","final"])
         self.assertTrue(all(row["restored"] for row in t.rows.values()))
 
+    def test_unsent_pair_only_allows_recovery_with_original_balances(self):
+        t = self.t
+        t.prepare(simulation.run("badsubject","trade_cancel","alpha","beta"))
+        original = t.emit
+        def operator(event):
+            if event["event"] != "verify_action_and_restoration":
+                return original(event)
+            path = Path(event["attempt"])
+            self.assertFalse((path/"ready-request.json").exists())
+            (entry,) = inbox.pending(path.parent)
+            tag, expected, _, dest = entry
+            data = dict(baseline=expected["baseline"], final=expected["baseline"], order=[1,2,3,4],
+                        outcome="aborted", action=None, settled=True, credits={"first":11,"second":12})
+            row = dict(tag, **{k:expected[k] for k in ("kind","case","build","roles")},
+                       data=data, evidence_sha256="f"*64)
+            with self.assertRaises(ValueError):
+                inbox.match(row,entry)
+            data["credits"]["first"] = 10
+            data.update(outcome="cancelled", action={})
+            with self.assertRaises(ValueError):
+                inbox.match(row,entry)
+            data.update(outcome="aborted", action=None)
+            inbox.install(dest, inbox.match(row,entry))
+        t.emit = operator
+        with patch.object(parity,"RELEASE_SECONDS",3):
+            self.assertFalse(t.execute())
+        self.assertFalse(t.f.lease.exists())
+        self.assertTrue(t.rows["badsubject"]["restored"])
+        self.assertFalse(t.rows["badsubject"]["action_observed"])
+        self.assertFalse((t.root/"badsubject.jsonl").exists())
+        timeline = (t.root/"badsubject-first"/"events.jsonl").read_text()
+        self.assertIn("status_subject",timeline)
+
     def test_wrong_attempt_or_changed_approval_never_writes_other_slot(self):
         root = self.t.f.root / ("3"*32)
         root.mkdir(mode=0o700)

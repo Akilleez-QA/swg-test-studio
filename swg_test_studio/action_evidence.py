@@ -98,8 +98,16 @@ def match(row, entry):
         validation = dict(result)
         if expected["kind"] == "trade":
             credits = validation.pop("credits")
-            require(action_guard._same(credits, read(dest.parent/"ready-request.json")["state"]["credits"]),
-                    "Changed trade balance")
+            ready = dest.parent / "ready-request.json"
+            if ready.exists():
+                initial = read(ready)["state"]["credits"]
+            else:
+                # No stage was issued. Only an aborted recovery may settle,
+                # using the balances bound by Attempt before launching roles.
+                require(data["outcome"] == "aborted" and data["action"] is None,
+                        "No trade approval was requested")
+                initial = ask["initial_credits"]
+            require(action_guard._same(credits, initial), "Changed trade balance")
         require(action_guard.restored(validation,expected) and
                 (data["outcome"] == "aborted" or action_guard.observed(validation,expected)),
                 "Unverified action or recovery")

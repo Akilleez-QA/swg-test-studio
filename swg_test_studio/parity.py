@@ -293,7 +293,10 @@ class Peer:
     def visible(self, wave):
         replacement = self.slot == "beta" and wave == 1 and wave not in self.visibility
         self.send("replacement" if replacement else "available")
-        ready = self.receive("available", 5).get("ready") is True
+        reply = self.receive("available", 5)
+        ready = reply.get("ready") is True
+        if "diagnostic" in reply:
+            self.record("action_preflight", wave=wave, **reply["diagnostic"])
         self.visibility[wave] = self.visibility.get(wave, True) and ready
         self.record("partner_visibility", wave=wave, visible=ready)
 
