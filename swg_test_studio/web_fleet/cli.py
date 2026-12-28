@@ -26,6 +26,10 @@ def register(commands):
     task.add_argument("recording", type=Path, help="One swg-coverage-v1 JSON recording")
     task.add_argument("--output", required=True, type=Path, help="New report directory")
     task.add_argument("--expected-sha", help="Expected full WASM digest")
+    task = verbs.add_parser("activity", help="Measure verified in-game actions, overlap and queue delays offline")
+    task.add_argument("recording", type=Path, help="One swg-activity-v1 JSON recording")
+    task.add_argument("--expected-sha", required=True, help="Full WASM SHA-256 pinned before dispatch")
+    task.add_argument("--expected-run", required=True, help="Fresh 32-digit lowercase hex nonce pinned before dispatch")
     task = verbs.add_parser("compare", help="Compare repeated real single-host runs")
     task.add_argument("reports", type=Path, nargs="+")
     task.add_argument("--p95-ms", type=float, required=True)
@@ -51,6 +55,11 @@ def execute(args, workspace, emit):
         report = compare(args.reports, p95_ms=args.p95_ms, minimum_repeats=args.minimum_repeats)
         emit(report)
         return int(report["recommended_width"] is None)
+    if action == "activity":
+        from .activity import read_activity
+        summary = read_activity(args.recording, expected_sha=args.expected_sha, expected_run=args.expected_run)
+        emit(summary)
+        return int(not summary["passed"])
     if action == "import":
         from .importer import import_runs
         result = import_runs(args.folders, args.output, expected_sha=args.expected_sha)
