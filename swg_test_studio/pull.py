@@ -18,9 +18,9 @@ TTL = 900
 MODES = service.OFFLINE | service.SERVICE | service.PLAY
 RELEASE = ("sessions_closed", "saved_or_unchanged", "actors_restored",
            "items_restored", "input_released", "setup_restored", "leases_clear")
-MANAGEMENT = {"review-change", "assign", "idle", "withdraw", "authorize", "configure", "pause", "resume", "ready", "block",
+MANAGEMENT = {"roster", "extend", "review-change", "assign", "idle", "withdraw", "authorize", "configure", "pause", "resume", "ready", "block",
               "collect", "recover", "hold", "unhold", "advance"}
-WORK = {"prepare-738", "fixture-738", "bind-738", "rollback-proof", "begin-change", "end-change", "claim", "start", "heartbeat", "finish", "abandon", "reconcile", "node-launch", "node-ended", "node-proof", "node-check", "node-738", "fault", "hold-proof", "inspect-service", "refresh", "switch"}
+WORK = {"slot-proof", "prepare-738", "fixture-738", "bind-738", "rollback-proof", "begin-change", "end-change", "claim", "start", "heartbeat", "finish", "abandon", "reconcile", "node-launch", "node-ended", "node-proof", "node-check", "node-738", "fault", "hold-proof", "inspect-service", "refresh", "switch"}
 
 
 def message(value):
@@ -374,6 +374,13 @@ def process(root, con, state, actor, action, key, data, expected, attempt, reaso
         require(actor == MANAGER, "W1 management only")
     if action in WORK:
         worker = member_ok(root, state, actor)
+    if action in {"extend", "roster", "slot-proof"}:
+        from . import pull_slots
+        if action == "roster":
+            return pull_slots.roster(state)
+        if action == "extend":
+            return pull_slots.extend(root, state, data)
+        return pull_slots.attest(root, state, worker, **data)
     if action == "idle":
         held = {j["tester"]: {"id": j["id"], "status": j["status"], "attempt": j["attempt"],
                               "deadline": j["deadline"]} for j in active(state)}

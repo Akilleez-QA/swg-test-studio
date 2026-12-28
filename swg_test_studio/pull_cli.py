@@ -12,6 +12,7 @@ OPERATIONS = {
     "bind-738": "id attempt slot directory", "rollback-proof": "id attempt file", "begin-change": "id attempt file", "end-change": "id attempt file",
     "review-change": "id attempt expect reason",
     "authorize": "file", "why": "", "fault": "id attempt reason", "inspect-service": "id attempt file", "refresh": "id attempt file", "switch": "id attempt file", "status": "", "audit": "", "show": "id",
+    "extend": "file", "roster": "", "slot-proof": "slot directory",
     "configure": "file", "pause": "reason", "resume": "file",
     "request": "id expect", "ready": "id expect file", "block": "id expect reason",
     "advance": "id expect file reason", "assign": "file", "idle": "", "withdraw": "id attempt reason", "claim": "id attempt", "start": "id attempt", "heartbeat": "id attempt",
@@ -45,8 +46,11 @@ def execute(args):
         return make_key(args.out)
     require(args.board, "Set --board or SWG_PULL_BOARD")
     board = args.board.resolve(strict=True)
-    if action in ("prepare-738", "fixture-738", "bind-738"):
+    if action in ("prepare-738", "fixture-738", "bind-738", "slot-proof"):
         try:
+            if action == "slot-proof":
+                return pull.operate(board, args.actor, args.key_file, action,
+                                    data=dict(directory=args.directory, slot=args.slot))
             if action == "prepare-738":
                 data = dict(directory=args.directory, base=args.base, out=args.out)
             elif action == "fixture-738":

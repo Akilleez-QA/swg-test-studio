@@ -48,6 +48,32 @@ The following examples are separate JSON files. Replace placeholders with actual
 
 Start with no slots for service or analysis. For client work, W1 can pause with a recorded reason, configure after draining live claims and resume using the reconciled manifest and record. Keep the five service fields unchanged. W1 may change the registered build, setup or active scenes only through reviewed maintenance. Configure up to ten distinct dedicated client aliases, normally four. Use only verified profiles. For example, an entry in slots can be `"alpha":{"actor":"ordinaryA","account":"localA","roles":["actor","owner"],"profile":"PROFILE_SHA256"}`. Use unique opaque aliases. Node requires the digest returned by `swg_test_studio.pull_board.fingerprint` on the exact parsed private profile. Never submit profiles, login material or private actor IDs. Use a surface map like `{"wineA":"macInput","wineB":"macInput","isolated":"separateDesktop"}`. Share an input alias whenever the input devices or focus can interfere.
 
+## Add an independent slot to an operating queue
+
+Use the full release with `pull extend`. W1 can add an existing, verified, dedicated ordinary profile on a separate slot even while a GUI claim is quarantined. This does not create an account, log in, authorize tests or change a resource held by a worker. The same server, generation, setup, epoch and ongoing claims remain in force. A real world reservation excludes extension. General replacement with configure still requires a pause and a drained live queue.
+
+1. W1 checks `pull roster`, verifies the existing actors, accounts and independent enrollment provenance privately and records the disjointness determination. Only W1 can extend. The ten-slot maximum includes current and quarantined aliases. Use the actual eligible roles only.
+2. For a previously bound original slot, reuse the original profile digest and `original738` proof below. For another dedicated slot, W1 assigns an idle authorized tester to supply an opaque receipt. Under `pull authorize`, retain the tester's registered fingerprint, include the approved alias in slots and add the `slot_proof` capability with a reviewed authorization pin. The tester uses only their own private directory and key and runs `pull slot-proof --slot beta --directory "$PRIVATE"`. Return only the opaque slot, proof and profile fields. This reads one private profile and makes no connection. Keep raw profile data off the board. A scoped profile receipt expires on a generation or epoch change.
+3. W1 copies the exact epoch, generation and roster digest from the current `pull roster` output, omits registered, attaches the immutable enrollment source pin and confirms disjointness with every existing alias and account. This human comparison is essential for historical aliases without comparable profile or actor fingerprints. Replace all placeholders with verified data. Use the returned proof digest for other profiles. The string `original738` is restricted to the original authenticated SWG-738 slot and profile.
+
+```json
+{
+  "epoch": 2, "generation": "CURRENT_GENERATION", "roster": "CURRENT_ROSTER_SHA256",
+  "source": {"path": "results/enrollment.md", "sha256": "EVIDENCE_SHA256"},
+  "disjoint": true,
+  "add": {"alpha": {"profile": "PRIOR_PROFILE_SHA256", "proof": "original738", "roles": ["actor", "fresh"]}}
+}
+```
+
+4. W1 runs `pull extend --file "$PRIVATE/add.json"`, then `pull roster`, `pull idle` and `pull why`. On a stale digest, review the new roster and all declared prerequisites again. Existing aliases cannot be overwritten. New profile receipts compare exact profiles and distinct account and character fingerprints. W1 must separately verify eligibility and authorize specific roles for the actual procedure. Admission still requires current service health. Compatible jobs can overlap. The affected actor, account, item, GUI, input and tester remain held until verified release. No new world change can cross this hold.
+
+### Persistence evidence for prospective sessions
+
+An already authorized local application-message observer can supply evidence independent of optional login logging. On the original GameServer to PlanetServer stream, correlate the exact private actor, authority, client lifetime, generation and attempt. The save request UnloadedPlayerMessage precedes the successful originating UnloadPersistedCharacter broadcast. The same authority forwards PersistedPlayerMessage **after** this broadcast. An independent database response to the game server, if visible, precedes that broadcast. Reject missing, conflicting, forwarded-only, out-of-order, reconnect or transfer evidence. Check actual client, pending and world clearance separately. Preserve the underlying record privately, then provide the independently verified digest as part of the existing confirmation procedure. Neither silence nor process exit establishes persistence.
+
+The application stream's availability needs separate verification on the approved local setup. Studio does not start a listener, alter server settings or acquire rights. Do not collect unrelated traffic. If the approved sources cannot establish completion and subsequent removal, retain the affected resources. No change to the recovery requirements follows from this possible evidence route.
+
+
 ## Intake, matching and named dispatch
 
 The ticket owner writes one scoped inbox/REQUESTER-case.md. Include scope, exact prerequisites, success criteria, exclusions, data restoration, requested evidence, authority and any required two-player interaction. The requester or W1 registers a new ID with the current file digest. For migrated IDs inspect the existing record instead. W1 pins the reviewed worker procedure under procedures/, then readies the blocked record at its current version.
