@@ -45,7 +45,7 @@ class WorkerDriverTests(unittest.TestCase):
         hashes = {}
         for key, text in MODULES.items():
             if key == "lib/world.js":
-                # Hold only the slow synthetic peer until the replacement has
+                # Hold only the slow synthetic peer until its companion has
                 # exited. CLI startup time must not decide whether jobs overlap.
                 tick = "()=>this.peer.clock("
                 self.assertEqual(text.count(tick), 1)
@@ -102,6 +102,14 @@ class WorkerDriverTests(unittest.TestCase):
         self.addCleanup(drain)
         return proc
 
+    def launch_paused_beta(self, job):
+        """Keep beta connected while another synthetic claim runs."""
+        pause = self.base/"pause-beta"
+        pause.touch(exist_ok=False)
+        proc = self.launch(job)
+        self.addCleanup(pause.unlink, missing_ok=True)
+        return proc, pause.unlink
+
     def wait_for(self, j, proc, event):
         end = time.monotonic()+10
         while time.monotonic()<end:
@@ -127,10 +135,7 @@ class WorkerDriverTests(unittest.TestCase):
     def test_two_workers_overlap_backfill_and_reject_replay(self):
         slow = self.prepare("W2","W5-slow","beta")
         fast = self.prepare("W3","W5-fast","alpha")
-        pause = self.base/"pause-beta"
-        pause.touch()
-        b = self.launch(slow)
-        self.addCleanup(pause.unlink, missing_ok=True)
+        b, resume_beta = self.launch_paused_beta(slow)
         self.wait_for(slow,b,"ready")
         a = self.launch(fast)
         self.wait_for(fast,a,"ready")
@@ -144,7 +149,7 @@ class WorkerDriverTests(unittest.TestCase):
         reuse = self.prepare("W3","W6-reuse","alpha")
         second = self.release(reuse,self.launch(reuse))
         self.assertIsNone(b.poll())
-        pause.unlink()
+        resume_beta()
         long = self.release(slow,b)
         self.assertLess(long["ready"],first["ready"])
         self.assertLess(first["loggedOut_and_exited"],second["ready"])
