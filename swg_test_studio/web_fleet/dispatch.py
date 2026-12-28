@@ -11,6 +11,7 @@ from .plan import count
 
 
 SCHEMA = "swg-queue-v1"
+INPUT_SCHEMA = "swg-queue-v2"
 MAX_BYTES = 512 * 1024
 FIELDS = {"role", "surface", "eligible", "active", "ready", "blocked", "finished"}
 
@@ -28,7 +29,8 @@ def preview_queue(data, *, expected_sha: str, expected_run: str) -> dict:
     the maximum number of concurrent starts for this snapshot.
     """
     _check(type(data) is dict and data.keys() == {"schema", "run", "sha256", "roles"}
-           and data["schema"] == SCHEMA, "Expected an swg-queue-v1 snapshot")
+           and data["schema"] in (SCHEMA, INPUT_SCHEMA), "Expected an swg-queue-v1 or swg-queue-v2 snapshot")
+    fields = FIELDS | {"first_input_case"} if data["schema"] == INPUT_SCHEMA else FIELDS
     _check(type(expected_sha) is str and re.fullmatch("[0-9a-f]{64}", expected_sha)
            and data["sha256"] == expected_sha, "Unexpected queue build")
     _check(type(expected_run) is str and re.fullmatch("[0-9a-f]{32}", expected_run)
@@ -41,7 +43,7 @@ def preview_queue(data, *, expected_sha: str, expected_run: str) -> dict:
     parked = 0
     totals = dict(ready=0, blocked=0, finished=0)
     for row in rows:
-        _check(type(row) is dict and row.keys() == FIELDS, "Unexpected queue role fields")
+        _check(type(row) is dict and row.keys() == fields, "Unexpected queue role fields")
         role, active = row["role"], row["active"]
         _check(type(role) is str and re.fullmatch("[a-z0-9][a-z0-9_-]{0,31}", role)
                and role not in roles, "Invalid or duplicate queue role")
@@ -62,6 +64,10 @@ def preview_queue(data, *, expected_sha: str, expected_run: str) -> dict:
                 count(case, 1, 2**31 - 1, "Case")
                 _check(case not in cases, "Case appears more than once")
                 cases.add(case)
+        first = row.get("first_input_case")
+        if first is not None:
+            count(first, 1, 2**31 - 1, "First input case")
+            _check(first in row["finished"], "First input must refer to a finished case on this role")
         if not row["eligible"]:
             parked += len(row["ready"])
             continue
@@ -70,14 +76,15 @@ def preview_queue(data, *, expected_sha: str, expected_run: str) -> dict:
         if missing > 0:
             refill[role] = missing
         if active is None and depth:
-            # Serve the least-used role first. Prefer a deeper buffer on ties.
-            candidates.setdefault(surface, []).append((len(row["finished"]), -depth,
-                                                        role, row["ready"][0]))
+            # A retired case can time out before receiving any test input.
+            # For v1 the leading key is constant, preserving the original order.
+            priority = (first is not None, len(row["finished"]), -depth, role, row["ready"][0])
+            candidates.setdefault(surface, []).append(priority)
 
     totals["ready"] -= parked
     picks = []
     for surface in sorted(candidates.keys() - occupied):
-        _, _, role, case = min(candidates[surface])
+        _, _, _, role, case = min(candidates[surface])
         picks.append({"role": role, "surface": surface, "case": case})
     return {
         "schema_version": 1, "kind": "queue_preview", "run": expected_run, "sha": expected_sha,

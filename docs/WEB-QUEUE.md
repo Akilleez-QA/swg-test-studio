@@ -52,3 +52,21 @@ Supply a local JSON file up to 512 KiB with the exact fields shown. Use
 lowercase hexadecimal for the run (32 digits) and build (64 digits), 1–128
 unique anonymous role names matching `[a-z0-9][a-z0-9_-]{0,31}`, surface
 numbers 1–128, and at most 4,096 unique case IDs from 1 to 2,147,483,647.
+
+## Give each eligible actor a first input
+
+Use `swg-queue-v2` if a case can finish without receiving input. Add
+`first_input_case` to **every** role. Start with `null`. When retiring the
+first case with a confirmed test input, record its ID from that role's
+`finished` list and keep it for this run. A failed assertion after input
+counts for rotation. A login, passive HUD read or pre-input timeout does
+not. Park an unsafe role until it is eligible again. Leave dependent steps
+blocked and retire any started case before handing off its surface.
+
+For example, on one free surface, a role with two pre-input timeouts and
+`first_input_case: null` goes before a role with one confirmed input.
+Within each group Studio still prefers fewer retired cases, deeper buffers
+and then role name. Other surfaces can keep working independently. The
+coordinator must verify the actual input receipts. A preview can check
+the ID against the role's history but cannot verify delivery or award credit.
+The command and report format are unchanged for both snapshot versions.

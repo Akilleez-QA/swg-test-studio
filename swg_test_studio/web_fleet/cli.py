@@ -29,7 +29,7 @@ def register(commands):
     for verb, help_text, schema in (
         ("activity", "Measure verified in-game actions, overlap and queue delays offline", "swg-activity-v1"),
         ("drafts", "Review command drafts and input ownership offline", "swg-drafts-v1"),
-        ("queue", "Preview the next runnable case on each free input surface offline", "swg-queue-v1"),
+        ("queue", "Preview the next runnable case on each free input surface offline", "swg-queue-v1 or swg-queue-v2"),
     ):
         task = verbs.add_parser(verb, help=help_text)
         task.add_argument("recording", type=Path, help=f"One {schema} JSON record")

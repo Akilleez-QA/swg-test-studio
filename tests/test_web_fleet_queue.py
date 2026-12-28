@@ -24,6 +24,10 @@ def snapshot(*rows):
     return dict(schema="swg-queue-v1", run=RUN, sha256=SHA, roles=list(rows))
 
 
+def with_inputs(*rows):
+    return {**snapshot(*rows), "schema": "swg-queue-v2"}
+
+
 class QueueTest(unittest.TestCase):
     def test_skips_holds_and_preserves_a_late_busy_owner(self):
         data = snapshot(seat("a", 1, 8, blocked=[1], finished=[2]),
@@ -65,6 +69,48 @@ class QueueTest(unittest.TestCase):
             for row in rows:
                 row["active"] = row["ready"].pop(0)
             self.assertEqual(preview_queue(snapshot(*rows), **PINS)["proposals"], [])
+
+    def test_timeout_before_first_input_does_not_cost_a_turn(self):
+        rows = [seat("a", 1, 2, 3, 4, finished=[1]),
+                seat("b", 1, 9, 8, finished=[5, 6], blocked=[7]),
+                seat("c", 2, 10, finished=[11])]
+        self.assertEqual([p["case"] for p in preview_queue(snapshot(*rows), **PINS)["proposals"]], [2, 10])
+        for row, case in zip(rows, (1, None, 11)):
+            row["first_input_case"] = case
+        for order in (rows, rows[::-1]):
+            report = preview_queue(with_inputs(*order), **PINS)
+            self.assertEqual([p["case"] for p in report["proposals"]], [9, 10])
+            self.assertEqual(report["cases"], 11)
+        rows[1].update(active=9, ready=[8], eligible=False)
+        self.assertEqual(preview_queue(with_inputs(*rows), **PINS)["proposals"],
+                         [dict(surface=2, role="c", case=10)])
+        rows[1].update(active=None, eligible=True, first_input_case=9, finished=[5, 6, 9])
+        self.assertEqual([p["case"] for p in preview_queue(with_inputs(*rows), **PINS)["proposals"]], [2, 10])
+
+    def test_first_input_requires_own_finished_case_even_when_parked(self):
+        a = seat("a", 1, 2, finished=[1], first_input_case=1)
+        b = seat("b", 2, 3, active=4, blocked=[5], finished=[6], eligible=False)
+        for bad in [b] + [dict(b, first_input_case=v) for v in (1, 3, 4, 5, 7, 6.0, False, "6", [])]:
+            with self.assertRaises(ValueError):
+                preview_queue(with_inputs(a, bad), **PINS)
+        with self.assertRaises(ValueError):
+            preview_queue(snapshot(a), **PINS)
+
+    def test_all_ready_roles_get_input_before_repeats_on_each_shared_surface(self):
+        for surfaces, width in ((4, 5), (1, 10)):
+            rows = [seat(f"seat-{i}", i // width + 1, 3*i+1, 3*i+2, 3*i+3, first_input_case=None)
+                    for i in range(surfaces * width)]
+            by_role = {row["role"]: row for row in rows}
+            for turn in range(width):
+                picks = preview_queue(with_inputs(*rows), **PINS)["proposals"]
+                self.assertEqual([p["surface"] for p in picks], list(range(1, surfaces + 1)))
+                for pick in picks:
+                    row = by_role[pick["role"]]
+                    self.assertIsNone(row["first_input_case"])
+                    self.assertEqual(row["ready"].pop(0), pick["case"])
+                    row["finished"].append(pick["case"])
+                    row["first_input_case"] = pick["case"]
+            self.assertTrue(all(len(row["ready"]) == 2 for row in rows))
 
     def test_invalid_state_rejected_as_a_whole(self):
         for bad in (seat("same", 2), seat("b", 1, active=9), seat("b", 2, 3),
