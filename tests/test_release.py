@@ -34,6 +34,8 @@ class ReleaseTests(unittest.TestCase):
                              "disposable/swg_test_studio/parity_worker.mjs", "swg_test_studio/banner636.java.inc",
                              "swg_test_studio/fixture738.java.inc"):
                     self.assertEqual(archive.read(name), (root/name).read_bytes())
+                self.assertIn("swg_test_studio/decor_view.py", archive.namelist())
+                self.assertIn("docs/decorating.md", archive.namelist())
                 names = {name for name in archive.namelist() if name.startswith("devtools/")}
                 self.assertEqual(names, {"devtools/" + name for name in (MANIFEST, *verify(TOOLS_ROOT))})
                 self.assertIn("swg_test_studio/collections/swg-regression-collection.json", archive.namelist())

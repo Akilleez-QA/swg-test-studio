@@ -26,6 +26,7 @@ disposable/swg_test_studio/**
 docs/**
 !docs/WEB-*.md
 !docs/TICKET-WORKFLOW.md
+!docs/decorating.md
 !pyproject.toml
 !swg-tests.py
 !swg-tests.ps1

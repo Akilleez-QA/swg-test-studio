@@ -76,6 +76,8 @@ def main(argv=None):
     from .web_fleet import cli as fleet_cli
     fleet_cli.register(commands)
     ticket_workflow.register(commands)
+    from . import decor_cli
+    decor_cli.commands(commands)
     commands.add_parser("gui", help="Open the local graphical application")
     commands.add_parser("list", help="List bundled examples and your saved tests")
     for action in ("show", "validate"):
@@ -180,7 +182,8 @@ def main(argv=None):
                       "record-stop", "docker-check", "test-servers", "register-test-server", "select-source"}
         independent_fleet = (args.command == "web-fleet" and
                              args.fleet_action in {"run", "recover", "rehearse"})
-        if args.command in restricted or independent_fleet:
+        designer_gui = args.command == "decorate" and args.tool == "gui"
+        if args.command in restricted or independent_fleet or designer_gui:
             emit({"event": "error", "error": "Shared board forbids independent runtime operations"})
             return 1
         if getenv("SWG_PULL_ACTOR") == "W1" and args.command in {
@@ -201,7 +204,7 @@ def main(argv=None):
             emit({"event": "error", "error": "Studio needs its WSL Linux environment and Docker Desktop integration on Windows."})
             return 1
     try:
-        if getenv("SWG_PULL_BOARD") and args.command in {"web-fleet", "ticket-workflow"}:
+        if getenv("SWG_PULL_BOARD") and args.command in {"web-fleet", "ticket-workflow", "decorate"}:
             # Reading claims and tickets also initializes a local database.
             board = Path(getenv("SWG_PULL_BOARD")).resolve()
             writes = []
@@ -209,10 +212,15 @@ def main(argv=None):
                 writes.append(args.workspace / "web-fleet" / "claims.sqlite3")
             if args.command == "ticket-workflow" and args.ticket_action != "template":
                 writes.append(args.workspace / "ticket-workflow" / "ledger.sqlite3")
+            if args.command == "decorate":
+                writes.extend(path for key in ("out", "kit", "save_layout")
+                              if (path := getattr(args, key, None)) is not None)
             if getattr(args, "output", None) is not None:
                 writes.append(args.output)
             if any(_inside_board(path, board) for path in writes):
                 raise ValueError("Keep reports and local ledgers outside the shared board")
+        if args.command == "decorate":
+            return decor_cli.run(args, emit)
         if args.command == "web-fleet":
             return fleet_cli.execute(args, args.workspace, emit)
         if args.command == "ticket-workflow":
