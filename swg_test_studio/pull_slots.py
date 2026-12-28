@@ -49,7 +49,8 @@ def extend(root, state, data):
     require(isinstance(additions,dict) and additions, "No additions")
     conf = state["setup"]
     held = active(state) + list(state["holds"].values())
-    require(not any(h["world"] for h in held), "Outstanding world reservation")
+    from .pull_window import shared
+    require(not any(h["world"] and not shared(h) for h in held), "Outstanding world reservation")
     locked = {k for h in held for k in h["locks"]}
     slots = dict(conf["slots"])
     original = state.get("original738", {})

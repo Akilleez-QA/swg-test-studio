@@ -42,7 +42,7 @@ def operate(root, state, job, actor, attempt, data, action):
                 and data["pid"] == os.getpid(), "Lost the running protocol observer")
         return {"current": True}
     require(not job.get("node_started") and not job.get("driver_active"), "Single connection already spent")
-    spec = dict(slot=slot, build=state["setup"]["build"], profile=state["setup"]["slots"][slot]["profile"],
+    spec = dict(slot=slot, build=job["realm"]["build"], profile=state["setup"]["slots"][slot]["profile"],
                 mode=CASES[job["id"]], generation=job["realm"]["generation"], expires=job["plan"]["expires"])
     if action == "protocol-spec":
         return spec

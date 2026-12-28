@@ -15,6 +15,7 @@ from test_pull_driver import CHILD, ROOT
 from swg_test_studio import parity, driver_claim
 from swg_test_studio.fixture738 import CASE
 from swg_test_studio.store import write_json
+from swg_test_studio.pull_rehearsal import profile
 
 
 def manifest():
@@ -59,6 +60,8 @@ class Observe(unittest.TestCase):
         with self.assertRaises(ValueError):
             f.perform("watch")  # No driver.
         modules = gameplay_modules()
+        modules["lib/login.js"]="export const opcode=s=>s; export class Reader{}"
+        modules["lib/entities.js"]=modules["lib/entities.js"].replace("  clear()", "  values(){return this.items.values()}\n  clear()")
         # The synthetic World delivers the single new object only after a separate
         # fake server has observed the issue step. Never look up real objects.
         modules["lib/world.js"] = modules["lib/world.js"].replace("id:'888'", "id:'22'").replace(
@@ -108,6 +111,37 @@ class Observe(unittest.TestCase):
                 time.sleep(.025)
             self.fail(event)
         folder,_=wait("objects")
+        # Same staged generation, unrelated one-character worker. Exercise
+        # both actual CLI supervisors and the private per-client lease.
+        key = "W7-636-city-banners"
+        s.request(key, kind="protocol", roles={"actor":["beta"]}, setup=j["realm"]["setup"])
+        attempt = s.assign("W3",key)["attempt"]
+        s.call("W3","claim",key,attempt=attempt)
+        peer = s.call("W3","start",key,attempt=attempt)
+        check = s.proof(peer,"refresh",started_utc="2026-01-02T00:00:00Z",generation=j["realm"]["generation"])
+        peer = s.call("W3","refresh",key,attempt=attempt,data=check)
+        private = p/"beta-private"
+        private.mkdir(mode=0o700)
+        write_json(private/"beta.json",profile("beta"))
+        other = dict(env,SWG_PULL_ACTOR="W3",SWG_PULL_KEY_FILE=str(s.keys/"W3"),
+                     SWG_PULL_ID=key,SWG_PULL_ATTEMPT=attempt)
+        with subprocess.Popen(cmd+["pull","protocol-observe","--id",key,"--attempt",attempt,
+                                   "--directory",private,"--library",p], cwd=ROOT,env=other,
+                              stdout=subprocess.PIPE,stderr=subprocess.PIPE,text=True) as ordinary:
+            deadline = time.monotonic()+5
+            while ordinary.poll() is None and time.monotonic()<deadline:
+                members = driver_claim.manifest(self.lease)["members"].values()
+                if {m["attempt"] for m in members} == {j["attempt"],attempt}:
+                    break
+                time.sleep(.01)
+            else:
+                self.fail(("No overlapping clients",ordinary.communicate(timeout=8)))
+            out,err = ordinary.communicate(timeout=8)
+            self.assertEqual(ordinary.returncode,0,(out,err))
+            self.assertTrue(json.loads(out.splitlines()[-1])["ordinary_logout_and_exit"])
+        s.finish(peer,outcome="partial")
+        self.assertIsNone(proc.poll())
+        self.assertEqual(len(driver_claim.manifest(self.lease)["members"]),1)
         f.receipt("ready")
         with self.assertRaises(ValueError):
             f.perform("issue")

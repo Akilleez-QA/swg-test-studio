@@ -356,17 +356,19 @@ class PullTest(unittest.TestCase):
         s.request(key,kind="manual",world=True,sequence=["alpha","beta"],designated="W2",
                   scenes=target["scenes"],window=window)
         s.request("W5-ordinary",roles={"owner":["gamma"]})
-        s.request("W6-file",kind="offline")
+        s.request("W6-file",kind="offline",designated="W8")
         offer=s.assign("W2",key)
         token=offer["attempt"]
         s.call("W2","claim",key,attempt=token)
         j=s.call("W2","start",key,attempt=token)
         with self.assertRaisesRegex(ValueError,"No login"):
             s.call("W2","refresh",key,attempt=token,data=s.proof(j,"early"))
-        s.finish(s.take("W8"))
+        file_job = s.assign("W8","W6-file")
+        s.call("W8","claim","W6-file",attempt=file_job["attempt"])
+        s.finish(s.call("W8","start","W6-file",attempt=file_job["attempt"]))
         holder="alpha"
         for i,action in enumerate(("stage","reload","restore")):
-            self.assertIn("world" if i == 0 else "generation",s.call("W1","why")["W3"]["W5-ordinary"])
+            self.assertIn("eligible" if i == 0 else "changed",s.call("W1","why")["W3"]["W5-ordinary"])
             before=s.proof(j,"before"+action,phase=action,generation=realm["generation"],
                            bindings={"owner":holder},switch_count=i,drained=True,actors_ordinary=True,
                            sessions_closed=True,rollback_verified=True,original_instance=True,

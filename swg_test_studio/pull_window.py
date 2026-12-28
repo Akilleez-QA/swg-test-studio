@@ -13,6 +13,48 @@ CASE = "W5-1185-outpost"
 STEPS = ("stage", "reload", "restore")
 
 
+def shared(job):
+    """A window owns changes, not every connection to the accepted realm."""
+    plan = job.get("plan", {})
+    return (job.get("id") in (CASE, ITEM_CASE) and "window" in plan and plan["world"]
+            and not job.get("pending") and job["status"] in ("ready", "assigned", "claimed", "running"))
+
+
+def blockers(state, owner):
+    """The same single service is affected by a physical transition."""
+    from .pull import active, offline
+    blocked = [j["id"] for j in active(state) if j["id"] != owner["id"] and not offline(j)]
+    blocked.extend("hold:" + key for key in state["holds"])
+    return sorted(blocked)
+
+
+def protect_overlap(con, state):
+    """Keep older queue clients from issuing a change over a new assignment.
+
+    Installed by W1 in the transaction that first needs mixed-version safety.
+    An old before-change client cannot commit a transition over any peer.
+    """
+    from .pull import active, offline
+    held = [j for j in active(state) if not offline(j)]
+    if len(held) < 2 or not any(shared(j) for j in held):
+        return
+    con.execute("""
+        CREATE TRIGGER IF NOT EXISTS studio_window_drain
+        BEFORE UPDATE OF body ON board
+        WHEN EXISTS (
+            SELECT 1 FROM json_each(NEW.body, '$.jobs') AS w
+            JOIN json_each(NEW.body, '$.jobs') AS peer ON peer.key <> w.key
+            WHERE json_type(w.value,'$.plan.window') = 'object'
+              AND json_type(w.value,'$.pending') = 'object'
+              AND json_extract(w.value,'$.status') = 'running'
+              AND json_extract(peer.value,'$.status') IN
+                    ('assigned','claimed','running','quarantined','recovering','reconciled')
+              AND json_extract(peer.value,'$.plan.kind') NOT IN ('offline','preflight')
+        )
+        BEGIN SELECT RAISE(ABORT, 'Coordinate active clients before service change'); END
+    """)
+
+
 def validate(root, state, job, plan):
     item = job["id"] == ITEM_CASE
     require(plan.get("designated") and plan["world"] and state.get("realm")
@@ -64,6 +106,8 @@ def observed(root, state, job, ref):
 
 def before(root, state, job, ref):
     """A fresh authorization is required for each operation, including rollback."""
+    busy = blockers(state, job)
+    require(not busy, "Coordinate before service change: " + ", ".join(busy))
     doc = observed(root, state, job, ref)
     stage = job["phase"]
     require(stage in STEPS and not job["pending"] and not state.get("fault"),

@@ -108,12 +108,20 @@ def member_ok(root, state, actor):
     return profile
 
 
+def accepted(state, plan):
+    # The original configuration remains the rollback target. Other sessions
+    # must use the currently accepted build, even during a temporary window.
+    if "window" not in plan and plan["kind"] in service.PLAY | {"health"} and state.get("realm"):
+        return state["realm"]
+    return state["setup"]
+
+
 def validate_plan(root, state, job, data):
     extras = {"interaction", "necessity", "sequence", "generation", "scenes", "target", "designated", "fixtures", "rollback", "approval", "admission", "window", "fixture738"}
     exact(data, ("procedure", "setup", "kind", "roles", "requires", "resources", "surface",
                  "world", "depends", "expires", "node", *(extras & set(data))), "procedure plan")
     conf = state["setup"]
-    require(conf and (data["setup"] == conf["setup"] or (offline(job) and job.get("plan") == data)), "Wrong galaxy setup")
+    require(conf and (data["setup"] == accepted(state, data)["setup"] or (offline(job) and job.get("plan") == data)), "Wrong galaxy setup")
     require(type(data["expires"]) is int and data["expires"] > state["now"], "Expired plan")
     require(type(data["world"]) is bool and data["kind"] in MODES, "Invalid procedure mode")
     if "amendment" in job:
@@ -208,6 +216,8 @@ def match(state, worker, job):
         return None, "reserved for designated worker"
     if "window" in plan:
         needed.add("maintenance")
+    if plan["kind"] in service.PLAY | {"health"} and any(j.get("pending") for j in active(state)):
+        return None, "service change awaiting W1 review"
     if plan["kind"] in service.PLAY:
         if not service.healthy(state):
             return None, state.get("fault") or "shared generation health expired"
@@ -229,9 +239,12 @@ def match(state, worker, job):
     occupied = set()
     for other in active(state) + list(state["holds"].values()):
         if not offline(job) and not offline(other) and (other["world"] or plan["world"]):
-            return None, "exclusive world conflict with " + other.get("id", "legacy hold")
+            compatible = ((pull_window.shared(other) and not plan["world"])
+                          or (pull_window.shared(job) and not other["world"] and "plan" in other))
+            if not compatible:
+                return None, "exclusive world conflict with " + other.get("id", "legacy hold")
         occupied.update(other["locks"])
-    if plan["kind"] == "node" and "driver:local-node" in occupied:
+    if plan["kind"] in ("node", "protocol") and "driver:local-node" in occupied:
         return None, "legacy driver hold"
     if locks & occupied:
         return None, "busy " + ", ".join(sorted(locks & occupied))
@@ -293,7 +306,7 @@ def assign(root, state, data):
         require(allocation, why)
         change(job, "assigned", **allocation, tester=actor, attempt=secrets.token_hex(16),
                world=job["plan"]["world"], deadline=state["now"] + TTL,
-               baseline=service.baseline(state["setup"]), realm=state.get("realm") if
+               baseline=service.baseline(accepted(state, job["plan"])), realm=state.get("realm") if
                job["plan"]["kind"] in service.PLAY else None, switches=[],
                started=None, report=None, node_started=False, driver_active=False, reason="")
         if "window" in job["plan"]:
@@ -304,8 +317,11 @@ def assign(root, state, data):
 
 def check_current(root, state, job):
     require(offline(job) or job["epoch"] == state["epoch"], "Setup changed, renew readiness")
-    if job["plan"]["kind"] in service.PLAY:
+    if job["plan"]["kind"] in service.PLAY | {"health"}:
         verify(root, state["realm"]["receipt"], {"evidence"})
+        if "window" not in job["plan"] and job.get("active_build"):
+            require(job["active_build"] == service.baseline(state["realm"]),
+                    "Active build or scene set changed, renew readiness")
     require(validate_plan(root, state, job, job["plan"]) == job["node_digest"], "Stale Node plan")
     for dep in job["plan"]["depends"]:
         other = state["jobs"][dep]
@@ -419,6 +435,8 @@ def process(root, con, state, actor, action, key, data, expected, attempt, reaso
         return answer
     if action == "status":
         return {"realm": state.get("realm"), "healthy": service.healthy(state),
+                "change_blockers": {j["id"]: pull_window.blockers(state,j)
+                                    for j in active(state) if "window" in j["plan"]},
                 "fault": state.get("fault"), "paused": state["paused"], "epoch": state["epoch"], "holds": state["holds"],
                 "manifest": state["manifest"], "jobs": [
                     {k: j[k] for k in ("id", "version", "status", "requester", "reason", "tester",
@@ -464,6 +482,7 @@ def process(root, con, state, actor, action, key, data, expected, attempt, reaso
         return jobs[key]
     if action == "assign":
         offers = assign(root, state, data)
+        pull_window.protect_overlap(con, state)
         for who, offer in offers.items():
             audit(con,actor,"offer",offer["id"],dict(offer,tester=who))
         return offers
@@ -474,9 +493,9 @@ def process(root, con, state, actor, action, key, data, expected, attempt, reaso
                 and (namespaced(data["locks"], state) or data["world"]), "Invalid or duplicate hold")
         state["holds"][key] = dict(data, nonce=secrets.token_hex(16), reason=message(data["reason"]))
         for other in active(state):
-            if ((not offline(other) and (data["world"] or other["world"]))
+            if ((not offline(other) and (data["world"] or (other["world"] and not pull_window.shared(other))))
                     or set(other["locks"]) & set(data["locks"])
-                    or (other["plan"]["kind"] == "node" and "driver:local-node" in data["locks"])):
+                    or (other["plan"]["kind"] in ("node", "protocol") and "driver:local-node" in data["locks"])):
                 change(other, "quarantined", reason="Overlapping legacy hold")
         return state["holds"][key]
     if action in ("hold-proof", "unhold"):
@@ -603,6 +622,10 @@ def process(root, con, state, actor, action, key, data, expected, attempt, reaso
         if job.get("history") and job["history"][-1].get("plan",{}).get("kind") == "health":
             require(data["kind"] == "health", "Renewals cannot change a health case into another operation")
         node_digest = validate_plan(root, state, job, data)
+        if "window" not in data and data["kind"] in service.PLAY | {"health"}:
+            job["active_build"] = service.baseline(state["realm"])
+        else:
+            job.pop("active_build", None)
         change(job, "ready", reason="", epoch=state["epoch"], plan=data, node_digest=node_digest)
     elif action in ("start", "heartbeat", "finish", "abandon", "node-launch", "node-check", "node-738", "fault", "inspect-service",
                     "switch", "refresh"):
@@ -701,9 +724,9 @@ def process(root, con, state, actor, action, key, data, expected, attempt, reaso
                     "Mismatched or repeated Node invocation")
             job.update(node_started=not admitting, admitting=admitting, driver_active=True,
                        driver_owner=owner, node_passed=False)
-            group = fingerprint([state["root"], state["inode"], state["epoch"], job["baseline"],
+            group = fingerprint([state["root"], state["inode"], state["epoch"], service.baseline(job["realm"]),
                                  job["realm"]["generation"], hex_digest(data["engine"])])
-            return dict(group=group, attempt=attempt, world=job["world"], locks=job["locks"],
+            return dict(group=group, attempt=attempt, world=job["world"] and not pull_window.shared(job), locks=job["locks"],
                         generation=job["realm"]["generation"])
         elif action == "abandon":
             change(job, "quarantined", reason=message(reason))
@@ -762,8 +785,13 @@ def process(root, con, state, actor, action, key, data, expected, attempt, reaso
             service.accept(root, state, job)
         if job["plan"]["kind"] in service.SERVICE and report["outcome"] == "pass":
             if job["plan"]["kind"] == "health":
-                state["realm"] = service.proof(root, state, job, report["evidence"], refresh=True, review=True)
-                state["fault"] = None
+                require(not any(j.get("pending") for j in active(state))
+                        and job["epoch"] == state["epoch"]
+                        and job["baseline"] == service.baseline(state["realm"]), "Service transition or changed build")
+                sample = service.proof(root, state, job, report["evidence"], refresh=True, review=True)
+                if sample["observed"] >= state["realm"]["observed"]:
+                    state["realm"] = sample
+                    state["fault"] = None
             else:
                 service.accept(root, state, job)
         change(job, "collected", review=message(reason))

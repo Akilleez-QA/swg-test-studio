@@ -129,7 +129,7 @@ class Sandbox:
         cleanup = dict.fromkeys(RELEASE, True)
         cleanup["leases_clear"] = clean
         fields = dict(id=job["id"], attempt=attempt, tester=actor, bindings=job["bindings"],
-                      build=setup()["build"], cleanup=cleanup)
+                      build=job["baseline"]["build"], cleanup=cleanup)
         release = self.file(prefix+".json", dict(**fields, observations="Synthetic release " + attempt))
         evidence = self.file(prefix+".md", "Synthetic observation " + attempt + outcome)
         return dict(**fields, evidence=evidence, release=release, outcome=outcome,
