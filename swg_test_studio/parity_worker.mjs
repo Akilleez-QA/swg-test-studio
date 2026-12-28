@@ -17,7 +17,14 @@ let started = false, ended = false, stopping = false, failed = false
 let world, phase, expected, count, socket, challenge, pending, leaving = false
 const used = new Set()
 const phases = ['connecting', 'authorizing', 'selecting', 'loading', 'ready']
-let step = 0, game, checking = false
+let step = 0, game, checking = false, allow
+function authorizeExamine() {
+  return new Promise(resolve => {
+    const timer = setTimeout(() => { allow = undefined; resolve(false) }, 4000)
+    allow = () => { clearTimeout(timer); allow = undefined; resolve(true) }
+    mark('examine_gate')
+  })
+}
 
 function leave() {
   stopping = true
@@ -201,7 +208,9 @@ input.on('line', line => {
     } else if (game && !stopping && phase === 'ready' && !challenge && !checking && line === 'interact') {
       check(game.authorized)
       checking = true
-      game.run().then(result => { if (!stopping) mark('interaction', result) }).catch(fail)
+      game.run(authorizeExamine).then(result => { if (!stopping) mark('interaction', result) }).catch(fail)
+    } else if (allow && !stopping && phase === 'ready' && line === 'examine738') {
+      allow()
     } else if (game?.step && !stopping && phase === 'ready' && !challenge && line.startsWith('step ')) {
       mark('step', game.step(JSON.parse(line.slice(5))))
     } else if (game && !stopping && phase === 'ready' && line === 'verify') {

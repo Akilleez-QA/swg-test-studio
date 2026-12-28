@@ -101,6 +101,20 @@ def enter(path, owner, grant, profiles, tasks):
         persist(path, book)
 
 
+def extend_item(path, owner, attempt, item, inventory):
+    """Keep the fresh object's exact private locks through this member's release."""
+    keys = {fingerprint(["object", value]) for value in (item, inventory)}
+    with gate(path):
+        book = manifest(path)
+        current = book["members"].get(owner["operation"])
+        require(current and current["owner"] == owner and current["attempt"] == attempt,
+                "Lost exact realm membership")
+        require(len(keys) == 2 and all(keys.isdisjoint(m["private"]) for m in book["members"].values()),
+                "Item or inventory already reserved")
+        current["private"] = sorted(keys.union(current["private"]))
+        persist(path, book)
+
+
 def leave(path, owner, attempt, *, recovery=False):
     with gate(path):
         if recovery and not path.exists():

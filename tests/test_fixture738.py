@@ -52,7 +52,7 @@ class FixtureTests(unittest.TestCase):
         s.call("W1","ready",CASE,expected=str(next_job["version"]),data=doc)
         return s.take("W8")
 
-    def session(self):
+    def session(self, node=None):
         from unittest.mock import patch
         from swg_test_studio import fixture738
         from swg_test_studio.pull_board import sha
@@ -66,7 +66,7 @@ class FixtureTests(unittest.TestCase):
             report_sha256=done["report_sha256"],requester="W3",scope="Prepare private code only",authority="Mock"))
         blocked=s.call("W1","advance",CASE,expected=str(ack["version"]),data=record,reason="Prepare")
         s.call("W1","authorize",data=dict(actor="W8",fingerprint=sha((s.keys/"W8").read_bytes()),
-               capabilities=["preflight","prepare738","manual","fixture738"],slots=["alpha"],surfaces=[],
+               capabilities=["preflight","prepare738","manual","fixture738","node"],slots=["alpha"],surfaces=[],
                authorization=s.file("approvals/active.md","Synthetic single owner")))
         s.call("W1","ready",CASE,expected=str(blocked["version"]),data=dict(self.j["plan"],requires=["prepare738"]))
         prep=s.take("W8")
@@ -95,7 +95,7 @@ public class base_player {
         self.assertIn("children!=null && children.length==0",code)
         self.assertNotIn("synthetic1",code)
         self.assertNotIn("@OWNER@",code)
-        self.actor=self.advance(prep,kind="manual",requires=["fixture738"],generation=s.call("W1","status")[
+        self.actor=self.advance(prep,kind="node" if node else "manual",node=node,requires=["fixture738"],generation=s.call("W1","status")[
              "realm"]["generation"],roles={"fresh":["alpha"]},resources=["bandolier738"],scenes=["tatooine"],
              fixture738=compiled["source"])
         self.spool=self.private/("studio738-"+compiled["scope"])

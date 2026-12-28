@@ -65,18 +65,25 @@ def prepare_node(path):
     if not isinstance(data, dict):
         raise ValueError("Expected a local Node queue")
     slots = pool_slots(data.pop("clients", DEFAULT_CLIENTS))
+    observation = data.pop("observation", None) if data.get("mode") == "view738" else None
     exact(data, ("schema_version", "backend", "mode", "runs"), "local Node queue")
     mode = data["mode"]
     if (type(data["schema_version"]) is not int or data["schema_version"] != 1
             or data["backend"] != BACKEND or mode not in
-            ("admit", "validate", "visibility", "observe", "gameplay", "actions")):
+            ("admit", "validate", "visibility", "observe", "gameplay", "actions", "view738")):
         raise ValueError("Expected an explicit local-parity-node v1 queue")
     if mode in ("validate", "visibility") and (slots != SLOTS or data != template(visibility=mode == "visibility")):
         raise ValueError("The legacy four-client diagnostic cannot change its roster")
     if mode == "admit" and dict(data, clients=list(slots)) != admission(slots):
         raise ValueError("Admission must use the exact named slot or pair")
 
+    if mode == "view738":
+        from .view738 import validate_queue
+        validate_queue(data, slots, observation)
+
     def lookup(name):
+        if mode == "view738":
+            return {"id": name, "roles": ["fresh"]}
         if mode == "admit":
             return {"id": name, "roles": ["actor"] if len(slots) == 1 else ["first", "second"]}
         if name != "observe":
@@ -88,6 +95,8 @@ def prepare_node(path):
     clients = client_pool(env, len(slots))
     playing = data["mode"] in ("gameplay", "actions")
     jobs = queue_jobs(data["runs"], clients, gameplay.lookup if playing else lookup)
+    if mode == "view738":
+        jobs[0].update(case=gameplay.BANDOLIER, observation=observation)
     if mode == "admit":
         jobs[0]["case"] = "admit"
     if playing:
@@ -230,7 +239,7 @@ def operator(queue, path):
                 approved[a].get("partner") == b and approved[b].get("partner") == a and
                 approved[a]["operation"] == approved[b]["operation"]]
         permit["expires"] = min(permit["expires"], *(r["expires"] for r in approved.values()))
-    elif mode not in ("admit", "validate", "visibility"):
+    elif mode not in ("admit", "validate", "visibility", "view738"):
         receipt = read_json(private(proof))
         if receipt.get("binding") != binding:
             raise ValueError("This build and roster require a successful validation of the exact pool")
@@ -329,7 +338,7 @@ class Peer:
                     raise BrokenBarrierError()
                 self.window.guard()
                 if time.monotonic() > deadline:
-                    raise TimeoutError("Timed out waiting for " + event)
+                    raise TimeoutError("Timed out waiting for " + str(event))
                 if selector.select(.2):
                     chunk = os.read(self.process.stdout.fileno(), 1024)
                     if not chunk or len(self.buffer) > 4096:
@@ -337,8 +346,8 @@ class Peer:
                     self.buffer += chunk
         line, self.buffer = self.buffer.split(b"\n", 1)
         message = json.loads(line)
-        if message.get("event") != event:
-            raise ValueError("Missing " + event)
+        if message.get("event") not in (event if isinstance(event, tuple) else (event,)):
+            raise ValueError("Missing " + str(event))
         return message
 
     def observe(self, config, team=None):
@@ -676,9 +685,10 @@ def run_peer(job, window, node, library, profiles, emit, *, team=None, role=None
     finally:
         try:
             opts = {"window":window} if team and team.tasks[role].get("kind") == "action" else {}
-            if isinstance(team, SightTeam):
+            if isinstance(team, SightTeam) or getattr(team, "single_session", False):
                 opts = {"window":window}
-            if peer and peer.close() and verify_release(folder, slot, emit, **opts):
+            if (peer and peer.close() and verify_release(folder, slot, emit, **opts)
+                    and (not getattr(team, "single_session", False) or team.restored)):
                 row.update(cleanup_failed=False, released=stamp())
                 write_json(folder / "released.json", {"slot": slot, **row["released"]})
                 (folder / "pending.json").unlink()
@@ -715,14 +725,14 @@ def board_call(action, data):
                    attempt=os.environ["SWG_PULL_ATTEMPT"], data=data)
 
 
-def require_pull_claim(permit, plan, owner, profiles):
+def require_pull_claim(permit, plan, owner, profiles, *, spool=None):
     """Consume the exact started assignment, once, before entering the driver."""
     from .pull_board import fingerprint
     if not os.getenv("SWG_PULL_BOARD") or permit["operator"] != os.getenv("SWG_PULL_ACTOR"):
         raise ValueError("Run Node only from the assigned tester’s started claim")
-    if plan["mode"] != "admit" and set(permit.get("approved_slots", {})) != set(profiles):
+    if plan["mode"] not in ("admit", "view738") and set(permit.get("approved_slots", {})) != set(profiles):
         raise ValueError("Need per-slot admission receipts for this generation")
-    return board_call("node-launch", dict(plan=plan["queue_sha256"], owner=owner,
+    return board_call("node-launch", dict(plan=plan["queue_sha256"], owner=owner, spool=spool,
                       admissions=permit.get("admissions", {}),
                       generations=[v.get("realm_generation") for v in permit.get("approved_slots",{}).values()],
                       profiles={k:fingerprint(v) for k,v in profiles.items()},
@@ -735,7 +745,7 @@ def check_receipt(operation):
 
 
 def check_grant(owner):
-    board_call("node-check", owner)
+    return board_call("node-check", owner)
 
 
 def end_claim(owner, clean, passed=False):
@@ -764,7 +774,13 @@ def run_node(queue, path, workspace, emit):
         # The private one-use permit and persistent lease fence independent
         # attempts. Never recover an interrupted operator window automatically.
         write_json(path.with_name(path.name + ".used"), owner)
-        grant = require_pull_claim(permit, plan, owner, profiles)
+        viewing = plan["mode"] == "view738"
+        if viewing:
+            from .view738 import Observer, spool_pin
+            pin = spool_pin(path.parent, os.environ["SWG_PULL_ATTEMPT"])
+            grant = require_pull_claim(permit, plan, owner, profiles, spool=pin)
+        else:
+            grant = require_pull_claim(permit, plan, owner, profiles)
         try:
             driver_claim.enter(LEASE, owner, grant, profiles,
                                tasks if plan["mode"] in ("gameplay", "actions") else {})
@@ -779,7 +795,12 @@ def run_node(queue, path, workspace, emit):
 
         write_json(root / "owner.json", owner)
         admitting = plan["mode"] == "admit"
-        if "approved_slots" in permit:
+        if viewing:
+            # A single initial connection, no re-login or reusable admission.
+            if generation(profile_set(path.parent, slots), permit["server_sha256"]) != binding:
+                close_grant()
+                raise ValueError("Changed operator or client generation")
+        elif "approved_slots" in permit:
             try:
                 current = profile_set(path.parent, slots)
                 if current != profiles or admissions(path.parent, permit, current) != permit["approved_slots"]:
@@ -816,6 +837,10 @@ def run_node(queue, path, workspace, emit):
 
         def run(job):
             try:
+                if viewing:
+                    observer = Observer(job, window, path.parent, owner, grant, profiles)
+                    return run_team(job, observer.tasks, window, node, permit["web_client"],
+                                    profiles, emit, team=observer)
                 if admitting and len(slots) == 2:
                     views = {role: dict(kind="peer", partnerId=profiles[slots[1-i]]["characterId"])
                              for i, role in enumerate(("first", "second"))}

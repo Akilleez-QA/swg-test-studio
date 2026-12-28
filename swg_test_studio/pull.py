@@ -20,7 +20,7 @@ RELEASE = ("sessions_closed", "saved_or_unchanged", "actors_restored",
            "items_restored", "input_released", "setup_restored", "leases_clear")
 MANAGEMENT = {"review-change", "assign", "idle", "withdraw", "authorize", "configure", "pause", "resume", "ready", "block",
               "collect", "recover", "hold", "unhold", "advance"}
-WORK = {"prepare-738", "fixture-738", "bind-738", "rollback-proof", "begin-change", "end-change", "claim", "start", "heartbeat", "finish", "abandon", "reconcile", "node-launch", "node-ended", "node-proof", "node-check", "fault", "hold-proof", "inspect-service", "refresh", "switch"}
+WORK = {"prepare-738", "fixture-738", "bind-738", "rollback-proof", "begin-change", "end-change", "claim", "start", "heartbeat", "finish", "abandon", "reconcile", "node-launch", "node-ended", "node-proof", "node-check", "node-738", "fault", "hold-proof", "inspect-service", "refresh", "switch"}
 
 
 def message(value):
@@ -158,6 +158,11 @@ def validate_plan(root, state, job, data):
         require(len(plan["runs"]) == 1 and len(plan["clients"]) == len(roles),
                 "One Node job with the exact reserved client count required")
         run = plan["runs"][0]
+        require((plan["mode"] == "view738") == ("fixture738" in data),
+                "The single-session observer requires the approved one-item procedure")
+        if plan["mode"] == "view738":
+            require("admission" not in data and "fixtures" not in data and data["surface"] is None,
+                    "No extra login, fixture list or desktop for the one-session observer")
         require(run["suite"] not in {"bandolier_pair", "deed_pair"},
                 "A passive witness does not justify a second playing client")
         require(not run["exclusive"] or data["world"], "Exclusive Node operation needs a world claim")
@@ -560,7 +565,7 @@ def process(root, con, state, actor, action, key, data, expected, attempt, reaso
             require(data["kind"] == "health", "Renewals cannot change a health case into another operation")
         node_digest = validate_plan(root, state, job, data)
         change(job, "ready", reason="", epoch=state["epoch"], plan=data, node_digest=node_digest)
-    elif action in ("start", "heartbeat", "finish", "abandon", "node-launch", "node-check", "fault", "inspect-service",
+    elif action in ("start", "heartbeat", "finish", "abandon", "node-launch", "node-check", "node-738", "fault", "inspect-service",
                     "switch", "refresh"):
         require(job["status"] in {"claimed", "running"} and actor == job["tester"]
                 and job["attempt"] == attempt, "Stale or foreign claim")
@@ -611,18 +616,30 @@ def process(root, con, state, actor, action, key, data, expected, attempt, reaso
             if job["plan"]["kind"] in service.PLAY and "window" not in job["plan"]:
                 require(service.healthy(state), "Shared readiness lost, stop and verify release")
             job["deadline"] = now + TTL
-        elif action in ("node-launch", "node-check"):
+        elif action in ("node-launch", "node-check", "node-738"):
             check_current(root, state, job)
             require(job["status"] == "running" and not state["paused"] and job["plan"]["kind"] == "node"
                     and service.healthy(state) and job.get("checked")
                     and 0 <= now - job["checked_at"] < service.HEALTH_AGE,
                     "Need current observed Node assignment")
             verify(root, job["checked"], {"evidence"})
-            if action == "node-check":
-                require(job["driver_active"] and job["driver_owner"] == data
-                        and os.getpid() == data["pid"], "Stale Node supervisor")
+            if action in ("node-check", "node-738"):
+                owner = data if action == "node-check" else data["owner"]
+                require(job["driver_active"] and job["driver_owner"] == owner
+                        and os.getpid() == owner["pid"], "Stale Node supervisor")
+                if action == "node-738":
+                    from .view738 import update
+                    return update(job, data, now)
+                if "fixture738" in job["plan"]:
+                    return {"current": True, "observer": job["temporary738"]}
                 return {"current": True}
             owner = data["owner"]
+            if "fixture738" in job["plan"]:
+                context = job.get("temporary738", {})
+                require(state.get("armed738") == attempt and context.get("next") == "issue"
+                        and data.get("spool") == context.get("spool") and data.get("spool")
+                        and context["expiry"] > now*1000 and not data["admissions"],
+                        "Require this attempt’s unused arm in the same private directory")
             conf = state["setup"]
             pre = job["plan"].get("admission")
             admitting = bool(pre and data["plan"] != job["node_digest"])

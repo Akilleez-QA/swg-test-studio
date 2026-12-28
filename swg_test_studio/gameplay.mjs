@@ -1,5 +1,6 @@
 // Exactly one supervised job per connection. The only sends exposed
 // here are the library's menu request and owner-item attribute request.
+import { createHash } from 'node:crypto'
 import { radial } from './radial.mjs'
 import { attributes } from './attributes.mjs'
 import { containment } from './containment.mjs'
@@ -19,13 +20,28 @@ export function interaction(task, actor, EntityIndex) {
   const permitted = () => authorized && Number.isSafeInteger(task.expires) &&
     Date.now() < task.expires * 1000
   const peer = task.kind === 'peer' || witness
-  const id = peer ? task.partnerId : task.itemId
+  const deferred = task.kind === 'view738'
+  let id = peer ? task.partnerId : task.itemId
+  // Never enumerate the index. Only equality against receipt-bound IDs is used.
+  const earlier = new Set()
+  let watching, bag, firstLife
+  const digest = value => createHash('sha256').update(value).digest('hex')
+  function holder() {
+    const owner = objects.get(actor), inventory = objects.get(bag)
+    if (!live(owner) || !live(inventory) || retired.has(actor) || retired.has(bag) ||
+        owner.parent !== '0' || inventory.parent !== actor ||
+        inventory.template !== 'object/tangible/inventory/shared_character_inventory.iff' ||
+        !/^object\/creature\/player\/[a-z0-9_-]+\.iff$/.test(owner.template) ||
+        ![owner.life,inventory.life].every(v => Number.isSafeInteger(v) && v > 0)) return
+    return [owner.life, inventory.life].join('/')
+  }
   let send, start, current, stale = false, used = false, asked = false
   let menu = 'unavailable', examine = 'unavailable', lastSequence
   const retired = new Set()
   let partnerLife, replaced = false, removed = false
 
   function binding() {
+    if (deferred && (!id || !firstLife || holder() !== firstLife)) return
     const owner = objects.get(actor), target = objects.get(id)
     if (!live(owner) || !live(target) || id === actor || retired.has(actor) || retired.has(id)) return
     const life = [owner.life, target.life]
@@ -35,6 +51,11 @@ export function interaction(task, actor, EntityIndex) {
           owner.parent !== '0' || other.parent !== '0' || !position(owner) || !position(other) ||
           Math.hypot(...owner.position.map((v,i) => v - other.position[i])) > 6) return
       life.push(other.life)
+    }
+    if (deferred) {
+      if (target.parent !== bag || target.template !== task.template ||
+          !Number.isSafeInteger(target.life) || target.life <= 0) return
+      return [firstLife,target.life].join('/')
     }
     if (!peer) {
       if (target.template !== task.template || containment(objects, id, actor) !== 'held') return
@@ -70,6 +91,12 @@ export function interaction(task, actor, EntityIndex) {
 
   function receive(event) {
     try {
+      if (deferred) {
+        if (event.type === 'scene' && (watching || firstLife)) stale = true
+        if (event.id && ((!watching && indexed.has(event.type)) ||
+            (!id && ['menu','attributes'].includes(event.type)))) earlier.add(event.id)
+        if (earlier.size > 65536) stale = true
+      }
       if (event.type === 'scene') {
         if (used) stale = true
         objects.clear()
@@ -78,6 +105,7 @@ export function interaction(task, actor, EntityIndex) {
             partnerLife && objects.get(event.id)?.life === partnerLife) removed = true
         if (event.type === 'object' && (!event.present || objects.get(event.id)?.present)) retired.add(event.id)
         objects.apply(event)
+        if (firstLife && holder() !== firstLife) stale = true
         if (start && !stable()) stale = true
       }
       if (stale) return end('invalid')
@@ -119,6 +147,29 @@ export function interaction(task, actor, EntityIndex) {
   return {
     receive,
     authorized,
+    ...(deferred ? {
+      step(message) {
+        const reject = () => { stale = true; return {accepted:false} }
+        if (!permitted() || used || stale || !send || message.attempt !== task.attempt ||
+            message.generation !== task.generation || !/^[a-f0-9]{64}$/.test(message.watch)) return reject()
+        const validId = n => typeof n === 'string' && /^[1-9][0-9]{0,18}$/.test(n) && BigInt(n) < 2n**63n
+        if (message.stage === 'watch' && !watching && !id) {
+          if (!validId(message.bag) || message.bag === actor) return reject()
+          bag = message.bag
+          firstLife = holder()
+          if (!firstLife) return reject()
+          watching = message.watch
+          return {accepted:true}
+        }
+        if (message.stage !== 'bind' || !watching || message.watch !== watching || id ||
+            message.bag !== bag || holder() !== firstLife || !validId(message.item) ||
+            [actor,bag].includes(message.item) || earlier.has(message.item) || retired.has(message.item) ||
+            digest(task.attempt + ':' + message.item) !== message.tag ||
+            !/^[a-f0-9]{64}$/.test(message.before)) return reject()
+        id = message.item
+        return {accepted:true}
+      },
+    } : {}),
     bind(operations) { send = operations },
     stop() { stale = true; end('unavailable') },
     ready() {
@@ -134,13 +185,14 @@ export function interaction(task, actor, EntityIndex) {
       else retired.delete(id)
       replaced = true
     },
-    async run() {
+    async run(authorize) {
       if (!permitted() || used || stale || !send || !(start = binding())) return {menu, examine, passed:false}
       used = true
       if (witness) return {menu, examine, passed:!!stable()}
       lastSequence = task.sequence ?? 1
       menu = await request('menu', () => send.menu(id, lastSequence), 3500)
       if (!peer && stable() && ['enabled','disabled','absent'].includes(menu)) {
+        if (deferred && (!(await authorize?.()) || !stable())) return {menu,examine,passed:false}
         asked = true
         examine = await request('examine', () => { lastSequence = send.examine(id) }, 5500)
       }

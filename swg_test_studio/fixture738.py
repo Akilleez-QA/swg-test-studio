@@ -97,7 +97,7 @@ def prepare(state, worker, job, directory, base, out):
 
 def check_plan(state, job, plan):
     origin=state.get("original738")
-    require(job["id"]==CASE and origin and plan["kind"] in {"manual","gui","protocol"}
+    require(job["id"]==CASE and origin and plan["kind"] in {"manual","gui","protocol","node"}
             and not plan.get("sequence") and plan["roles"]=={"fresh":[origin["slot"]]}
             and plan["scenes"]==["tatooine"] and "fixture738" in plan["requires"]
             and plan.get("designated") and "bandolier738" in plan["resources"]
@@ -173,7 +173,7 @@ def step(root,state,job,folder,action,approval):
     from . import pull_realm
     plan=job["plan"]
     check_plan(state,job,plan)
-    require(action in (*STAGES,"view") and job.get("checked") and pull_realm.healthy(state)
+    require(action in (*STAGES,"view","watch") and job.get("checked") and pull_realm.healthy(state)
             and state["now"]-job["checked_at"]<pull_realm.HEALTH_AGE,"Need current verified service")
     original=state["original738"]
     owner=private_profile(folder,original["slot"])
@@ -182,6 +182,13 @@ def step(root,state,job,folder,action,approval):
     parity.private(folder,directory=True)
     require(root not in folder.resolve().parents and folder.resolve()==folder,"Private spool required")
     now=state["now"]*1000
+    observer = plan["kind"] == "node"
+    if observer:
+        from .view738 import spool_pin
+        pin = spool_pin(folder.parent, job["attempt"])
+        if action != "arm":
+            require(job["driver_active"] and job["temporary738"]["spool"] == pin,
+                    "Use the same active supervisor and private spool")
     if action=="arm":
         require(not state.get("armed738") and not any(folder.iterdir()),"One lifetime, one empty spool")
         doc=proof(root,job,approval,"arm",None,("original_owner","ordinary","scope_verified",
@@ -195,6 +202,14 @@ def step(root,state,job,folder,action,approval):
                                         permits={},proofs=[approval],next="issue",tag=None)
     else:
         context=job["temporary738"]
+        require(now < context["expiry"] and state["armed738"] == job["attempt"],
+                "Expired or replaced temporary fixture")
+        if action == "watch":
+            require(observer and context["next"] == "issue" and not context.get("watch"),
+                    "A fresh pre-issue Node baseline is required")
+            validate_chain(folder,context,owner["characterId"],1,now)
+            context["watch"] = context["records"]["ready"]
+            return dict(stage="watch", ready=context["watch"])
         if action=="view":
             require(context["next"]=="checked" and not context.get("view"),"Wrong observation point")
             validate_chain(folder,context,owner["characterId"],3,now)
@@ -206,6 +221,9 @@ def step(root,state,job,folder,action,approval):
         if action=="inspect":
             context["tag"]=sha((job["attempt"]+":"+item).encode())
         if action=="issue":
+            if observer:
+                require(context.get("watch") and context.get("watching")==job["driver_owner"]["operation"],
+                        "Wait for verified same-connection admission")
             proof(root,job,approval,action,None,("session_matches","initialization_complete","space_verified",
                                                 "active_tables_verified","unchanged_inventory"))
         if action=="checked":
@@ -213,6 +231,11 @@ def step(root,state,job,folder,action,approval):
                                         "no_transfer","no_mutation"))
             require(context.get("view") and doc.get("before")==context["view"],"Verify before inspection")
             require(doc.get("observation") in ("pass","fail","inconclusive","aborted"),"Missing result")
+            if observer:
+                measured = context.get("measurement")
+                require(measured and doc.get("measurement") == fingerprint(measured) and
+                        doc["observation"] in (measured["outcome"], "aborted"),
+                        "Independent review must reference this observation and respect its result")
             context["outcome"]=doc["observation"]
         if action=="remove":
             proof(root,job,approval,action,context["tag"],("exact_new_item","empty_rechecked",
@@ -230,6 +253,8 @@ def step(root,state,job,folder,action,approval):
         require(cutoff-now>=10000, "Insufficient stage time")
         request=" ".join([context["prefix"],session,action,item,baseline,str(cutoff)])
         context["next"]=STAGES[n+1]
+    if observer and action == "arm":
+        context["spool"] = pin
     context["permits"][action]=write_private(folder/(action+".permit"),request.encode("ascii"))
     return dict(stage=action,permit_sha256=context["permits"][action],item_tag=context["tag"],
                 next=context["next"])
@@ -254,6 +279,9 @@ def settlement(root,job,data):
         verify(root,ref,{"evidence"})
     final=proof(root,job,data["evidence"],"settled",current["tag"],
                 ("saved","unloaded","persistence_verified","remaining_state_unchanged"))
+    if job["plan"]["kind"] == "node":
+        require(final.get("measurement") == fingerprint(current["measurement"]),
+                "Missing matching single-session observation digest")
     require(final.get("chain")==current["chain"] and
             (data["outcome"]!="pass" or current["outcome"]=="pass"),
             "Evidence does not support this result")
