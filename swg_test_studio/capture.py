@@ -65,7 +65,7 @@ def _classify(family, data):
 
 
 def review_stream(stream):
-    """W1 attests provenance externally. A consistent receipt cannot certify a ticket."""
+    """The tester attests provenance externally. A consistent receipt cannot certify a ticket."""
     result = {"event": "capture_review", "scope": "offline_evidence_only", "verdict": "invalid"}
     try:
         raw = stream.read(_LIMIT + 1)

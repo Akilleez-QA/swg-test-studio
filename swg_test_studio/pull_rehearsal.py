@@ -51,18 +51,18 @@ class Sandbox:
                 self.inspect(j)
                 self.accept(j)
 
-    def proof(self, j, phase, **overrides):
+    def proof(self, j, sample, **overrides):
         from .pull_board import fingerprint
         from .pull_realm import HEALTH, CHECKS
         values = {k:j[k] for k in ("id", "attempt", "tester")}
         values.update(j["baseline"], instance="c"*64, observed=int(time.time()))
-        if phase == "before":
+        if sample == "before":
             values.update(dict.fromkeys(CHECKS, True), state="stopped")
         else:
             values.update(dict.fromkeys(HEALTH, True), starts=1, started_utc="2026-01-01T00:00:00Z")
             values.update(generation=fingerprint([values["instance"], values["started_utc"]]))
         values.update(overrides)
-        return self.file(f'evidence/{j["attempt"]}/{phase}.json', values)
+        return self.file(f'evidence/{j["attempt"]}/{sample}.json', values)
 
     def inspect(self, j, **kw):
         return self.call(j["tester"], "inspect-service", j["id"], attempt=j["attempt"],

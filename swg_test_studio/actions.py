@@ -96,9 +96,9 @@ def path(value):
 
 
 def bind(job, fixture, permit, profiles, claims):
-    """W1 separately verifies actual loaded data, consent, ownership and isolation."""
+    """The tester separately verifies actual loaded data, consent, ownership and isolation."""
     blank = control(job)
-    require(isinstance(fixture, dict) and fixture.get("approved") is True, "Awaiting W1 action approval")
+    require(isinstance(fixture, dict) and fixture.get("approved") is True, "Awaiting worker action approval")
     exact(fixture, blank, "action fixture")
     require(fixture["dedicated"] is True and fixture["suite"] == blank["suite"] and
             fixture["server_sha256"] == permit["server_sha256"] and sha(fixture["evidence_sha256"]),

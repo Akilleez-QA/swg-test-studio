@@ -1,4 +1,4 @@
-"""Check normalized, independently sourced W1 action and recovery evidence.
+"""Check normalized, independently sourced worker action and recovery evidence.
 
 Callers own provenance, authorization, complete event windows and logout.
 This module has no side effects and cannot authorize any operation.

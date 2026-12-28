@@ -8,6 +8,8 @@ from .store import read_json
 
 OPERATIONS = {
     "key": "out", "pin": "path", "preview": "", "init": "expect", "rehearsal": "",
+    "rollback-proof": "id attempt file", "begin-change": "id attempt file", "end-change": "id attempt file",
+    "review-change": "id attempt expect reason",
     "authorize": "file", "why": "", "fault": "id attempt reason", "inspect-service": "id attempt file", "refresh": "id attempt file", "switch": "id attempt file", "status": "", "audit": "", "show": "id",
     "configure": "file", "pause": "reason", "resume": "file",
     "request": "id expect", "ready": "id expect file", "block": "id expect reason",

@@ -113,7 +113,7 @@ def item_template(case, control):
 
 
 def fixture_template(queue):
-    """Explicitly incomplete until W1 binds private actor and item controls."""
+    """Explicitly incomplete until the tester binds private actor and item controls."""
     fixtures = {}
     for job in queue.jobs:
         if "action" in job:
@@ -179,7 +179,7 @@ def check_item(member, profiles, case, control):
 
 
 def bind_job(job, fixture, permit, profiles, claims):
-    require(isinstance(fixture, dict) and fixture.get("approved") is True, "Awaiting W1 fixture approval")
+    require(isinstance(fixture, dict) and fixture.get("approved") is True, "Awaiting worker fixture approval")
     exact(fixture, ("suite", "approved", "server_sha256", "scene", "evidence_sha256", "source", "members"),
           "gameplay fixture")
     name = job["suite"]["id"]
@@ -188,7 +188,7 @@ def bind_job(job, fixture, permit, profiles, claims):
     require(fixture["source"] == job["source"], "Required case source differs")
     proof = fixture["evidence_sha256"]
     require(isinstance(proof, str) and re.fullmatch("[0-9a-f]{64}", proof) and int(proof, 16),
-            "Provide W1 eligibility and artifact evidence")
+            "Provide worker eligibility and artifact evidence")
     members = fixture["members"]
     exact(members, job["suite"]["roles"], "private roster")
     tasks, bound, items = {}, {}, set()

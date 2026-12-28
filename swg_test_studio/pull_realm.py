@@ -65,12 +65,19 @@ def healthy(state):
                 0 <= state["now"] - realm["observed"] < HEALTH_AGE)
 
 
-def proof(root, state, job, ref, *, before=False, refresh=False, review=False):
+def proof(root, state, job, ref, *, before=False, refresh=False, review=False, rolled_back=False):
     verify(root, ref, {"evidence"})
     require(ref["path"].startswith("evidence/" + job["attempt"] + "/"), "Wrong evidence directory")
     doc = read_json(root / ref["path"])
     kind = job["plan"]["kind"]
-    expected = job["plan"]["target"] if kind == "maintenance" and not before else job["baseline"]
+    expected = (job["plan"]["target"] if kind == "maintenance" and not before and not rolled_back
+                else job["baseline"])
+    if refresh and "window" in job["plan"]:
+        expected = baseline(job["realm"])
+    if rolled_back:
+        require(kind == "maintenance" and doc.get("rollback_verified") is True
+                and doc.get("original_configuration_restored") is True,
+                "Need verified original service restoration")
     require(all(doc.get(k) == v for k, v in expected.items()), "Wrong realm, endpoint, build, setup or scenes")
     require(all(doc.get(k) == job[k] for k in ("id", "attempt", "tester")), "Wrong observer or attempt")
     require(type(doc["observed"]) is int and job["started"] <= doc["observed"] <= state["now"]
@@ -94,7 +101,7 @@ def proof(root, state, job, ref, *, before=False, refresh=False, review=False):
     else:
         decision = job["service_check"]
         require(doc["observed"] >= decision["observed"], "Readiness predates inspection")
-        if kind == "maintenance":
+        if kind == "maintenance" and not rolled_back:
             require(doc.get("verified_target") is True and doc.get("rollback_available") is True,
                     "Verify maintenance result and continued rollback coverage")
         if kind == "startup":
@@ -123,7 +130,8 @@ def inspect_service(root, state, job, ref):
 
 def accept(root, state, job):
     verify(root, job["inspection"], {"evidence"})
-    realm = proof(root, state, job, job["report"]["evidence"], review=True)
+    realm = proof(root, state, job, job["report"]["evidence"], review=True,
+                  rolled_back=job["report"]["outcome"] == "partial")
     state.update(realm=realm, fault=None)
     if job["plan"]["kind"] == "maintenance":
         state["setup"].update(baseline(realm))

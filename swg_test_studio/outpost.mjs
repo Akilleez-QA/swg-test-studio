@@ -13,7 +13,7 @@ const roles = new Map([
 
 const header = ['sample', 'scene', 'registrySha256', 'marker', 'authoritative', 'current', 'complete'];
 const mobile = ['sample', 'id', 'spawnedBy', 'profile', 'template', 'level', 'dead', 'incapacitated'];
-const maxMobiles = 1200; // Input bound only. W1 must certify coverage independently.
+const maxMobiles = 1200; // Input bound only. The tester must certify coverage independently.
 
 function record(value, fields) {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
@@ -47,7 +47,7 @@ function validMobile(row) {
     typeof row.dead === 'boolean' && typeof row.incapacitated === 'boolean';
 }
 
-// One private W1 receipt: header, then all relevant current server mobiles.
+// One private worker receipt: header, then all relevant current server mobiles.
 // sample binds attempt + tick. A null owner is unresolved, never an ordinary NPC.
 // Neither receipt provenance nor event activation can be inferred from this list.
 export function classifyOutpost(rows) {

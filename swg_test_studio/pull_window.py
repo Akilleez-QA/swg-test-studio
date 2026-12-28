@@ -1,0 +1,156 @@
+"""One held outpost replay, covering staging, one real reload and restoration.
+
+The worker performs the approved procedure. The queue checks authority,
+observations and transitions. No launch commands or game messages are produced.
+"""
+from . import pull_realm as service
+from .model import exact
+from .pull_board import fingerprint, hex_digest, require, verify
+from .store import read_json
+
+CASE = "W5-1185-outpost"
+STEPS = ("stage", "reload", "restore")
+
+
+def validate(root, state, job, plan):
+    require(job["id"] == CASE and plan["kind"] in {"manual", "gui"} and plan.get("sequence")
+            and plan.get("designated") and plan["world"] and state.get("realm")
+            and plan.get("generation") == job.get("initial_generation", state["realm"]["generation"]),
+            "Only the authorized, named sequential outpost assignment can hold a window")
+    window = plan["window"]
+    exact(window, ("target", "approval", "rollback", "registry"), "outpost window")
+    for key, group in (("approval", "approvals"), ("rollback", "procedures")):
+        verify(root, window[key], {group})
+    target = window["target"]
+    exact(target, service.BASE, "window target")
+    service.validate_setup(target)
+    hex_digest(window["registry"])
+    require(target["realm"] == state["setup"]["realm"]
+            and {"tatooine", "endor"} == set(plan["scenes"]) <= set(target["scenes"]),
+            "Require both approved scenes on the original service")
+    require(len(plan["roles"]) == 1, "Sequential control requires one playing role")
+
+
+def initialise(job):
+    job.update(initial_generation=job["realm"]["generation"], phase="stage", transitions=[],
+               pending=None, checked=None, interrupted=False)
+
+
+def observed(root, state, job, ref):
+    verify(root, ref, {"evidence"})
+    require(ref["path"].startswith("evidence/" + job["attempt"] + "/"), "Wrong evidence directory")
+    doc = read_json(root / ref["path"])
+    require(all(doc.get(k) == job[k] for k in ("id", "attempt", "tester"))
+            and doc["phase"] == job["phase"] and doc["instance"] == state["instance"]
+            and type(doc["observed"]) is int and job["started"] <= doc["observed"] <= state["now"]
+            and state["now"] - doc["observed"] < service.HEALTH_AGE,
+            "Stale or unrelated window proof")
+    return doc
+
+
+def before(root, state, job, ref):
+    """A fresh authorization is required for each operation, including rollback."""
+    doc = observed(root, state, job, ref)
+    stage = job["phase"]
+    require(stage in STEPS and not job["pending"] and not state.get("fault"),
+            "Transition already issued or uncertain")
+    require(doc["generation"] == state["realm"]["generation"] and
+            all(doc.get(k) is True for k in (*service.CHECKS, "drained", "rollback_verified",
+                                            "actors_ordinary", "sessions_closed")),
+            "Verify effective generation, rollback, ordinary state and full drain")
+    early = doc.get("rollback_only") is True
+    if stage != "stage":
+        require(job.get("checked") or early, "Verify playable phase before requesting its next transition")
+        require(doc.get("switch_count") == len(job["switches"]) and
+                doc.get("bindings") == job["bindings"], "Wrong sequential actor or step")
+    require(not early or stage == "reload", "Early rollback only from staged service")
+    action = "restore" if early else stage
+    job.update(checked=None, interrupted=early, pending=dict(action=action, before=ref,
+               previous=doc["generation"], issued=state["now"]))
+    state["fault"] = "Exclusive service transition in progress"
+    return dict(action=action, previous=doc["generation"], attempt=job["attempt"],
+                target=target(job, action), retained=True)
+
+
+def target(job, action):
+    return job["baseline"] if action == "restore" else job["plan"]["window"]["target"]
+
+
+def after(root, state, job, ref):
+    pending = job["pending"]
+    require(pending and "after" not in pending, "No pending transition or proof already submitted")
+    doc = observed(root, state, job, ref)
+    action = pending["action"]
+    require(doc.get("action") == action and doc["previous"] == pending["previous"]
+            and doc["observed"] >= pending["issued"], "Wrong transition evidence")
+    require(all(doc.get(k) == v for k,v in target(job,action).items()) and
+            all(doc.get(k) is True for k in (*service.HEALTH, "local_only", "guards_checked")),
+            "Unexpected effective service, flags, health or scenes")
+    stamp = doc["started_utc"]
+    require(isinstance(stamp,str) and stamp.strip()
+            and doc["generation"] == fingerprint([state["instance"],stamp])
+            and doc["generation"] not in {job["initial_generation"],
+                *(t["generation"] for t in job["transitions"])},
+            "Need a genuinely new, non-replayed process generation")
+    if action == "restore":
+        require(doc.get("original_configuration_restored") is True
+                and doc.get("prior_absences_restored") is True and doc.get("event_clear") is True,
+                "Unverified rollback or event state")
+    else:
+        require(doc["registry"] == job["plan"]["window"]["registry"]
+                and doc.get("effective_read") is True and doc.get("callbacks_checked") is True,
+                "Need actual resolved registry read and callback safeguards")
+    pending.update(after=ref, generation=doc["generation"], observed=doc["observed"])
+    return {"action": action, "review_sha256": ref["sha256"], "retained": True}
+
+
+def review(root, state, job, digest, reason):
+    pending = job["pending"]
+    require(pending and pending.get("after",{}).get("sha256") == digest, "Review exact worker proof")
+    for label in ("before", "after"):
+        verify(root, pending[label], {"evidence"})
+    require(state["realm"]["generation"] == pending["previous"], "Generation changed during review")
+    action = pending["action"]
+    realm = dict(target(job, action), generation=pending["generation"], instance=state["instance"],
+                 observed=pending["observed"], receipt=pending["after"])
+    job["transitions"].append(dict(pending,review=reason))
+    job.update(pending=None, realm=realm, phase={"stage":"reload","reload":"restore","restore":"done"}[action])
+    state.update(realm=realm, fault=None)
+    if action == "restore":
+        state["epoch"] += 1
+        job["epoch"] = state["epoch"]
+    return dict(phase=job["phase"], retained=True, generation=realm["generation"])
+
+
+def complete(root, job, outcome):
+    if outcome in ("blocked", "aborted") and not job["pending"] and not job["transitions"]:
+        return
+    require(job["phase"] == "done" and not job["pending"], "Continuous hold until baseline verified")
+    if outcome == "pass":
+        require(not job["interrupted"] and [r["action"] for r in job["transitions"]] == list(STEPS)
+                and job["switches"], "Incomplete replay cannot pass")
+    for row in job["transitions"]:
+        for key in ("before", "after"):
+            verify(root,row[key],{"evidence"})
+
+
+def rollback_record(root, state, job, ref):
+    """Accept only independently verified, already performed rollback after an interruption.
+
+    This path cannot authorize a new service operation, login or replay.
+    """
+    require(job["status"] == "quarantined" and job["phase"] != "done"
+            and (job["transitions"] or job["pending"]), "No interrupted maintenance to reconcile")
+    doc = observed(root, state, job, ref)
+    require(all(doc.get(k) == v for k,v in job["baseline"].items())
+            and all(doc.get(k) is True for k in (*service.HEALTH, *service.CHECKS, "rollback_verified",
+                "original_configuration_restored", "prior_absences_restored", "event_clear",
+                "actors_ordinary", "sessions_closed", "drained", "guards_checked")),
+            "Independent restoration of the complete original baseline required")
+    require(doc["generation"] == fingerprint([state["instance"],doc["started_utc"]])
+            and isinstance(doc["started_utc"], str) and doc["started_utc"].strip(),
+            "Wrong recovered service identity")
+    job.update(rollback_proof=ref, recovered_realm=dict(job["baseline"], generation=doc["generation"],
+               observed=doc["observed"], receipt=ref, instance=state["instance"]))
+    state["fault"] = "Interrupted window restoration awaits W1 review"
+    return dict(review_sha256=ref["sha256"], retained=True)

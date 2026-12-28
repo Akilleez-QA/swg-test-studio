@@ -2,6 +2,7 @@
 import argparse
 import json
 import os
+from os import getenv
 from pathlib import Path
 import subprocess
 import sys
@@ -159,6 +160,18 @@ def main(argv=None):
         except (Exception, KeyboardInterrupt) as exc:
             emit({"event": "error", "error": type(exc).__name__ + ": " + str(exc)})
             return 130 if isinstance(exc, KeyboardInterrupt) else 1
+    if getenv("SWG_PULL_BOARD"):
+        # The board uses one already running service. The independent desktop
+        # and Stage 5 lifecycle commands are outside that operational scope.
+        restricted = {None, "gui", "run", "run-selected", "run-batch", "run-queue", "record-start",
+                      "record-stop", "docker-check", "test-servers", "register-test-server", "select-source"}
+        if args.command in restricted:
+            emit({"event": "error", "error": "Shared board forbids independent runtime operations"})
+            return 1
+        if getenv("SWG_PULL_ACTOR") == "W1" and args.command in {
+                "run-node", "confirm-node", "surface-once", "action-evidence", "action-pending"}:
+            emit({"event": "error", "error": "Manager cannot execute a test or supply worker evidence"})
+            return 1
     if args.command is None or args.command == "gui":
         from .gui import launch
         launch(args.workspace, args.collection)

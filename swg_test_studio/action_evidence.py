@@ -1,4 +1,4 @@
-"""Private W1 evidence inbox. No client, log scraping, auto-approval or game access."""
+"""Private worker evidence inbox. No client, log scraping, auto-approval or game access."""
 import os
 import secrets
 
@@ -73,7 +73,7 @@ def challenges(root):
 
 def match(row, entry):
     tag, expected, ask, dest = entry
-    exact(row, (*ENVELOPE, "build", "roles", "kind", "case", "data", "evidence_sha256"), "W1 evidence")
+    exact(row, (*ENVELOPE, "build", "roles", "kind", "case", "data", "evidence_sha256"), "worker evidence")
     require(all(action_guard._same(row[k],tag[k]) for k in ENVELOPE)
             and all(action_guard._same(row[k],expected[k]) for k in ("build","roles","kind","case"))
             and actions.sha(row["evidence_sha256"]), "Different action or missing proof")
@@ -115,7 +115,7 @@ def match(row, entry):
         result["nonce"] = tag["nonce"]
     else:
         require(action_guard._same(data,ask["state"]), "Independent observation differs")
-        # Use only data from W1 for the observed portion. Ask supplies the
+        # Use only data from the tester for the observed portion. Ask supplies the
         # envelope and original baseline binding, never the measured state.
         result = dict(ask,state=data)
     return dict(result,evidence_sha256=row["evidence_sha256"])

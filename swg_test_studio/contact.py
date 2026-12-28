@@ -1,6 +1,6 @@
 """SWG-941: classify one isolated nonlethal server receipt. No I/O or live verdict.
 
-The caller authenticates the W1 receipt and scopes every event to one build and
+The caller authenticates the worker receipt and scopes every event to one build and
 attempt. Strings are opaque aliases. Missing observations must never be filled
 from client state, neighboring frames, or defaults. See Gameplay2-W9.md.
 """

@@ -9,7 +9,7 @@ import secrets
 import os
 
 from .model import exact
-from . import pull_realm as service
+from . import pull_realm as service, pull_window
 from .pull_board import (HELD, MANAGER, TESTERS, audit, case_name, fingerprint,
                          hex_digest, identity, name, pinned, require, transaction, verify)
 from .store import read_json
@@ -18,9 +18,9 @@ TTL = 900
 MODES = service.OFFLINE | service.SERVICE | service.PLAY
 RELEASE = ("sessions_closed", "saved_or_unchanged", "actors_restored",
            "items_restored", "input_released", "setup_restored", "leases_clear")
-MANAGEMENT = {"assign", "idle", "withdraw", "authorize", "configure", "pause", "resume", "ready", "block",
+MANAGEMENT = {"review-change", "assign", "idle", "withdraw", "authorize", "configure", "pause", "resume", "ready", "block",
               "collect", "recover", "hold", "unhold", "advance"}
-WORK = {"claim", "start", "heartbeat", "finish", "abandon", "reconcile", "node-launch", "node-ended", "node-proof", "node-check", "fault", "hold-proof", "inspect-service", "refresh", "switch"}
+WORK = {"rollback-proof", "begin-change", "end-change", "claim", "start", "heartbeat", "finish", "abandon", "reconcile", "node-launch", "node-ended", "node-proof", "node-check", "fault", "hold-proof", "inspect-service", "refresh", "switch"}
 
 
 def message(value):
@@ -99,7 +99,7 @@ def member_ok(root, state, actor):
 
 
 def validate_plan(root, state, job, data):
-    extras = {"interaction", "necessity", "sequence", "generation", "scenes", "target", "designated", "fixtures", "rollback", "approval", "admission"}
+    extras = {"interaction", "necessity", "sequence", "generation", "scenes", "target", "designated", "fixtures", "rollback", "approval", "admission", "window"}
     exact(data, ("procedure", "setup", "kind", "roles", "requires", "resources", "surface",
                  "world", "depends", "expires", "node", *(extras & set(data))), "procedure plan")
     conf = state["setup"]
@@ -115,7 +115,10 @@ def validate_plan(root, state, job, data):
     require(all(k in state["jobs"] and k != job["id"] for k in data["depends"]), "Bad dependency")
     roles = data["roles"]
     require(isinstance(roles, dict), "Expected role choices")
-    service.check_plan(state, job, data)
+    if "window" in data:
+        pull_window.validate(root, state, job, data)
+    else:
+        service.check_plan(state, job, data)
     if data["kind"] == "maintenance":
         verify(root, data["rollback"], {"procedures"})
         verify(root, data["approval"], {"approvals"})
@@ -185,6 +188,8 @@ def match(state, worker, job):
     needed = {plan["kind"], *plan["requires"]}
     if plan.get("designated", worker["actor"]) != worker["actor"]:
         return None, "reserved for designated worker"
+    if "window" in plan:
+        needed.add("maintenance")
     if plan["kind"] in service.PLAY:
         if not service.healthy(state):
             return None, state.get("fault") or "shared generation health expired"
@@ -200,10 +205,6 @@ def match(state, worker, job):
     missing = needed.difference(worker["capabilities"])
     if missing:
         return None, "requires " + ", ".join(sorted(missing))
-    for dep in plan["depends"]:
-        other = state["jobs"][dep]
-        if other["status"] not in {"collected", "acknowledged"} or other["report"]["outcome"] != "pass":
-            return None, "requires collected pass for " + dep
     if plan["kind"] in service.SERVICE and any(j["status"] == "submitted" and
             j["plan"]["kind"] in service.SERVICE for j in state["jobs"].values()):
         return None, "pending shared service review"
@@ -277,6 +278,8 @@ def assign(root, state, data):
                baseline=service.baseline(state["setup"]), realm=state.get("realm") if
                job["plan"]["kind"] in service.PLAY else None, switches=[],
                started=None, report=None, node_started=False, driver_active=False, reason="")
+        if "window" in job["plan"]:
+            pull_window.initialise(job)
         offers[actor] = {k:job[k] for k in ("id", "attempt", "deadline", "bindings", "version")}
     return offers
 
@@ -286,6 +289,12 @@ def check_current(root, state, job):
     if job["plan"]["kind"] in service.PLAY:
         verify(root, state["realm"]["receipt"], {"evidence"})
     require(validate_plan(root, state, job, job["plan"]) == job["node_digest"], "Stale Node plan")
+    for dep in job["plan"]["depends"]:
+        other = state["jobs"][dep]
+        require(other["status"] in {"collected", "acknowledged"} and other["report"]["outcome"] == "pass",
+                "requires collected pass for " + dep)
+        verify(root, other["report"]["evidence"], {"evidence"})
+        verify(root, other["report"]["release"], {"evidence"})
 
 
 def validate_result(root, state, job, data, actor, recovery=False):
@@ -298,7 +307,9 @@ def validate_result(root, state, job, data, actor, recovery=False):
             "Invalid result")
     message(data["summary"])
     message(data["limits"])
-    if job["plan"]["kind"] in service.PLAY and data["outcome"] == "pass":
+    if "window" in job["plan"] and not recovery:
+        pull_window.complete(root, job, data["outcome"])
+    elif job["plan"]["kind"] in service.PLAY and data["outcome"] == "pass":
         require(job.get("checked"), "No fresh shared generation observation")
         verify(root, job["checked"], {"evidence"})
         if job["plan"].get("sequence"):
@@ -424,7 +435,9 @@ def process(root, con, state, actor, action, key, data, expected, attempt, reaso
                 and (namespaced(data["locks"], state) or data["world"]), "Invalid or duplicate hold")
         state["holds"][key] = dict(data, nonce=secrets.token_hex(16), reason=message(data["reason"]))
         for other in active(state):
-            if (not offline(other) and (data["world"] or other["world"])) or set(other["locks"]) & set(data["locks"]):
+            if ((not offline(other) and (data["world"] or other["world"]))
+                    or set(other["locks"]) & set(data["locks"])
+                    or (other["plan"]["kind"] == "node" and "driver:local-node" in data["locks"])):
                 change(other, "quarantined", reason="Overlapping legacy hold")
         return state["holds"][key]
     if action in ("hold-proof", "unhold"):
@@ -447,6 +460,20 @@ def process(root, con, state, actor, action, key, data, expected, attempt, reaso
     job = jobs[key]
     if action == "show":
         return job
+    if action == "rollback-proof":
+        require("window" in job["plan"] and job["attempt"] == attempt and actor == job["tester"],
+                "Only the named tester may attest this restoration")
+        return pull_window.rollback_record(root,state,job,data)
+    if action in ("begin-change", "end-change", "review-change"):
+        require(job["status"] == "running" and job["attempt"] == attempt and
+                "window" in job["plan"], "Require one current held window")
+        check_current(root, state, job)
+        if action == "review-change":
+            return pull_window.review(root,state,job,expected,message(reason))
+        require(actor == job["tester"] and not state["paused"], "Only the assigned tester may transition")
+        if action == "begin-change":
+            return pull_window.before(root,state,job,data)
+        return pull_window.after(root,state,job,data)
     if action == "node-proof":
         require(job["status"] in ("running", "quarantined") and job["tester"] == actor
                 and job["attempt"] == attempt and job["driver_active"]
@@ -482,6 +509,8 @@ def process(root, con, state, actor, action, key, data, expected, attempt, reaso
         require(job["status"] in {"blocked", "ready", "claimed", "running"}, "Cannot block completed work")
         change(job, "quarantined" if job["status"] in HELD else "blocked", reason=message(reason))
     elif action == "advance":
+        require(not ("window" in job["plan"] and (job.get("transitions") or job.get("pending"))),
+                "Never repeat a spent or uncertain activation")
         require(job["status"] == "acknowledged" and (job["plan"]["kind"] in service.OFFLINE | {"health"}
                 or job["report"]["outcome"] in ("blocked", "aborted", "partial")),
                 "Only acknowledged prerequisites or unresolved work can advance")
@@ -500,7 +529,8 @@ def process(root, con, state, actor, action, key, data, expected, attempt, reaso
                                    switches=job.get("switches", []), checked=job.get("checked")))
         for field in ("attempt", "report", "tester", "started", "deadline", "bindings",
                       "report_sha256", "plan", "review", "recovery", "service_check", "inspection", "checked",
-                      "driver_owner", "node_passed", "node_digest", "admitting", "admitted", "switches", "locks", "world"):
+                      "driver_owner", "node_passed", "node_digest", "admitting", "admitted", "phase", "pending", "initial_generation",
+                      "transitions", "interrupted", "rollback_proof", "recovered_realm", "switches", "locks", "world"):
             job.pop(field, None)
         change(job, "blocked", reason=message(reason), amendment=data)
     elif action == "ready":
@@ -524,6 +554,9 @@ def process(root, con, state, actor, action, key, data, expected, attempt, reaso
             check_current(root, state, job)
             if action == "inspect-service":
                 return service.inspect_service(root, state, job, data)
+            if "window" in job["plan"]:
+                require(not job["pending"] and job["phase"] in ("reload","restore"),
+                        "No login before staging, during a transition or after restoration")
             if action == "refresh":
                 require(job["realm"] and not state.get("fault"), "Refresh only a known live generation")
                 fresh = service.proof(root, state, job, data, refresh=True)
@@ -554,7 +587,7 @@ def process(root, con, state, actor, action, key, data, expected, attempt, reaso
         elif action == "heartbeat":
             require(job["status"] == "running", "Job has not started")
             check_current(root, state, job)
-            if job["plan"]["kind"] in service.PLAY:
+            if job["plan"]["kind"] in service.PLAY and "window" not in job["plan"]:
                 require(service.healthy(state), "Shared readiness lost, stop and verify release")
             job["deadline"] = now + TTL
         elif action in ("node-launch", "node-check"):
@@ -601,7 +634,11 @@ def process(root, con, state, actor, action, key, data, expected, attempt, reaso
             require(job["status"] == "running", "Worker must start first")
             require(not job["driver_active"], "Driver still holds this assignment")
             clean = validate_result(root, state, job, data, actor)
+            if data["outcome"] == "partial" and job["plan"]["kind"] == "maintenance":
+                verify(root, job["inspection"], {"evidence"})
+                service.proof(root, state, job, data["evidence"], rolled_back=True)
             if data["outcome"] == "pass":
+                check_current(root, state, job)
                 if job["plan"]["kind"] in service.SERVICE:
                     if job["plan"]["kind"] == "health":
                         service.proof(root, state, job, data["evidence"], refresh=True)
@@ -618,6 +655,11 @@ def process(root, con, state, actor, action, key, data, expected, attempt, reaso
                 ("recovery" in worker["capabilities"] and not any(j["tester"] == actor for j in active(state)))),
                 "Recovery needs the original tester or independent authorized verification")
         require(validate_result(root, state, job, data, actor, recovery=True), "Incomplete recovery")
+        if "window" in job["plan"] and (job["transitions"] or job.get("pending")):
+            if job.get("rollback_proof"):
+                verify(root,job["rollback_proof"],{"evidence"})
+            else:
+                pull_window.complete(root, job, "aborted")
         if job.get("driver_active"):
             from . import driver_claim, parity
             driver_claim.reconcile(parity.LEASE, job)
@@ -626,6 +668,9 @@ def process(root, con, state, actor, action, key, data, expected, attempt, reaso
     elif action == "recover":
         require(job["status"] == "reconciled" and job["attempt"] == attempt,
                 "A worker must verify restoration before recovery")
+        if job.get("rollback_proof"):
+            verify(root,job["rollback_proof"],{"evidence"})
+            state.update(realm=job["recovered_realm"], fault=None, epoch=state["epoch"]+1)
         recovery = job["recovery"]
         validate_result(root, state, job, recovery, recovery["tester"], recovery=True)
         job["history"].append({k: job.get(k) for k in ("attempt", "tester", "report", "recovery")})
@@ -636,6 +681,8 @@ def process(root, con, state, actor, action, key, data, expected, attempt, reaso
         report = job["report"]
         require(validate_result(root, state, job, report, report["tester"],
                                 recovery=report["outcome"] == "aborted"), "Release incomplete")
+        if job["plan"]["kind"] == "maintenance" and report["outcome"] == "partial":
+            service.accept(root, state, job)
         if job["plan"]["kind"] in service.SERVICE and report["outcome"] == "pass":
             if job["plan"]["kind"] == "health":
                 state["realm"] = service.proof(root, state, job, report["evidence"], refresh=True, review=True)

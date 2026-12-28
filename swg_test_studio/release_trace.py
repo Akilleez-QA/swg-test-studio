@@ -1,4 +1,4 @@
-"""Check one complete, normalized W1 server lifecycle. No I/O or slot release."""
+"""Check one complete, normalized worker server lifecycle. No I/O or slot release."""
 
 __all__ = ["released"]
 

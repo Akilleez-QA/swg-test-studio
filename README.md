@@ -16,6 +16,10 @@ explicit clip export and replay passed for cancellation and both shuttle
 directions. A connected-session round trip also passed. Human Windows-client
 recording and visual acceptance remain pending.
 
+## Shared investigation workflow
+
+Use [named worker assignments](PULL.md) for the persistent shared SWG service. W1 coordinates and sends each named tester a specific case. Only the assigned tester runs it. The queue records each result, clean release, manager review and requester acknowledgement. Use the local CLI in a shell configured for that board. The desktop and automatic server lifecycle below are for independent Studio projects. Never use them to start another service for a board case.
+
 ## Start
 
 Python 3.10+ is required. The desktop also needs Tk (included with standard
@@ -207,23 +211,9 @@ name the exact clients instead of specifying a count.
 
 ## Client allocation
 
-Use one character per investigation by default. Reserve one pair for an
-interaction requiring both roles. Before making any exception, the coordinator
-must verify and record in the assignment what a **second simultaneous pair**
-uniquely proves, why a smaller or sequential test cannot establish it, and
-whether existing evidence already covers it. Never repeat an investigation
-to occupy spare slots. Unrelated investigations that each need a pair can
-overlap when compatible. Existing larger Stage 5 suites retain their declared
-role requirements. Check these separately before assigning them.
+Each tester accepts one named assignment. Read-only file preparation and authorized service work use zero playing clients. Use one client by default. Reserve and release two together only if the request describes their interaction and explains why one or sequential players cannot establish the result. Never duplicate a pair. Independent compatible requests can overlap. Sequential actors share one playing slot and require verified release before switching.
 
-One coordinator owns the operator lease. The lease excludes competing
-coordinators and legacy launchers. It does not assign the pool to a job.
-The scheduler reserves only the roles and resources listed on each
-`batch_job_started` event. Keep claims through verified cleanup. A clean
-release permits immediate backfill while unrelated jobs are running.
-A shared input surface, inventory, weapon or exclusive artifact writer
-conflicts with another use of that resource. Actual deployments, restarts,
-database resets and global event changes remain ordered barriers.
+W1 registers, assigns and reviews work without operating the environment. The shared queue protects the generation, setup, actors, items, client files and input devices until verified cleanup. The driver verifies private identity conflicts under the same durable lease. Dirty or abandoned members remain protected. A released tester can start another assignment while peers continue. The single approved service stays running even when idle. Only approved drained maintenance can update it. Separate Stage 5 suites keep their original role and server protection.
 
 ## Local parity Node checks on macOS
 
@@ -253,15 +243,16 @@ Studio queue, Docker and Stage 5 checks are unchanged.
    The original fixed four-client diagnostic manifests remain readable.
    Do not expand that diagnostic or use it as a routine admission step.
 
-2. Only the designated local operator (W1) may run a released window. Verify
-   the current server build, local-only authentication, no competing operator,
-   sessions or reserved resources, and independent authoritative evidence of
-   save and unload. Keep other launchers out until the entire window closes.
-   Legacy tools do not honor Studio locks. Studio exclusively claims
-   `/private/tmp/swg-studio-node-swg-44453.lease` across all workspaces.
-   An existing or interrupted claim blocks launch. W1 must reconcile the
-   original owner, children, sessions and persisted actor state before
-   manually retiring an abandoned claim. Never take over an active window.
+2. Follow [the worker checklist](PULL.md#live-test-types) first. Accept
+   and start the assigned procedure, verify the service and submit the
+   fresh observation. Export SWG_PULL_ID, SWG_PULL_ATTEMPT, SWG_PULL_BOARD,
+   SWG_PULL_ACTOR and SWG_PULL_KEY_FILE in the supervisor and evidence
+   shells. Only the named tester may execute or confirm a release.
+   W2 in the sample represents the actual assigned worker. The exclusive
+   flag asserts exclusive ownership of the allocated resources.
+   The common lease at `/private/tmp/swg-studio-node-swg-44453.lease`
+   requires compatible members of this exact board, driver and generation.
+   Preserve legacy exclusions. Never delete a dirty lease.
 
 3. Use Node v24.4.0 on PATH and the exact swg-web-client source pinned in
    `swg_test_studio/parity_modules.json`. No shared files are edited.
@@ -283,7 +274,7 @@ Studio queue, Docker and Stage 5 checks are unchanged.
 
    ```json
    {
-     "operator": "W1", "exclusive": true, "dedicated": true,
+     "operator": "W2", "exclusive": true, "dedicated": true,
      "expires": 0, "server_sha256": "actual loaded server SHA-256",
      "queue_sha256": "queue_sha256 from plan-node",
      "web_client": "/absolute/path/to/swg-web-client"
@@ -309,7 +300,7 @@ Studio queue, Docker and Stage 5 checks are unchanged.
    verify the same attempt's authoritative save, removal, no pending
    transfer or reconnect and restored actor state. From another terminal
    supply that event's exact attempt path and the SHA-256 of its retained
-   private evidence. This is W1's attestation. Studio cannot inspect the
+   private evidence. This is the assigned tester’s attestation. Studio cannot inspect the
    server itself. Withhold confirmation if the evidence is incomplete.
 
    ```sh
@@ -325,7 +316,7 @@ Studio queue, Docker and Stage 5 checks are unchanged.
    in the reported batch folder. Share only sanitized summaries.
 
 For later approved observations change `mode` to `observe` and supply one
-or more runs with suite `observe`. Standard queue IDs, actor bindings,
+explicitly bound run with suite `observe`. Standard queue IDs, actor bindings,
 dependencies, resources and exclusive barriers apply. A fresh permit and
 a current `admissions` mapping from slot name to each 32-hex admission
 operation ID are required. Bind only the selected profiles, identical
@@ -346,7 +337,7 @@ fully released. No game or desktop process is created by these commands.
 
 ```sh
 python3 swg-tests.py gameplay-template > jobs.json
-# Edit jobs.json down to the authorized steps. Keep the bindings for peer pairs.
+# Edit jobs.json down to the authorized steps. Use one explicitly bound run per assignment.
 python3 swg-tests.py plan-node --file jobs.json
 (umask 077; set -C; python3 swg-tests.py gameplay-fixtures --file jobs.json > "$PRIVATE/fixtures.json")
 ```
@@ -363,7 +354,7 @@ For a single reciprocal check use the following queue.
 }
 ```
 
-The manifest starts **unapproved**. W1 fills each approved job with the
+The manifest starts **unapproved**. The tester fills each approved job with the
 actual server SHA-256, scene, private evidence SHA-256, slot and character ID
 for each role. Verify the identities, eligibility, authoritative setup and
 loaded versions in that evidence before setting `approved` true. Leave the
@@ -393,7 +384,7 @@ Independent jobs do not wait for another pair before sending or releasing.
 When two peer checks overlap, `pair-overlap.json` records the intersection
 of the measured intervals. It cannot establish simultaneous responses.
 
-| Suite | Allowed observation | W1 prerequisite |
+| Suite | Allowed observation | Tester prerequisite |
 | --- | --- | --- |
 | `peer_menu` | One reciprocal type 7 Examine offer per direction | Same verified visible pair, dedicated disposable identities |
 | `bandolier_pair`, `bandolier_fresh`, `bandolier_saved` | SWG-738 type 157 and restriction flags | Two distinct empty Life Day bandoliers, fresh and retained controls, approved item table and removal script |
@@ -401,13 +392,11 @@ of the measured intervals. It cannot establish simultaneous responses.
 | `scout_inventory` | SWG-1002 pending bio-link and No Trade on one reward | Approved table and eligible Imperial quest recipient |
 | `banner_place_menu` | SWG-636 type 111 and specified item attributes | Approved banner in the eligible mayor's inventory and reserved city |
 
-For a paired bandolier or deed comparison, bind both `fresh` and `saved`
-controls under **one** owner and reserve a separate, visible, eligible
-partner. The partner remains a passive witness. Each item gets a separate
-reply and verdict. Singles use the same checks for one item on its holder.
-Read-only steps on two disjoint pairs can run together if their fixtures,
-versions and actor authorizations genuinely coexist. No item or actor may
-be borrowed from an existing reservation.
+Use the single-owner fresh and saved controls independently. The older
+paired comparison templates are available for offline planning. A passive
+witness cannot justify a second client on the shared board. The driver
+rejects those two paired inventory templates there. Reciprocal Examine
+requires two visible players and an explicitly justified interaction.
 
 For each entry under a member's `controls`, use the matching logical `key`
 and shared `template` from the plan's `items` map. Verify independent
@@ -419,7 +408,7 @@ Require `empty: true` on both bandoliers. For a banner require authoritative
 inventory. A menu request on a placed banner can cause automatic recovery.
 Never request one from a placed, unknown or unverified object.
 
-W1 also supplies the exact held `itemId`
+The tester also supplies the exact held `itemId`
 and `templates` mapping any numeric template CRCs on the containment path
 (including player and inventory) to verified names. A fresh, complete path
 through the actor's inventory is required. Use `checks` with exact raw
@@ -437,7 +426,7 @@ Neither offer nor Examine results certify trade, selection, equipment,
 placement, relog persistence or a visible label. The pinned library lacks
 typed trade and equip actions. Its menu selector supports only types 21 and
 26. Studio sends neither. Device Launch, rendered pilot motion and all
-Windows checks stay with the authorized sole operator. Menu checks do
+Windows checks stay with the assigned tester. Menu checks do
 not enable mutation. Use the explicit [action queue](ACTION_TESTS.md)
 for Studio's typed extensions and offline window-only image review.
 
@@ -453,7 +442,7 @@ python3 swg-tests.py gameplay-fixtures --file actions.json
 standard input (maximum 1 MiB). Feed it from the approved private evidence
 normalizer. Never include raw logs or store decoded dialogue. It prints
 only an offline classification and returns zero for `match` or `crossed`.
-No client starts, slot is released or ticket is graded. W1 must establish
+No client starts, slot is released or ticket is graded. The tester must establish
 provenance, authorization, full coverage, common attempt and build externally.
 The tool checks consistency and does not authenticate the stream.
 

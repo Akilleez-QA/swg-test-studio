@@ -9,7 +9,7 @@ import time
 import unittest
 from unittest.mock import patch
 
-from swg_test_studio.pull_board import fingerprint, initialize, pinned, snapshot
+from swg_test_studio.pull_board import fingerprint, initialize, snapshot
 from swg_test_studio.pull_rehearsal import Sandbox, setup
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -301,3 +301,137 @@ class PullTest(unittest.TestCase):
         s.call("W1","recover",a["id"],attempt=a["attempt"],expected=str(verified["version"]),
                reason="Verified precise resource recovery")
         s.assign("W8","W6-locked")
+
+    def test_rollback_restores_original_setup_and_registers_actual_generation(self):
+        s=self.make()
+        old=s.call("W1","status")["realm"]
+        target={key:old[key] for key in ("endpoint","realm","setup","build","scenes")}
+        target.update(scenes=["endor"],setup="f"*64)
+        key="Controller-rollback"
+        s.request(key,kind="maintenance",world=True,designated="W7",generation=old["generation"],
+                  approval=s.file("approvals/change.md","Authorized synthetic change"),
+                  rollback=s.file("procedures/revert.md","Revert to original setup"),target=target)
+        j=s.take("W7")
+        s.inspect(j,state="healthy",generation=old["generation"],drained=True,rollback_verified=True)
+        report=s.report(j,outcome="partial")
+        stamp="2026-01-02T00:00:00Z"
+        current=fingerprint([old["instance"],stamp])
+        report["evidence"]=s.proof(j,"restored",started_utc=stamp,generation=current,
+                                   rollback_verified=True,original_configuration_restored=True)
+        done=s.call("W7","finish",key,attempt=j["attempt"],data=report)
+        s.call("W1","collect",key,expected=done["report_sha256"],reason="Verified restoration only")
+        realm=s.call("W1","status")["realm"]
+        self.assertEqual(realm["generation"],current)
+        self.assertEqual(realm["setup"],old["setup"])
+        self.assertEqual(realm["scenes"],old["scenes"])
+
+    def test_dependency_rechecked_after_assignment_and_legacy_launcher_blocked(self):
+        import os
+        s=self.make()
+        s.request("W5-precursor",kind="preflight")
+        s.request("W5-after",depends=["W5-precursor"])
+        with self.assertRaisesRegex(ValueError,"collected pass"):
+            s.assign("W8","W5-after")
+        j=s.take("W2")
+        done=s.finish(j)
+        s.call("W1","collect",j["id"],expected=done["report_sha256"],reason="Matched")
+        offer=s.assign("W8","W5-after")
+        s.file(done["report"]["evidence"]["path"],"Replaced")
+        with self.assertRaisesRegex(ValueError,"Changed board"):
+            s.call("W8","claim","W5-after",attempt=offer["attempt"])
+        # Parse and reject before loading a runtime implementation.
+        result=subprocess.run([sys.executable,ROOT/"swg-tests.py","run-node","--file","missing",
+                               "--permit","missing"],env=dict(os.environ,SWG_PULL_BOARD=str(s.root),
+                               SWG_PULL_ACTOR="W1"),capture_output=True,text=True)
+        self.assertIn("Manager cannot execute",result.stdout)
+
+    def test_single_window_stages_once_reloads_once_and_restores_without_unlock(self):
+        s=self.make()
+        key="W5-1185-outpost"
+        realm=s.call("W1","status")["realm"]
+        target={k:realm[k] for k in ("realm","endpoint","setup","build","scenes")}
+        target.update(scenes=["tatooine","endor"],setup="f"*64)
+        window=dict(target=target,registry="9"*64,approval=s.file("approvals/window.md","Scoped trial"),
+                    rollback=s.file("procedures/undo.md","Restore original"))
+        s.request(key,kind="manual",world=True,sequence=["alpha","beta"],designated="W2",
+                  scenes=target["scenes"],window=window)
+        s.request("W5-ordinary",roles={"owner":["gamma"]})
+        s.request("W6-file",kind="offline")
+        offer=s.assign("W2",key)
+        token=offer["attempt"]
+        s.call("W2","claim",key,attempt=token)
+        j=s.call("W2","start",key,attempt=token)
+        with self.assertRaisesRegex(ValueError,"No login"):
+            s.call("W2","refresh",key,attempt=token,data=s.proof(j,"early"))
+        s.finish(s.take("W8"))
+        holder="alpha"
+        for i,action in enumerate(("stage","reload","restore")):
+            self.assertIn("world" if i == 0 else "generation",s.call("W1","why")["W3"]["W5-ordinary"])
+            before=s.proof(j,"before"+action,phase=action,generation=realm["generation"],
+                           bindings={"owner":holder},switch_count=i,drained=True,actors_ordinary=True,
+                           sessions_closed=True,rollback_verified=True,original_instance=True,
+                           local_only=True,baseline_verified=True,no_conflicts=True,dependencies_ready=True)
+            decision=s.call("W2","begin-change",key,attempt=token,data=before)
+            self.assertEqual(action,decision["action"])
+            with self.assertRaises(ValueError):
+                s.call("W2","begin-change",key,attempt=token,data=before)
+            s.call("W2","heartbeat",key,attempt=token)
+            after_target=decision["target"]
+            stamp=f"2026-01-0{i+2}T00:00:00Z"
+            gen=fingerprint([realm["instance"],stamp])
+            values=dict(after_target,action=action,phase=action,previous=realm["generation"],
+                        started_utc=stamp,generation=gen,local_only=True,guards_checked=True,
+                        registry="9"*64,effective_read=True,callbacks_checked=True,
+                        prior_absences_restored=True,event_clear=True,original_configuration_restored=True)
+            if action=="reload":
+                invalid=dict(values,started_utc="2026-01-02T00:00:00Z",generation=realm["generation"])
+                with self.assertRaisesRegex(ValueError,"genuinely new"):
+                    s.call("W2","end-change",key,attempt=token,data=s.proof(j,"wrong",**invalid))
+            ref=s.proof(j,"after"+action,**values)
+            s.call("W2","end-change",key,attempt=token,data=ref)
+            self.assertEqual(["W2"],list(s.call("W1","idle")["occupied"]))
+            with self.assertRaises(ValueError):
+                s.call("W3","review-change",key,attempt=token,expected=ref["sha256"],reason="wrong")
+            s.call("W1","review-change",key,attempt=token,expected=ref["sha256"],reason="Checked transition")
+            realm=s.call("W1","status")["realm"]
+            self.assertEqual(gen,realm["generation"])
+            if action!="restore":
+                observed=s.proof(j,"check"+action,**values)
+                s.call("W2","refresh",key,attempt=token,data=observed)
+                proof=s.file(f"evidence/{token}/switch-{i}.json",dict(id=key,tester="W2",
+                    bindings={"owner":holder},attempt=token,step=i,verified_logout=True,restored=True))
+                j=s.call("W2","switch",key,attempt=token,data=proof)
+                holder=j["bindings"]["owner"]
+                s.call("W2","refresh",key,attempt=token,data=s.proof(j,"other"+action,**values,step=i+1))
+        self.assertEqual(["tatooine"],realm["scenes"])
+        self.assertEqual("submitted",s.finish(j)["status"])
+        self.assertIn("Setup changed",s.call("W1","why")["W3"]["W5-ordinary"])
+
+    def test_interrupted_window_cannot_clear_on_plain_abort_or_replay(self):
+        s=self.make()
+        key="W5-1185-outpost"
+        realm=s.call("W1","status")["realm"]
+        target={k:realm[k] for k in ("realm","endpoint","setup","build","scenes")}
+        target.update(scenes=["tatooine","endor"],setup="f"*64)
+        window=dict(target=target,registry="9"*64,approval=s.file("approvals/window.md","Scoped trial"),
+                    rollback=s.file("procedures/undo.md","Restore original"))
+        s.request(key,kind="manual",world=True,sequence=["alpha","beta"],designated="W2",
+                  scenes=target["scenes"],window=window)
+        token=s.assign("W2",key)["attempt"]
+        s.call("W2","claim",key,attempt=token)
+        j=s.call("W2","start",key,attempt=token)
+        checks=dict(generation=realm["generation"],drained=True,actors_ordinary=True,sessions_closed=True,
+                    rollback_verified=True,original_instance=True,local_only=True,baseline_verified=True,
+                    no_conflicts=True,dependencies_ready=True)
+        s.call("W2","begin-change",key,attempt=token,data=s.proof(j,"stage",phase="stage",**checks))
+        s.call("W2","abandon",key,attempt=token,reason="Stopped")
+        report=s.report(j,outcome="aborted")
+        with self.assertRaisesRegex(ValueError,"Continuous hold"):
+            s.call("W2","reconcile",key,attempt=token,data=report)
+        proof=s.proof(j,"restored",phase="stage",**checks,guards_checked=True,
+                      original_configuration_restored=True,prior_absences_restored=True,event_clear=True)
+        s.call("W2","rollback-proof",key,attempt=token,data=proof)
+        verified=s.call("W2","reconcile",key,attempt=token,data=report)
+        self.assertFalse(s.call("W1","status")["healthy"])
+        s.call("W1","recover",key,attempt=token,expected=str(verified["version"]),reason="Restored")
+        self.assertTrue(s.call("W1","status")["healthy"])

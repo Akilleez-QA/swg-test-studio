@@ -1,4 +1,4 @@
-"""One fixed job per roster. W1 retains sole control of the local realm."""
+"""One fixed job per roster. Each assigned tester controls only the held resources."""
 import json
 import secrets
 import time

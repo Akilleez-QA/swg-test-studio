@@ -10,7 +10,7 @@ const indexed = new Set(['object', 'baselines', 'parent', 'transform', 'motion',
 
 // The pinned World normally resolves templates through its asset-backed
 // renderer. Maintain a separate index from the same decoded events using
-// only W1's verified mapping. No guesses from nearby objects or labels.
+// only the tester’s verified mapping. No guesses from nearby objects or labels.
 export function interaction(task, actor, EntityIndex) {
   if (task.controls) return inventory(task, actor, EntityIndex)
   const objects = new EntityIndex(raw => typeof raw === 'string' ? raw : task.templates?.[raw])

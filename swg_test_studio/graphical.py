@@ -83,7 +83,7 @@ def reference(binding, region, folder, sha256):
 
 
 def offline(path, approval):
-    """Read W1's already-approved window capture. No new desktop access."""
+    """Read the tester’s already-approved window capture. No new desktop access."""
     from .parity import private
     private(path.parent, directory=True)
     data = loads(read_bytes(private(path), approval, 8192).decode())
@@ -143,7 +143,7 @@ def inspect(request, folder, guard):
 
 
 def serve(folder, approval):
-    """Explicit one-shot bridge on the isolated Windows side of a W1 assignment."""
+    """Explicit one-shot bridge on the isolated Windows side of a named assignment."""
     require(sys.platform == "win32" and sha(approval), "A native Windows operator is required")
     data = read_bytes(folder / "surface-request.json", approval, 32768)
     request = loads(data.decode())
