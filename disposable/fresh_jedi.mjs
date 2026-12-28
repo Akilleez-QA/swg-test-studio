@@ -21,7 +21,7 @@ export function context(task,profile){
     ['scope','digest','generation','setup','player_utility','build'].every(k=>valid(task[k]))&&
     !['action','weapon','npc','entry616','arrival707','command'].some(k=>Object.hasOwn(task,k)))
   const {characterId,scene,username}=profile
-  need(scene===task.scene&&/^qa[a-f0-9]{28}$/.test(username)&&typeof characterId==='string'&&
+  need(scene===task.scene&&/^qa[0-9a-z]{13}$/.test(username)&&typeof characterId==='string'&&
     /^[1-9][0-9]{0,18}$/.test(characterId)&&BigInt(characterId)>1n&&BigInt(characterId)<2n**63n&&
     task.actor_binding===key(['object',characterId])&&task.profile===key({characterId,scene,username}))
   const scopes=['base','strike','flurry'].map(step=>key(['A766',task.digest,task.attempt,step]))

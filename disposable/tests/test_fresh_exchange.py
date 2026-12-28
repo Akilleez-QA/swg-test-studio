@@ -38,7 +38,7 @@ class FreshExchange(unittest.TestCase):
                       attempt="1"*32, generation=self.target["generation"], build=x.NATIVE, setup="2"*64,
                       expires=int(x.time.time())+420, profession=r["setup"]["profession"],
                       authorization_sha="3"*64, recipe=r["recipe"])
-        self.p = dict(username="qa"+"4"*28, characterId=actor, scene="tatooine")
+        self.p = dict(username="qa"+"4"*13, characterId=actor, scene="tatooine")
         self.b = dict(status="created", slot=self.t["slot"], attempt=self.t["attempt"],
                       profile=fingerprint(self.p), actor="actor_"+fingerprint(["object",actor]),
                       account="account_"+fingerprint(["user",self.p["username"]]), roster_confirmed=True,

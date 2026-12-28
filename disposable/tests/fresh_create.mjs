@@ -8,7 +8,7 @@ const cat=(...args)=>Buffer.concat(args)
 const str=s=>cat(u(s.length,2),Buffer.from(s))
 const wide=s=>cat(u(s.length),Buffer.from(s,'utf16le'))
 const msg=(op,...parts)=>cat(u(1+parts.length,2),u(opcode(op)),...parts)
-const username='qa'+'a'.repeat(28), name='Badogihaku', token='test-only'
+const username='qa'+'a'.repeat(13), name='Badogihaku', token='test-only'
 const id=Buffer.alloc(8)
 id.writeBigInt64LE(9007199254740993n)
 const ticket={expires:Math.floor(Date.now()/1000)+300,id:'Controller-P03-727',profession:'medic_1a'}
@@ -111,4 +111,14 @@ test('template never enables entitlement or alternate commands',async()=>{
   const denied=await run({task:{...ticket,id:'Controller-P02-89'}})
   assert.equal(denied.out.status,'blocked')
   assert.equal(denied.sent.length,0)
+})
+
+test('CommonAPI maximum is 15 ASCII bytes including prefix, bad shapes never reach LoginServer',async()=>{
+  assert.equal(Buffer.byteLength(username),15)
+  let calls=0
+  for(const bad of [username+'x','qa'+'e'.repeat(28),username.slice(1),'qa'+'v'.repeat(12)+'-',username.slice(0,14)+'é']){
+    const out=await enroll({username:bad,name,ticket},{opcode,exchange(){calls++}})
+    assert.deepEqual(out,{status:'blocked',reason:'unsupported'})
+  }
+  assert.equal(calls,0)
 })

@@ -146,7 +146,7 @@ const expectedHashes=${hashes}
 async function start({root,hashes,task,profile,entry766}){
   const entry=pending766(task,entry766)
   check(isDeepStrictEqual(hashes,expectedHashes)&&root.startsWith('/')&&profile.scene==='tatooine'&&
-    /^qa[0-9a-f]{28}$/.test(profile.username)&&Object.keys(profile).length===3&&
+    /^qa[0-9a-z]{13}$/.test(profile.username)&&Object.keys(profile).length===3&&
     task.profile===createHash('sha256').update(JSON.stringify(profile,Object.keys(profile).sort())).digest('hex'))
   const [{exchange},{World},entities,reader,sui]=await loadLibrary(root,expectedHashes,'scout236')
   const direct=false, flight=false

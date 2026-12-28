@@ -83,7 +83,7 @@ def _validate(t, p, b):
            and type(t["slot"]) is str and re.fullmatch("qa(?:0[1-9]|10)", t["slot"])
            and type(t["expires"]) is int and t["expires"] * 1000 > _ms())
     _check(_id(p["characterId"]) and p["scene"] == plan["scene"] and type(p["username"]) is str
-           and re.fullmatch("qa[0-9a-f]{28}", p["username"])
+           and re.fullmatch("qa[0-9a-z]{13}", p["username"])
            and b["slot"] == t["slot"] and b["attempt"] == t["attempt"] and b["status"] == "created"
            and b["roster_confirmed"] is True and b["profile"] == fingerprint(p)
            and b["actor"] == "actor_" + fingerprint(["object", p["characterId"]])

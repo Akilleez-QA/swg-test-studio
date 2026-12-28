@@ -44,7 +44,7 @@ const pool=h=>c(b(3),b(1),b(h),b(0),b(300))
 const fields=(level,h)=>c(short(23),b(0),short(0),b(0),short(0),byte(0),Buffer.alloc(36),
     short(level),b(0),short(0),short(0),Buffer.alloc(24),short(0),Buffer.alloc(8),b(0),
     Buffer.alloc(16),byte(0),b(0),b(0),pool(h),pool(h))
-const profile={characterId:'101',scene:'tatooine',username:'qa'+'c'.repeat(28)}
+const profile={characterId:'101',scene:'tatooine',username:'qa'+'c'.repeat(13)}
 const task={kind:'ordinary',plan_kind:'protocol',mode:'jedi89',id:'Controller-P02-89',tester:'W2',
   slot:'qa01',scene:'tatooine',scope766:'C766AUTO',profile:digest(profile),
   attempt:'1'.repeat(32),scope:'2'.repeat(64),generation:'3'.repeat(64),build:'4'.repeat(64),

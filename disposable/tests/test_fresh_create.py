@@ -27,7 +27,7 @@ class Create(unittest.TestCase):
         self.assertEqual(out["status"],"created")
         profile=c.parity.profile_set(self.d,["qa01"])["qa01"]
         self.assertEqual(out["account"],"account_"+c.fingerprint(["user",profile["username"]]))
-        self.assertRegex(profile["username"],"^qa[0-9a-f]{28}$")
+        self.assertRegex(profile["username"],"^qa[0-9a-z]{13}$")
         self.assertEqual(out["actor"],"actor_"+c.fingerprint(["object",profile["characterId"]]))
         self.assertEqual(out["profile"],c.fingerprint(profile))
         self.assertTrue(out["roster_confirmed"])

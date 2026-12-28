@@ -102,7 +102,7 @@ export async function enroll({username,name,ticket},{exchange,GamePeer,authentic
   let packet,login
   if (!valid(ticket))return blocked('expired')
   try {
-    need(/^qa[0-9a-f]{28}$/.test(username))
+    need(/^qa[0-9a-z]{13}$/.test(username))
     packet=request(ticket,name,opcode)
   } catch {return blocked('unsupported')}
   try {

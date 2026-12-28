@@ -102,6 +102,14 @@ the prior attempt and allocates the next fresh offer. The named operator uses
 the new attempt once. Unchanged setup or an authorized gameplay action refuses
 replacement. There is no diagnostic login or automatic retry of a game action.
 
+## Account name format
+
+The server's [15-byte account name limit](https://github.com/SWG-Source/src/blob/d0cd99e0bc4aa20a61247ac2db37caf164557557/external/3rd/library/platform/projects/Session/CommonAPI/CommonAPI.cpp#L6)
+includes the prefix. Studio generates `qa` and 13 random lowercase ASCII letters
+or digits. The human character's display name is separate. The login response
+must return the generated account, an empty roster and one online local galaxy.
+A newly created character must match the exact confirmed roster entry.
+
 ## If character creation stops
 
 Use an authorized local operator terminal with loopback UDP access. The child

@@ -7,7 +7,7 @@ import {EventEmitter} from 'node:events'
 import {syncBuiltinESMExports} from 'node:module'
 import {load,enroll} from '../fresh_create.mjs'
 
-const username='qa'+'e'.repeat(28)
+const username='qa'+'e'.repeat(13)
 const input={username,name:'Badogihaku',ticket:{id:'Controller-P03-727',
   profession:'medic_1a',expires:Math.floor(Date.now()/1000)+300}}
 const u=(n,size=4)=>{const b=Buffer.alloc(size);b.writeUIntLE(n,0,size);return b}

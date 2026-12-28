@@ -110,7 +110,9 @@ def create(ticket, private_dir, library):
             except FileNotFoundError:
                 continue
             return dict(output,status="blocked",reason="slot-exists")
-        username = "qa"+secrets.token_hex(14)
+        # The native CommonAPI account name cap includes the QA prefix.
+        # Use the full lower-case alphanumeric alphabet without truncation.
+        username = "qa" + "".join(secrets.choice("abcdefghijklmnopqrstuvwxyz0123456789") for _ in range(13))
         name = "".join(secrets.choice("bcdfghklmnprstvz")+secrets.choice("aeiou") for _ in range(5)).capitalize()
         private = dict(username=username,name=name,ticket=ticket)
         try:
