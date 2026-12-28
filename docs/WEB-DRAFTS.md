@@ -112,3 +112,35 @@ Two consecutive matches after the anchor yield `settled`. Any hold ends
 that attempt. Invalid plans or anchors throw. Keep the full trace, including
 any earlier failure. The helper never retries a click or submission and gives
 no permission for further input. Verify game results separately.
+
+## Distinguish a delayed reply from a redraw
+
+In a run of 18 commands, every capture passed a 40-pixel change check.
+Thirteen of those captures still lacked the response. The footer alone
+changed more than 500 pixels. First replies appeared 240 to 760 ms after
+submission. Fifteen had two consecutive matching frames. The other three
+were visible again during cleanup. Keep those later observations separate
+from the original decisions.
+
+With a trusted adapter that can distinguish new lines, use the same window
+with `target: "reply"` and exactly one acknowledged submission.
+
+1. Pin `expected` in the plan to the lowercase SHA-256 digest of the exact
+   expected reply encoded as UTF-8. Use a fixture string appropriate to
+   the build and locale. Keep raw messages out of shared traces.
+2. Preserve an independent line counter across the submission. At step
+   zero use the last pre-submit `sequence` and `line: null` in place of
+   `view`. Bind the anchor to the submission time and acknowledged input.
+   Do not skip a fast reply by sampling the baseline after sending.
+3. While the same view is clear and no new line has appeared, repeat that
+   sequence with a null line. Ignore cursor changes, scrolling decorations
+   and changes in the footer. When the next line arrives, increment the
+   sequence once and supply its exact digest in `line`. Keep both values
+   unchanged while that same line remains visible. Preserve the engine,
+   render, time and actor checks above.
+
+Two advancing observations of that single new reply can settle the window.
+A stale line, a different message, a second reply or loss of the first
+match ends the attempt. If the adapter cannot distinguish an old line
+from a new one, hold the case. A digest verifies equality only. It cannot
+establish who sent a message or when it arrived.
