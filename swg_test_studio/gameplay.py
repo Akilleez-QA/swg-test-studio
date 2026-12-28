@@ -16,12 +16,26 @@ SCOUT = "e60633d4fa5864970b850ce5ffa7fc8bcf720da95ec01d2196aad49a32ab9166"
 DECORATIONS = "77d387c86e47f21955e318090f30a3bb8362e5d9"
 INSPECT = (7, "enabled")
 CONTROL = {"fresh": (157, "absent"), "saved": (157, "enabled")}
+OWNER_PAIR = {"owner": CONTROL, "partner": None}
+WEARABLES = "object/tangible/wearables/"
+CHASSIS = "object/tangible/ship/crafted/chassis/"
+ITEMS = {
+    BANDOLIER: {"item_event_lifeday_bandolier": WEARABLES + "bandolier/shared_lifeday_08_bandolier.iff"},
+    DEED: {CHASSIS + "yt2400_deed.iff": CHASSIS + "shared_yt2400_deed.iff"},
+    BANNER: {f"item_pgc_{side}_banner": f"object/tangible/furniture/decorative/shared_banner_{side}.iff"
+             for side in ("jedi", "sith")},
+    "W3-1002-scout": {
+        f"armor_scouttrooper_{piece}_04_01":
+            WEARABLES + f"armor/scout_trooper/shared_armor_scout_trooper_{piece}.iff"
+        for piece in ("bicep_camo_r", "bracer_camo_l", "bracer_camo_r", "helmet_camo",
+                      "chest_plate_camo", "gloves_camo")},
+}
 CASES = {
     "peer_menu": ("studio_peer_check", None, {"first": INSPECT, "second": INSPECT}),
-    "bandolier_pair": (BANDOLIER, REMOVABLE, CONTROL),
+    "bandolier_pair": (BANDOLIER, REMOVABLE, OWNER_PAIR),
     "bandolier_fresh": (BANDOLIER, REMOVABLE, {"fresh": CONTROL["fresh"]}),
     "bandolier_saved": (BANDOLIER, REMOVABLE, {"saved": CONTROL["saved"]}),
-    "deed_pair": (DEED, REMOVABLE, CONTROL),
+    "deed_pair": (DEED, REMOVABLE, OWNER_PAIR),
     "deed_fresh": (DEED, REMOVABLE, {"fresh": CONTROL["fresh"]}),
     "deed_saved": (DEED, REMOVABLE, {"saved": CONTROL["saved"]}),
     "scout_inventory": ("W3-1002-scout", SCOUT, {"wearer": INSPECT}),
@@ -33,8 +47,8 @@ def template():
     return {"schema_version": 1, "backend": "local-parity-node", "mode": "gameplay", "runs": [
         {"id": "first_pair", "suite": "peer_menu", "bindings": {"first": "alpha", "second": "beta"}},
         {"id": "second_pair", "suite": "peer_menu", "bindings": {"first": "gamma", "second": "delta"}},
-        {"id": "swg_738", "suite": "bandolier_pair", "resources": ["trade_fixture"]},
-        {"id": "swg_185", "suite": "deed_pair", "resources": ["trade_fixture"]},
+        {"id": "swg_738", "suite": "bandolier_pair"},
+        {"id": "swg_185", "suite": "deed_pair"},
         {"id": "swg_1002", "suite": "scout_inventory", "resources": ["master_item"]},
         {"id": "swg_636", "suite": "banner_place_menu", "resources": ["master_item", "city"]},
     ]}
@@ -49,7 +63,9 @@ def lookup(name):
 def describe(jobs):
     for job in jobs:
         case, pin, roles = CASES[job["suite"]["id"]]
-        job.update(case=case, source=pin, menu={k: list(v) for k, v in roles.items()})
+        job.update(case=case, source=pin, menu=deepcopy(roles))
+        if case in ITEMS:
+            job["items"] = ITEMS[case]
         if case in (BANNER, "W3-1002-scout"):
             job["resources"] = sorted(set(job["resources"]) | {"master_item"})
         if case == BANNER:
@@ -69,6 +85,25 @@ def fixture_template_for_role(role):
     return checks
 
 
+def controls(job, role):
+    if job["suite"]["id"] == "peer_menu" or role == "partner":
+        return {}
+    return CONTROL if role == "owner" else {role: job["menu"][role]}
+
+
+def item_template(case, control):
+    choices = ITEMS[case]
+    key = next(iter(choices)) if len(choices) == 1 else ""
+    result = dict(itemId="", key=key, template=choices.get(key, ""), templates={},
+                  checks=fixture_template_for_role(control))
+    if case == BANNER:
+        # A menu on a placed banner can itself cause recovery to inventory.
+        result.update(city_id=None, buildable=False, unplaced=False)
+    if case == BANDOLIER:
+        result.update(empty=False)
+    return result
+
+
 def fixture_template(queue):
     """Explicitly incomplete until W1 binds private actor and item controls."""
     fixtures = {}
@@ -77,9 +112,9 @@ def fixture_template(queue):
         members = {}
         for role in job["suite"]["roles"]:
             target = {"slot": job["bindings"].get(role, ""), "characterId": ""}
-            if name != "peer_menu":
-                checks = fixture_template_for_role(role)
-                target.update(itemId="", template="", templates={}, checks=checks)
+            names = controls(job, role)
+            if names:
+                target["controls"] = {k: item_template(job["case"], k) for k in names}
             members[role] = target
         fixtures[job["id"]] = dict(suite=name, approved=False, server_sha256="", scene="",
                                    evidence_sha256="", source=job["source"], members=members)
@@ -91,7 +126,16 @@ def require(ok, reason):
         raise ValueError(reason)
 
 
-def check_item(member, profiles):
+def check_item(member, profiles, case, control):
+    exact(member, item_template(case, control), "item control")
+    require(isinstance(member["key"], str) and member["key"] in ITEMS[case] and
+            ITEMS[case][member["key"]] == member["template"], "Item key or shared template differs")
+    if case == BANNER:
+        require(type(member["city_id"]) is int and member["city_id"] == 0 and
+                member["buildable"] is True and member["unplaced"] is True,
+                "Only verified unplaced banners on buildable ground are safe")
+    if case == BANDOLIER:
+        require(member["empty"] is True, "Need empty bandoliers")
     target = member["itemId"]
     require(isinstance(target, str) and re.fullmatch("[1-9][0-9]{0,18}", target)
             and int(target) < 2**63 and all(target != p["characterId"] for p in profiles.values()),
@@ -132,15 +176,16 @@ def bind_job(job, fixture, permit, profiles, claims):
             "Fixture suite or loaded server differs")
     require(fixture["source"] == job["source"], "Required case source differs")
     proof = fixture["evidence_sha256"]
-    require(isinstance(proof, str) and re.fullmatch("[0-9a-f]{64}", proof),
+    require(isinstance(proof, str) and re.fullmatch("[0-9a-f]{64}", proof) and int(proof, 16),
             "Provide W1 eligibility and artifact evidence")
     members = fixture["members"]
     exact(members, job["suite"]["roles"], "private roster")
     tasks, bound, items = {}, {}, set()
     for role, member in members.items():
         fields = ("slot", "characterId")
-        if name != "peer_menu":
-            fields += ("itemId", "template", "templates", "checks")
+        needed = controls(job, role)
+        if needed:
+            fields += ("controls",)
         exact(member, fields, "role control")
         slot = member["slot"]
         require(isinstance(slot, str) and slot in profiles and slot not in bound.values()
@@ -149,14 +194,26 @@ def bind_job(job, fixture, permit, profiles, claims):
         require(profile["scene"] == fixture["scene"] and profile["characterId"] == member["characterId"],
                 "Scene or approved character differs")
         bound[role] = slot
-        tasks[role] = {"kind": "peer" if name == "peer_menu" else "inventory", "menu": job["menu"][role]}
-        if name != "peer_menu":
-            check_item(member, profiles)
-            required = fixture_template_for_role(role)
-            require(all(c in member["checks"] for c in required), "Missing case-specific attribute assertion")
-            require(member["itemId"] not in items, "Duplicate item within roster")
-            items.add(member["itemId"])
-            tasks[role].update({k: member[k] for k in ("itemId", "template", "templates", "checks")})
+        if name == "peer_menu":
+            tasks[role] = dict(kind="peer", menu=job["menu"][role])
+        elif role == "partner":
+            tasks[role] = dict(kind="witness")
+        else:
+            exact(member["controls"], needed, "item controls")
+            targets = {}
+            mapping = {}
+            for key, menu in needed.items():
+                item = member["controls"][key]
+                check_item(item, profiles, job["case"], key)
+                require(all(c in item["checks"] for c in fixture_template_for_role(key)),
+                        "Missing case-specific attribute assertion")
+                require(item["itemId"] not in items, "Duplicate item within roster")
+                items.add(item["itemId"])
+                for crc, path in item["templates"].items():
+                    require(mapping.setdefault(crc, path) == path, "Inconsistent template resolution")
+                targets[key] = dict(menu=menu, itemId=item["itemId"], template=item["template"],
+                                    checks=item["checks"])
+            tasks[role] = dict(kind="inventory", controls=targets, templates=mapping)
     if len(bound) == 2:
         require(any(set(bound.values()) == set(pair) for pair in permit["visible_pairs"]), "Pair needs verified mutual visibility")
         for role in bound:

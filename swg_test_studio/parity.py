@@ -121,7 +121,7 @@ def operator(queue, path):
     permit = read_json(private(path))
     fields = ("operator", "exclusive", "dedicated", "expires", "server_sha256", "queue_sha256", "web_client")
     if queue.env["mode"] == "gameplay":
-        fields += ("fixtures_sha256",)
+        fields += ("fixtures_sha256", "visibility_operation")
     exact(permit, fields, "W1 permit")
     if (permit["operator"] != "W1" or permit["exclusive"] is not True or permit["dedicated"] is not True
             or type(permit["expires"]) is not int or not 0 < permit["expires"] - time.time() <= 3600
@@ -141,6 +141,13 @@ def operator(queue, path):
         receipt = read_json(private(proof))
         if receipt.get("binding") != binding:
             raise ValueError("This build and roster require a successful four-client validation")
+        if queue.env["mode"] == "gameplay":
+            operation = permit["visibility_operation"]
+            if (not isinstance(operation, str) or not re.fullmatch("[a-f0-9]{32}", operation)
+                    or receipt.get("operation") != operation or receipt.get("mode") != "visibility"
+                    or type(receipt.get("expires")) is not int or receipt["expires"] <= time.time()):
+                raise ValueError("Need this window's successful, current visibility operation")
+            permit["expires"] = min(permit["expires"], receipt["expires"])
         permit["visible_pairs"] = receipt.get("visible_pairs", [])
     permit["web_client"] = str(library.resolve(strict=True))
     return permit, profiles, binding
@@ -197,6 +204,7 @@ class Peer:
         self.buffer = b""
         self.port = None
         self.visibility = {}
+        self.team = None
         self.slot = slot
         self.process = subprocess.Popen(
             [node, str(WORKER)], cwd=self.directory, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
@@ -219,6 +227,8 @@ class Peer:
         with selectors.DefaultSelector() as selector:
             selector.register(self.process.stdout, selectors.EVENT_READ)
             while b"\n" not in self.buffer:
+                if self.team and self.team.revoked:
+                    raise BrokenBarrierError()
                 self.window.guard()
                 if time.monotonic() > deadline:
                     raise TimeoutError("Timed out waiting for " + event)
@@ -234,6 +244,7 @@ class Peer:
         return message
 
     def observe(self, config, team=None):
+        self.team = team
         self.record("started", pid=self.process.pid)
         self.window.guard()
         self.send(json.dumps(config))
@@ -247,6 +258,14 @@ class Peer:
         if team:
             return team.interact(self)
         self.window.observe(self)
+
+    def quiet(self):
+        """At a barrier a dead worker, pending failure or EOF excludes dispatch."""
+        if self.process.poll() is not None or self.buffer:
+            return False
+        with selectors.DefaultSelector() as selector:
+            selector.register(self.process.stdout, selectors.EVENT_READ)
+            return not selector.select(0)
 
     def visible(self, wave):
         replacement = self.slot == "beta" and wave == 1 and wave not in self.visibility
@@ -317,14 +336,7 @@ class Window:
         # While the three continuing slots are parked, no output is expected.
         # A queued failure or EOF must block reuse even before process exit.
         with self.lock:
-            for peer in self.continuing.values():
-                if peer.process.poll() is not None or peer.buffer:
-                    return True
-                with selectors.DefaultSelector() as selector:
-                    selector.register(peer.process.stdout, selectors.EVENT_READ)
-                    if selector.select(0):
-                        return True
-        return False
+            return any(not peer.quiet() for peer in self.continuing.values())
 
     def guard(self):
         if (self.stop.is_set() or self.cancelled() or self.lost_peer() or time.time() >= self.expires or
@@ -380,6 +392,15 @@ class Window:
 
 
 
+def outcome(reply):
+    menu = reply.get("menu")
+    examine = reply.get("examine")
+    if (menu not in ("enabled", "disabled", "absent", "invalid", "unavailable")
+            or examine not in ("match", "mismatch", "invalid", "unavailable")):
+        raise ValueError("Unknown game interaction result")
+    return dict(menu=menu, examine=examine, passed=reply.get("passed") is True)
+
+
 class Team:
     """Hold each assigned roster until every member's final release receipt."""
 
@@ -387,6 +408,28 @@ class Team:
         self.tasks, self.window = tasks, window
         self.barrier = Barrier(len(tasks))
         self.live, self.ready = {}, {}
+        self.dispatch_lock = Lock()
+        self.revoked = False
+
+    def abort(self):
+        with self.dispatch_lock:
+            self.revoked = True
+        self.barrier.abort()
+        if self.window.pairs:
+            self.window.pairs.abort()
+
+    def issue(self, peer):
+        # No receive or barrier wait under this lock. The first send
+        # failure revokes the roster before a sibling can enter.
+        with self.dispatch_lock:
+            try:
+                self.window.guard()
+                if self.revoked or self.barrier.broken:
+                    raise BrokenBarrierError()
+                peer.send("interact")
+            except Exception:
+                self.revoked = True
+                raise
 
     def sync(self):
         self.window.guard()
@@ -401,6 +444,10 @@ class Team:
         self.live[peer.slot] = (peer.port, lower)
         self.sync()
         if self.window.pairs:
+            with self.window.lock:
+                if peer.port in self.window.ports:
+                    raise ValueError("Duplicate connected game socket")
+                self.window.ports.add(peer.port)
             # Only for two independent, fully approved peer pairs. A missing
             # peer cannot strand the other pair or be counted as four.
             try:
@@ -413,15 +460,19 @@ class Team:
         self.sync()
         result = {"passed": False, "menu": "unavailable", "examine": "unavailable"}
         if all(self.ready.values()) and len({p for p, _ in self.live.values()}) == len(self.tasks):
-            self.window.guard()
-            peer.send("interact")
-            reply = peer.receive("interaction", 13)
-            menu = reply.get("menu")
-            examine = reply.get("examine")
-            if (menu not in ("enabled", "disabled", "absent", "invalid", "unavailable")
-                    or examine not in ("match", "mismatch", "invalid", "unavailable")):
-                raise ValueError("Unknown game interaction result")
-            result.update(menu=menu, examine=examine, passed=reply.get("passed") is True)
+            self.issue(peer)
+            reply = peer.receive("interaction", 23)
+            if "controls" in reply:
+                expected = peer.controls
+                if not isinstance(reply["controls"], dict) or not set(reply["controls"]) <= set(expected):
+                    raise ValueError("Unapproved controls")
+                controls = {key: outcome(value) for key, value in reply["controls"].items()}
+                result = dict(controls=controls, passed=reply.get("passed") is True and
+                              set(controls) == set(expected) and all(v["passed"] for v in controls.values()))
+            else:
+                if peer.controls:
+                    raise ValueError("Missing item outcomes")
+                result = outcome(reply)
         self.sync()
         upper, _ = peer.sample(1)
         peer.send("verify")
@@ -442,7 +493,7 @@ def run_team(job, tasks, window, node, library, profiles, emit):
         try:
             return run_peer(attempt, window, node, library, profiles, emit, team=team, role=role)
         except Exception:
-            team.barrier.abort()
+            team.abort()
             window.abort()
             raise
 
@@ -470,7 +521,7 @@ def run_peer(job, window, node, library, profiles, emit, *, team=None, role=None
     peer = None
     if window.stop.is_set() or window.cancelled():
         if team:
-            team.barrier.abort()
+            team.abort()
         window.abort()
         return dict(row, cleanup_failed=False, skipped=True, error="Stopped before launch")
     try:
@@ -481,6 +532,7 @@ def run_peer(job, window, node, library, profiles, emit, *, team=None, role=None
         config = {"root": library, "hashes": HASHES, "profile": profiles[slot]}
         if team:
             config["task"] = dict(team.tasks[role], expires=window.expires)
+            peer.controls = config["task"].get("controls", {})
             row["interaction"] = peer.observe(config, team)
             row["passed"] = row["interaction"]["passed"]
         else:
@@ -495,9 +547,7 @@ def run_peer(job, window, node, library, profiles, emit, *, team=None, role=None
     except Exception as exc:
         row["error"] = type(exc).__name__ + " during local Node observation"
         if team:
-            team.barrier.abort()
-            if window.pairs:
-                window.pairs.abort()
+            team.abort()
         else:
             window.abort()
     finally:
@@ -510,7 +560,7 @@ def run_peer(job, window, node, library, profiles, emit, *, team=None, role=None
             row["cleanup_failed"] = True
         if row["cleanup_failed"]:
             if team:
-                team.barrier.abort()
+                team.abort()
             window.abort()
             row.update(passed=False, error="Client exit, save or removal unverified. Hold realm lease.")
         write_json(folder / "result.json", dict(row, slot=slot))
@@ -556,6 +606,20 @@ def run_node(queue, path, workspace, emit):
         LEASE.mkdir(mode=0o700)
         write_json(LEASE / "owner.json", owner)
         write_json(root / "owner.json", owner)
+        if not validate:
+            # An independent workspace might have completed a validation
+            # while this operation was preparing its manifest. Recheck the
+            # generation under the realm lease, before any worker can start.
+            receipt = read_json(private(path.parent / "validated.json"))
+            if (receipt.get("binding") != binding or (plan["mode"] == "gameplay" and
+                    receipt.get("operation") != permit["visibility_operation"])):
+                (LEASE / "owner.json").unlink()
+                LEASE.rmdir()
+                raise ValueError("The observed operation changed before dispatch")
+        else:
+            # Once a new validation has claimed the realm, even a cancelled
+            # or interrupted attempt must invalidate the previous generation.
+            write_json(path.parent / "validated.json", {"invalidated_by": root.name}, replace=True)
         emit({"event": "batch_started", "runs": len(queue.jobs), "max_workers": len(SLOTS),
               "clients": list(SLOTS), "backend": BACKEND, "evidence": str(root)})
 
@@ -619,6 +683,7 @@ def run_node(queue, path, workspace, emit):
                     report["visible_pairs"] = visible
                     write_json(root / "visibility.json", {"visible_pairs": visible})
                 write_json(path.parent / "validated.json", {"operation": root.name, "binding": binding,
+                           "mode": plan["mode"], "expires": permit["expires"],
                            "visible_pairs": visible}, replace=True)
             (LEASE / "owner.json").unlink()
             LEASE.rmdir()

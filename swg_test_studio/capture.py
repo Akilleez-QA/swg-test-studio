@@ -18,7 +18,7 @@ _COMMON = ("build", "attempt", "impact", "source", "defender", "weapon_index", "
 
 def _contact(receipt):
     data = receipt["data"]
-    exact(data, ("pilot", "target", "impact", "server", "cleanup"), "contact")
+    exact(data, ("pilot", "target", "impact", "server", "cleanup", "authorities"), "contact")
     impact, server = data["impact"], data["server"]
     status = assess(server)
     joined = (correlate(data["pilot"], data["target"], impact) and
@@ -32,13 +32,20 @@ def _contact(receipt):
         return result
     cleanup = data["cleanup"]
     exact(cleanup, ("pilot", "target"), "role releases")
-    for role, actor, stage in (("pilot", "shooter", "callback"), ("target", "defender", "drain")):
+    authorities = data["authorities"]
+    exact(authorities, ("pilot", "target", "drain"), "role authorities")
+    drain = authorities["drain"]
+    exact(drain, ("pid", "authority"), "drain authority")
+    if (type(drain["pid"]) is not int or drain["pid"] != server["drain"]["pid"]
+            or drain["authority"] != authorities["target"]):
+        return result
+    # A callback on the defender is not a pilot authority observation.
+    # Bind distinct process lifetimes independently in the operator receipt.
+    for role, actor in (("pilot", "shooter"), ("target", "defender")):
         rows = cleanup[role]
-        # Authority aliases are the observed process IDs scoped to this
-        # build and attempt. The role names are fixed, never inferred.
         result[role + "_clear"] = (released(rows) and rows[0]["actor"] == impact[actor] and
             rows[0]["alias"] == role and rows[0]["attempt"] == receipt["attempt"] and
-            rows[0]["authority"] == str(server[stage]["pid"]))
+            rows[0]["authority"] == authorities[role])
     if result["pilot_clear"] and result["target_clear"] and status != "forwarded":
         result["verdict"] = "match" if status == receipt["family"].split("-")[-1] else "mismatch"
     return result

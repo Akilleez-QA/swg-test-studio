@@ -338,7 +338,11 @@ loaded versions in that evidence before setting `approved` true. Leave the
 generated suite and source pin unchanged. Keep these details private.
 Missing jobs and unapproved fixtures are skipped. All-skipped plans refuse
 execution. Add `fixtures_sha256`, the SHA-256 of the exact file bytes, to
-a fresh, otherwise standard permit bound to this queue. Check the resulting
+a fresh permit bound to this queue. Also set `visibility_operation` to the
+32-hex operation from this same window's successful `validated.json`. Verify
+it matches the just-completed visibility batch and server process lifetime.
+A subsequent validation immediately revokes the prior receipt. Gameplay
+expires at the earlier of the two permit deadlines. Check the resulting
 eligibility table before execution.
 
 ```sh
@@ -350,7 +354,7 @@ python3 swg-tests.py --workspace "$PRIVATE/evidence" run-node \
 Each role has a separate process, evidence folder, result and independent
 save/removal confirmation as above. A pair is reserved together until
 **both** releases. Each role checks the current target and partner before
-either request. A changing lifetime, scene, ownership or distance invalidates
+any request. A failed control write revokes further sends by its team. A changing lifetime, scene, ownership or distance invalidates
 the observation. One fresh server menu with matching target and sequence is
 required. A client default, translated label or timeout is insufficient.
 When two disjoint peer pairs are ready without resource or dependency
@@ -367,7 +371,25 @@ the requests. It makes no claim that four responses arrived simultaneously.
 | `scout_inventory` | SWG-1002 pending bio-link and No Trade on one reward | Approved table and eligible Imperial quest recipient |
 | `banner_place_menu` | SWG-636 type 111 and specified item attributes | Approved banner in the eligible mayor's inventory and reserved city |
 
-For items W1 supplies the exact held `itemId`, verified shared `template`,
+For a paired bandolier or deed comparison, bind both `fresh` and `saved`
+controls under **one** owner and reserve a separate, visible, eligible
+partner. The partner remains a passive witness. Each item gets a separate
+reply and verdict. Singles use the same checks for one item on its holder.
+Read-only steps on two disjoint pairs can run together if their fixtures,
+versions and actor authorizations genuinely coexist. No item or actor may
+be borrowed from an existing reservation.
+
+For each entry under a member's `controls`, use the matching logical `key`
+and shared `template` from the plan's `items` map. Verify independent
+acquisition and loaded artifacts before approval. The six Scout choices
+exclude the unchanged left bicep. A builder-prelinked item is ineligible.
+For a fresh deed verify the disposable hull, device and ordinary Pack chain.
+Require `empty: true` on both bandoliers. For a banner require authoritative
+`city_id: 0`, `unplaced: true`, `buildable: true` and the mayor's actual
+inventory. A menu request on a placed banner can cause automatic recovery.
+Never request one from a placed, unknown or unverified object.
+
+W1 also supplies the exact held `itemId`
 and `templates` mapping any numeric template CRCs on the containment path
 (including player and inventory) to verified names. A fresh, complete path
 through the actor's inventory is required. Use `checks` with exact raw
@@ -411,8 +433,11 @@ included in the named tests.
   attempt, hull, shooter, defender, weapon, projectile and unique mapping
   between original and observer stamps. Bound clock offsets in microseconds
   relative to the same window of up to four seconds. Use the authorized
-  sky67i build and the actual authority process ID as a scoped decimal token
-  for each lifecycle. Server handoffs, ambiguous joins or incomplete releases
+  sky67i build. Supply `authorities` with `pilot` and `target` independently
+  bound to the respective authoritative process lifetime tokens used by
+  their cleanup rows. Also bind `authorities.drain` to the observed `pid`
+  and `authority` of the target's first drain. A callback on the defender does not establish the
+  pilot's authority. Never infer a token from a numeric PID. Server handoffs, ambiguous joins or incomplete releases
   preclude a match. A proven forwarded drain is recorded separately. A relay,
   close timing or a later HP snapshot cannot establish application.
 * `SWG-726` uses `{recipient, holocron, messages}` as in `tests/comm.test.mjs`.

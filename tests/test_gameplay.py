@@ -3,7 +3,7 @@ import hashlib
 import json
 from pathlib import Path
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 import test_parity as simulated
 from swg_test_studio import gameplay, parity
@@ -35,8 +35,9 @@ const wire = {
   #scene = {}
   #peer = {send: request => {
     const entries = [{item:1,parent:0,type:7,flags:1,label:'private label'}]
-    if (request.id === '902') entries.push({item:2,parent:0,type:157,flags:3,label:'hidden'})
-    const rows = [['volume','1'],['no_trade',''],['no_trade_removable','']]
+    if (['902','904'].includes(request.id)) entries.push({item:2,parent:0,type:157,flags:3,label:'hidden'})
+    const rows = [['volume','1']]
+    if (request.id !== '903') rows.push(['no_trade',''],['no_trade_removable',''])
     setTimeout(() => this.receive({...request, entries, rows}), 25)
   }}
   #phaseChange() {}
@@ -52,7 +53,8 @@ const wire = {
     }
     this.receive({type:'object', id:'888', present:true, parent:this.#actor.id,
       template:'object/tangible/inventory/shared_character_inventory.iff'})
-    this.receive({type:'object', id:'90'+this.#actor.id, present:true, parent:'888', template:77})
+    const ids = this.#actor.id === '3' ? ['903','904'] : ['901','902']
+    for (const id of ids) this.receive({type:'object', id, present:true, parent:'888', template:77})
     if (this.#actor.id === '2' && !this.user.startsWith('stale')) {
       const clock = this.peer.clock.bind(this.peer)
       this.peer.clock = (...args) => {
@@ -83,10 +85,13 @@ class GameplayTests(unittest.TestCase):
                 slot = member["slot"] or parity.SLOTS[i]
                 identity = self.players[slot]
                 member.update(slot=slot, characterId=identity)
-                if "itemId" in member:
-                    path = "object/tangible/wearables/shared_test.iff"
-                    member.update(itemId="90"+identity, template=path, templates={"77":path})
-                    member["checks"].append({"key":"volume", "value":"1"})
+                for name, item in member.get("controls", {}).items():
+                    if not item["key"]:
+                        continue
+                    item.update(itemId="902" if name == "saved" else "901", templates={"77":item["template"]})
+                    if "empty" in item:
+                        item["empty"] = True
+                    item["checks"].append({"key":"volume", "value":"1"})
 
     def queue(self, data):
         f = self.f
@@ -99,7 +104,9 @@ class GameplayTests(unittest.TestCase):
         path = f.root / "fixtures.json"
         write_json(path, {k:self.controls[k] for k in keys}, replace=True)
         f.permit = f.root / "game.json"
-        f.issue(fixtures_sha256=hashlib.sha256(path.read_bytes()).hexdigest())
+        proof = f.root / "validated.json"
+        operation = read_json(proof)["operation"] if proof.exists() else "0"*32
+        f.issue(fixtures_sha256=hashlib.sha256(path.read_bytes()).hexdigest(), visibility_operation=operation)
 
     def validate(self):
         self.queue(parity.template(visibility=True))
@@ -160,11 +167,17 @@ class GameplayTests(unittest.TestCase):
             self.controls["swg_738"] = dict(old, **change)
             self.assert_blocked()
             self.controls["swg_738"] = old
-        member = self.controls["swg_738"]["members"]["saved"]
+        member = self.controls["swg_738"]["members"]["partner"]
         member["characterId"] = "3"
         self.assert_blocked()
-        member.update(characterId="2", itemId="901")
-        self.assert_blocked()
+        member.update(characterId="2")
+        saved = self.controls["swg_738"]["members"]["owner"]["controls"]["saved"]
+        for field, value in (("itemId", "901"), ("empty", False), ("key", "wrong_item"),
+                             ("template", "object/tangible/shared_other.iff")):
+            old = saved[field]
+            saved[field] = value
+            self.assert_blocked()
+            saved[field] = old
 
     def assert_blocked(self):
         f = self.f
@@ -184,17 +197,116 @@ class GameplayTests(unittest.TestCase):
         self.queue(data)
         for key in ("dependent","recheck"):
             self.controls[key] = dict(self.controls["swg_738"], suite="bandolier_saved",
-                                      members={"saved": self.controls["swg_738"]["members"]["saved"]})
+                                      members={"saved":dict(slot="alpha", characterId="1",
+                                          controls={"saved":self.controls["swg_738"]["members"]["owner"]
+                                                    ["controls"]["saved"]})})
         self.approve(self.controls.keys() & {"swg_738","dependent","recheck"})
         f.execute()
         pair, dependent, later = f.rows
-        self.assertEqual(pair["members"]["fresh"]["interaction"]["examine"], "mismatch")
-        self.assertTrue(pair["members"]["saved"]["passed"])
+        self.assertEqual(pair["members"]["owner"]["interaction"]["controls"]["fresh"]["examine"], "mismatch")
+        self.assertTrue(pair["members"]["owner"]["interaction"]["controls"]["saved"]["passed"])
+        self.assertTrue(pair["members"]["partner"]["passed"])
+        self.assertEqual(pair["members"]["partner"]["interaction"]["menu"], "unavailable")
         self.assertFalse(pair["cleanup_failed"])
         self.assertTrue(dependent["skipped"])
         self.assertTrue(later["passed"], later)
-        self.assertEqual(later["clients"], {"saved":"beta"})
+        self.assertEqual(later["clients"], {"saved":"alpha"})
         self.assertLess(max(r["released"]["monotonic_ns"] for r in pair["members"].values()),
                         later["members"]["saved"]["assigned"]["monotonic_ns"])
         self.assertNotIn("no_trade", json.dumps(f.events))
         self.assertNotIn("shared_test", json.dumps(f.events))
+
+    def test_failed_revalidation_revokes_previous_visibility(self):
+        self.validate()
+        f = self.f
+        f.permit = f.root / "repeat.json"
+        f.issue()
+        f.execute(cancel=True)
+        self.assertFalse(f.result["passed"])
+        self.assertNotIn("binding", read_json(f.root / "validated.json"))
+
+    def test_stale_or_expired_visibility_rejected(self):
+        self.validate()
+        f = self.f
+        self.queue(gameplay.template())
+        self.approve(["first_pair"])
+        path = f.root / "validated.json"
+        receipt = read_json(path)
+        for changed in ({"operation":"f"*32}, {"mode":"validate"}, {"expires":1}):
+            write_json(path, dict(receipt, **changed), replace=True)
+            with self.assertRaisesRegex(ValueError, "visibility operation"):
+                parity.operator(f.queue, f.permit)
+
+    def test_broken_control_pipe_revokes_only_that_team_before_sibling_send(self):
+        window = Mock(pairs=None)
+        broken = parity.Team({"first":{}, "second":{}}, window)
+        other = parity.Team({"first":{}, "second":{}}, window)
+        first, second, third = Mock(), Mock(), Mock()
+        first.send.side_effect = BrokenPipeError()
+        with self.assertRaises(BrokenPipeError):
+            broken.issue(first)
+        # The other thread can resume even before run_peer aborts the barrier.
+        with self.assertRaises(parity.BrokenBarrierError):
+            broken.issue(second)
+        broken.abort()
+        with self.assertRaises(parity.BrokenBarrierError):
+            broken.issue(second)
+        second.send.assert_not_called()
+        other.issue(third)
+        third.send.assert_called_once_with("interact")
+
+    def test_banner_needs_explicit_unplaced_city_binding(self):
+        f = self.f
+        fixture = self.controls["swg_636"]
+        item = fixture["members"]["mayor"]["controls"]["mayor"]
+        key = "item_pgc_jedi_banner"
+        item.update(key=key, template=gameplay.ITEMS[gameplay.BANNER][key], itemId="903",
+                    checks=[{"key":"volume", "value":"1"}], city_id=0, unplaced=True, buildable=True)
+        for update in ({}, {"city_id":1}, {"city_id":False}, {"unplaced":False}, {"buildable":None}):
+            orig = item.copy()
+            item.update(update)
+            self.approve(["swg_636"])
+            _, tasks = parity.roster(f.queue, f.permit, read_json(f.permit), parity.profile_set(f.root))
+            self.assertEqual("swg_636" in tasks, not update)
+            item.update(orig)
+
+    def test_disjoint_owner_control_comparisons_keep_separate_outcomes(self):
+        self.validate()
+        f = self.f
+        data = gameplay.template()
+        data["runs"] = data["runs"][2:4]
+        self.queue(data)
+        deed = self.controls["swg_185"]["members"]
+        deed["owner"].update(slot="gamma", characterId="3")
+        deed["partner"].update(slot="delta", characterId="4")
+        for role, item in deed["owner"]["controls"].items():
+            item.update(itemId="903" if role == "fresh" else "904")
+        self.approve(["swg_738", "swg_185"])
+        f.execute()
+        bandolier, deed = f.rows
+        self.assertFalse(bandolier["passed"])
+        self.assertTrue(deed["passed"])
+        self.assertEqual(set(bandolier["clients"].values()) | set(deed["clients"].values()), set(parity.SLOTS))
+        self.assertTrue(set(bandolier["resources"]).isdisjoint(deed["resources"]))
+        self.assertTrue(f.result["lease_released"])
+        self.assertNotIn("yt2400", json.dumps(f.events))
+
+    def test_missing_one_release_quarantines_pair_and_prevents_backfill(self):
+        self.validate()
+        f = self.f
+        data = gameplay.template()
+        first = data["runs"][0]
+        data["runs"] = [first, dict(first, id="next_pair")]
+        self.queue(data)
+        self.controls["next_pair"] = self.controls["first_pair"]
+        self.approve(["first_pair", "next_pair"])
+        approve = parity.verify_release
+        def withhold(folder, slot, emit):
+            return slot != "beta" and approve(folder, slot, emit)
+        with patch.object(parity, "verify_release", withhold):
+            f.execute()
+        self.assertTrue(f.rows[0]["cleanup_failed"])
+        self.assertTrue(f.rows[1]["skipped"])
+        self.assertFalse(f.result["lease_released"])
+        self.assertTrue(f.lease.is_dir())
+        self.assertEqual(len(list(f.evidence.glob("*/pending.json"))), 1)

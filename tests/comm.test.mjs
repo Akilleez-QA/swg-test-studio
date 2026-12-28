@@ -118,6 +118,8 @@ test('one authorized recipient and activation, exactly two scrolled deliveries i
   const data = {recipient:'34', holocron:'17', messages:[veers, ghost].map(x=>x.toString('hex'))}
   const review = fields => compare('SWG-726', {...data,...fields})
   assert.equal(review({}), 'match')
+  assert.equal(review({recipient:null, holocron:'', messages:[]}), 'invalid')
+  assert.equal(review({messages:[]}), 'incomplete')
   assert.equal(review({recipient:'35'}), 'invalid')
   assert.equal(review({holocron:'18'}), 'invalid')
   assert.equal(review({messages:[data.messages[0]]}), 'incomplete')

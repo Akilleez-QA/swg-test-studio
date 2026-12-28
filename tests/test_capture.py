@@ -22,10 +22,12 @@ def sample():
     for role, actor in (("pilot", impact["shooter"]), ("target", impact["defender"])):
         cleanup[role] = test_release_trace.fixture(server["attempt"])
         for event in cleanup[role]:
-            event.update(alias=role, actor=actor, authority="17")
+            event.update(alias=role, actor=actor, authority="process-18-start-A" if role == "pilot" else "process-17-start-B")
     return dict(family="SWG-941-idle", build=server["build"], attempt=server["attempt"],
                 evidence_sha256="b"*64, complete=True, data=dict(
-                    pilot=pilot, target=target, impact=impact, server=server, cleanup=cleanup))
+                    pilot=pilot, target=target, impact=impact, server=server, cleanup=cleanup,
+                    authorities={"pilot":"process-18-start-A", "target":"process-17-start-B",
+                                 "drain":{"pid":17, "authority":"process-17-start-B"}}))
 
 
 def review(row):
@@ -49,6 +51,22 @@ class CaptureTests(unittest.TestCase):
         self.assertTrue(result["pilot_clear"])
         self.assertFalse(result["target_clear"])
         self.assertEqual(result["verdict"], "incomplete")
+
+    def test_release_needs_independently_bound_role_authority(self):
+        row = sample()
+        self.assertEqual(review(row)["verdict"], "match")
+        for event in row["data"]["cleanup"]["pilot"]:
+            event["authority"] = "process-17-start-B"
+        self.assertFalse(review(row)["pilot_clear"])
+        self.assertEqual(review(row)["verdict"], "incomplete")
+        del row["data"]["authorities"]
+        self.assertEqual(review(row)["verdict"], "invalid")
+
+    def test_target_authority_must_bind_first_drain(self):
+        for update in ({"pid":19}, {"authority":"process-17-start-C"}):
+            row = sample()
+            row["data"]["authorities"]["drain"].update(update)
+            self.assertEqual(review(row)["verdict"], "incomplete")
 
     def test_matching_times_do_not_bridge_two_impacts_or_builds(self):
         for path, value in ((("attempt",), "other"), (("build",), "f"*64),

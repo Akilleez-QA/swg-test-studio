@@ -1,4 +1,4 @@
-// Exactly one supervised interaction per connection. The only sends exposed
+// Exactly one supervised job per connection. The only sends exposed
 // here are the library's menu request and owner-item attribute request.
 import { radial } from './radial.mjs'
 import { attributes } from './attributes.mjs'
@@ -12,10 +12,13 @@ const indexed = new Set(['object', 'baselines', 'parent', 'transform', 'motion',
 // renderer. Maintain a separate index from the same decoded events using
 // only W1's verified mapping. No guesses from nearby objects or labels.
 export function interaction(task, actor, EntityIndex) {
+  if (task.controls) return inventory(task, actor, EntityIndex)
   const objects = new EntityIndex(raw => typeof raw === 'string' ? raw : task.templates?.[raw])
-  const permitted = () => Array.isArray(task.menu) && Number.isSafeInteger(task.expires) &&
+  const witness = task.kind === 'witness'
+  const authorized = Array.isArray(task.menu) || witness
+  const permitted = () => authorized && Number.isSafeInteger(task.expires) &&
     Date.now() < task.expires * 1000
-  const peer = task.kind === 'peer'
+  const peer = task.kind === 'peer' || witness
   const id = peer ? task.partnerId : task.itemId
   let send, start, current, stale = false, used = false, asked = false
   let menu = 'unavailable', examine = 'unavailable', lastSequence
@@ -97,6 +100,9 @@ export function interaction(task, actor, EntityIndex) {
           event.sequence === lastSequence) {
         const action = radial(event.entries, task.menu[0])
         if (radial(event.entries, 7) !== 'enabled') return end('invalid')
+        if (task.menu[0] === 111 && !event.entries.some(e => e.type === 111 && e.parent === 0)) {
+          return end('invalid')
+        }
         end(action)
       } else if (event.type === 'attributes' && event.id === id && current.kind === 'examine') {
         end(attributes(event.rows, task.checks))
@@ -112,7 +118,7 @@ export function interaction(task, actor, EntityIndex) {
 
   return {
     receive,
-    authorized: Array.isArray(task.menu),
+    authorized,
     bind(operations) { send = operations },
     stop() { stale = true; end('unavailable') },
     ready() {
@@ -123,7 +129,7 @@ export function interaction(task, actor, EntityIndex) {
     // Only the passive witness retained across the supervisor's verified
     // alpha release can see a second lifetime. No menu authority transfers.
     replacement() {
-      if (Array.isArray(task.menu) || used || !peer || replaced || !removed ||
+      if (authorized || used || !peer || replaced || !removed ||
           !live(objects.get(id)) || objects.get(id).life === partnerLife) stale = true
       else retired.delete(id)
       replaced = true
@@ -131,7 +137,8 @@ export function interaction(task, actor, EntityIndex) {
     async run() {
       if (!permitted() || used || stale || !send || !(start = binding())) return {menu, examine, passed:false}
       used = true
-      lastSequence = 1 // first and only menu request on this fresh peer
+      if (witness) return {menu, examine, passed:!!stable()}
+      lastSequence = task.sequence ?? 1
       menu = await request('menu', () => send.menu(id, lastSequence), 3500)
       if (!peer && stable() && ['enabled','disabled','absent'].includes(menu)) {
         asked = true
@@ -141,5 +148,37 @@ export function interaction(task, actor, EntityIndex) {
         (peer || (asked && examine === 'match'))}
     },
     valid() { return !!stable() },
+  }
+}
+
+
+// One holder, at most two explicitly bound items. Track both generations
+// from scene start. A trade partner is a passive witness, never a substitute
+// owner. Do not advance to another item if the first exchange was ambiguous.
+function inventory(task, actor, EntityIndex) {
+  const controls = Object.entries(task.controls).map(([name, item], i) =>
+    [name, interaction({...item, kind:'inventory', templates:task.templates, partnerId:task.partnerId,
+                        expires:task.expires, sequence:i + 1}, actor, EntityIndex)])
+  let used = false
+  const all = predicate => controls.length > 0 && controls.length <= 2 &&
+    controls.every(([, game]) => predicate(game))
+  return {
+    authorized: all(game => game.authorized),
+    receive(event) { for (const [,game] of controls) game.receive(event) },
+    bind(ops) { for (const [,game] of controls) game.bind(ops) },
+    stop() { for (const [,game] of controls) game.stop() },
+    ready() { return !used && all(game => game.ready()) },
+    valid() { return used && all(game => game.valid()) },
+    async run() {
+      if (!this.ready()) return {passed:false, controls:{}}
+      used = true
+      const results = {}
+      for (const [name,game] of controls) {
+        if (!all(other => other.valid() || other.ready())) break
+        const result = results[name] = await game.run()
+        if (!game.valid() || !['match','mismatch'].includes(result.examine)) break
+      }
+      return {controls:results, passed:this.valid() && controls.every(([k]) => results[k]?.passed)}
+    },
   }
 }
