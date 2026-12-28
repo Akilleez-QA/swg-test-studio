@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import {createHash} from 'node:crypto'
 import {readFileSync} from 'node:fs'
 import {join} from 'node:path'
-import {world766,pending766} from '../fresh_input.mjs'
+import {world766,pending766,pairInput825} from '../fresh_input.mjs'
 const modes=['medic725','palace723','scout1002','jedi89']
 function fixture(i,b='a'){
   const fields={id:['Controller-P03-727','Controller-P01-77','W3-1002-scout','Controller-P02-89'][i],
@@ -65,4 +65,38 @@ test('pinned World sends the event before sceneReady without starting a session'
     w.fixture({send:b=>log.push(b)})
     assert.deepEqual(log,['loading',Buffer.from([2,0,0xc2,0x91,0x3b,0x17,0]),'ready'])
   }finally{enter.close()}
+})
+
+test('Burst needs two different, correctly bound selections on the same operation',()=>{
+  const tasks={},events={},worlds={actor:{},partner:{}}
+  for (const [i,k] of ['actor','partner'].entries()){
+    const [task,event]=fixture(0,'f')
+    const common={id:'Controller-P09-400',tester:'W2',slot:'qa0'+(1+i),
+      actor_binding:String(6+i).repeat(64),digest:String(8+i).repeat(64)}
+    tasks[k]={...task,...common,role:k,mode:'burst400'}
+    events[k]={...event,...common}
+  }
+  assert.throws(()=>pending766(tasks.actor,events.actor))
+  assert.throws(()=>pairInput825(tasks,{...events,partner:events.actor},worlds))
+  assert.throws(()=>pairInput825(tasks,events,{...worlds,partner:worlds.actor}))
+  const active=pairInput825(tasks,events,worlds),log=[]
+  try{
+    assert.throws(()=>active.connect({},'terrain/tatooine.trn',()=>{}))
+    for(const k of ['actor','actor','partner'])
+      active.connect(worlds[k],'terrain/tatooine.trn',()=>log.push(k))
+    assert.deepEqual(log,['actor','partner'])
+  }finally{active.close()}
+  assert.throws(()=>pairInput825(tasks,events,worlds))
+})
+
+test('each Cache branch binds its own W7 selection',()=>{
+  for(const [i,mode] of ['cache68imperial','cache68rebel'].entries()){
+    const [t,e]=fixture(i,'9')
+    const common={id:'Controller-P09-68',tester:'W7'}
+    const task={...t,...common,role:'actor',mode},event={...e,...common}
+    assert.throws(()=>pending766({...task,role:'partner'},event))
+    const active=pending766(task,event)
+    active.close()
+    assert.throws(()=>pending766(task,event))
+  }
 })

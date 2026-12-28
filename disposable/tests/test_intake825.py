@@ -14,7 +14,7 @@ from swg_test_studio.pull_rehearsal import Sandbox
 class Intake(TestCase):
     def setUp(self):
         temp = self.enterContext(TemporaryDirectory())
-        self.s = s = Sandbox(Path(temp), online=False)
+        self.s = s = Sandbox(Path(temp), online=getattr(self, 'online', False))
         self.w1 = (s.root, "W1", s.keys / "W1")
         self.w7 = (s.root, "W7", s.keys / "W7")
         # Substitute the synthetic document pins on both sides. Real file

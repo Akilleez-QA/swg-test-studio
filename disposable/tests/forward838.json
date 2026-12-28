@@ -1,0 +1,56 @@
+{
+  "bindings": "6bd05f036fcf4b97494f5a98b15ed68de3ef2aed7c4d14a172cc77714d7e2a9f",
+  "manifest": "c3c4b6664c5f346ee70569309b2d9f8cb2dfa946b66473dd500b707ebb937449",
+  "old_base": "5837c78b2bb00fe1f29f50d7a963c6468aa2accaa40e54e720d0a88d7efdadf5",
+  "old_healing": "4ef69184c9d2f782555a412616f2957d3c53063a13ba783aeeda8d22681cf058",
+  "old_hit": "017936f5936f714924ad285246aba759dc23f363bfde6fc06b574aa6a9569931",
+  "old_member": "845450dda58e3a4901146fc7eeeb9fc7a7cfcbd9aaf23228d1311202599f261e",
+  "old_player": "9b6f1bd66c18d241dd1882ca5497db26de0bb4022b3f879faad06547ea735212",
+  "previous": "dc3ec436128c6aa2c15be67eb9ddab44630dbc9a7d5b1e832862f7f586005d92",
+  "scenes": [
+    "corellia",
+    "endor",
+    "naboo",
+    "rori",
+    "tatooine"
+  ],
+  "static": {
+    "auto766": "c260c15263bff17cece56b796c46b3ac2f9671c47d7f83e0943f4d908b601ebe",
+    "base_player": "436ef06af5b5c7b91db4416a932c7e0d120c2a8cc7540327507d766c6b13fc71",
+    "bazaar": "eaf8ba268cfb5bf87201bb74936615056fce11b0857e1548b4300c4e5cdb5e5a",
+    "beta213": "38b53adfe9473695853d6d64d0a82f07f17b09478dd48613eca47c328f0133f5",
+    "build": "4b785474b73291f98bab68e6987b63dd3abb91c006884e4ed31e8062b12f7755",
+    "census294Dispatch": "92134469abfd2f4fd476e9020c2a9628ced3a3c6b037159f457ffabd7bc7b2e0",
+    "census294Site": "a8f57126a332e3dc9f411340d5a7e6017ad057565ee86057cc8f9382574ffb3d",
+    "combat_base": "677bf47f0d8a5ca1aff3da42b6a956532b71f32a8c49cb4e68a46a81ca774511",
+    "flight0325": "f449144028edb8370628e2fe3558cad1c6f2c0e82ec19b372a1b08b3c6c0d8eb",
+    "flight343": "b116b517b01fb0d8f2b849b0074054369216425b552cfc2cecc5730b76ece832",
+    "healing": "69d53d3655ee050180adb1518e6e98148253b41a99a03aa8a58cd6808a48161b",
+    "jedi501": "b63558a76f4cf5b9332ee814a0c5678dbf0c75f06e51f9beeb02a3c0bd033587",
+    "observe214": "a55dbf2e380b469f4c4a56b842ae7ed29da88874caf2578ec33c23a63b102468",
+    "observer442": "dce93461c877418d406501dad9248a27a16a4e22827c2a9132d6b7da42d429c3",
+    "outpost0325": "5863d72b04b74ba3c7632be43b70fe78b045d2d256af97fd942e46b1f9ad1b2f",
+    "player_utility": "1865123bcdf5c252c01e6cf03e2338d681f521c045d95f980d1d1bf8a8669987",
+    "quest565": "13178e68b1e2dc3e19c263ebf6871460065daeb8ecf47138e2cfbc926a56b704",
+    "redeed185Pair": "baa8e218067c5157fdb1b88055a3bc6ebb539efdf7c523dd093c198fea7a4344",
+    "scout236": "726e4525ae13261184f125ea4de490cd12c21830d95ccb45e854a5f358ef0c87",
+    "scout618": "eee45ed1986b33bcfad30b6d563d14ff1417e9f6f9ef6e20865c7c75845e296d",
+    "setup": "3a89e0ffdc99c52b545698163b4df440231eb717cccfdf248f4d777feb16385f",
+    "site639": "1211a405b91ddb889d808d8034f6dd607504576a56aef2cbb0f279edcf2a807d"
+  },
+  "target": {
+    "before": "aeceffb37404f79bd6316031da456c73ef7a6f9b9a620499eea13907754a5238",
+    "before_i5": "d405d4a3d62d22f85f5de0b5883bf6c96952d99701146498e43c4b5cb5666350",
+    "bindings": "6bd05f036fcf4b97494f5a98b15ed68de3ef2aed7c4d14a172cc77714d7e2a9f",
+    "digests": {
+      "data/sku.0/sys.server/compiled/game/script/library/healing.class": "69d53d3655ee050180adb1518e6e98148253b41a99a03aa8a58cd6808a48161b",
+      "data/sku.0/sys.server/compiled/game/script/player/base/base_player.class": "436ef06af5b5c7b91db4416a932c7e0d120c2a8cc7540327507d766c6b13fc71",
+      "data/sku.0/sys.server/compiled/game/script/player/player_utility.class": "1865123bcdf5c252c01e6cf03e2338d681f521c045d95f980d1d1bf8a8669987",
+      "data/sku.0/sys.server/compiled/game/script/systems/combat/combat_base.class": "677bf47f0d8a5ca1aff3da42b6a956532b71f32a8c49cb4e68a46a81ca774511"
+    },
+    "effective": "82d7797bc9e34b090188bbf8e8bf6974af643b5a0d684a8f1627188df39bf05b",
+    "effective_i5": "9a0d969c6d0ce8be55b05416dbb579a693fb708aa8cdb91ad86da512bc889092",
+    "manifest": "c3c4b6664c5f346ee70569309b2d9f8cb2dfa946b66473dd500b707ebb937449",
+    "quest565_unspent": "dc2d40891ebaaec0637f865f00a2a14ed52839ffe36c24c17768e1a86259bae0"
+  }
+}

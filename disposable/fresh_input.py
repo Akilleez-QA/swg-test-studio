@@ -15,8 +15,13 @@ ERR = "Use one current foreground Enter World action for this fresh actor."
 
 def select(task, guard):
     """No daemon, pipe, confirmation by proxy or legacy role. No approval grant."""
-    require(task.get("id") in MODES and task["mode"] == MODES[task["id"]]
-            and task["scope766"] == "C766AUTO" and task["kind"] == "ordinary"
+    case = task.get("id")
+    standard = case in MODES and task["mode"] == MODES[case]
+    paired = (case == "Controller-P09-400" and task["mode"] == "burst400"
+              and task["tester"] == "W2" and task.get("role") in ("actor", "partner"))
+    solo = (case == "Controller-P09-68" and task["mode"] in ("cache68imperial", "cache68rebel")
+            and task["tester"] == "W7" and task.get("role") == "actor")
+    require((standard or paired or solo) and task["scope766"] == "C766AUTO" and task["kind"] == "ordinary"
             and task["plan_kind"] == "protocol" and task["scene"] == "tatooine"
             and task["tester"] in ("W2", "W3", "W7", "W8") and re.fullmatch("qa(0[1-9]|10)", task["slot"])
             and type(task["expires"]) is int and re.fullmatch("[0-9a-f]{32}", task["attempt"])

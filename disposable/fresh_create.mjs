@@ -72,20 +72,38 @@ export async function load(library) {
 }
 
 const human='object/creature/player/human_male.iff'
+const medic=['medic_1a','science_medic','class_medic_phase1_novice']
+const ordinary=[null,'combat_marksman','class_commando_phase1_novice']
 const presets=new Map([
-  ['Controller-P03-727',['medic_1a','science_medic','class_medic_phase1_novice']],
+  ['Controller-P03-727',medic],
   ['Controller-P02-89',['force_sensitive_1a','combat_marksman','class_forcesensitive_phase1_novice']],
-  ['W3-1002-scout',[null,'combat_marksman','class_commando_phase1_novice']],
-  ['Controller-P01-77',[null,'combat_marksman','class_commando_phase1_novice']]
+  ['W3-1002-scout',ordinary],
+  ['Controller-P01-77',ordinary]
 ])
 const le=(n,size=4)=>{const b=Buffer.alloc(size);b.writeUIntLE(n,0,size);return b}
 const text=s=>Buffer.concat([le(s.length,2),Buffer.from(s,'ascii')])
 const wide=s=>Buffer.concat([le(s.length),Buffer.from(s,'utf16le')])
 
+// Each E825 role uses an existing stock starter. Its creation cannot
+// establish current alignment, progression, eligibility or quest state.
+function starter(ticket) {
+  if(ticket.id==='Controller-P09-400'){
+    need(ticket.tester==='W2'&&ticket.recipe==='burst400'&&['actor','partner'].includes(ticket.role))
+    return ticket.role==='actor'?medic:ordinary
+  }
+  if(ticket.id==='Controller-P09-68'){
+    need(ticket.tester==='W7'&&ticket.role==='actor'&&
+         ['cache68imperial','cache68rebel'].includes(ticket.recipe))
+    return ordinary
+  }
+  need(!Object.hasOwn(ticket,'role'))
+  return presets.get(ticket.id)
+}
+
 // ClientCentralMessages.cpp (d0cd99e) uses registration order, not the
-// constructor argument order. All four are regular, non-tutorial starters.
+// constructor argument order. All are regular, non-tutorial starters.
 function request(ticket,name,opcode) {
-  const [template,profession,skill]=presets.get(ticket.id)
+  const [template,profession,skill]=starter(ticket)
   need(template===ticket.profession && /^[A-Z][a-z]{9}$/.test(name))
   const scale=Buffer.alloc(4);scale.writeFloatLE(1)
   return Buffer.concat([le(14,2),le(opcode('ClientCreateCharacter')),text(''),wide(name),

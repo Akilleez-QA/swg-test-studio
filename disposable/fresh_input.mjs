@@ -9,7 +9,13 @@ const hex=(s,n=64)=>typeof s==='string'&&s.length===n&&/^[a-f0-9]+$/.test(s)&&!/
 const admitted=new Set()
 
 export function pending766(task,event){
-  need(modes.has(task?.id)&&modes.get(task.id)===task.mode&&task.kind==='ordinary'&&
+  return control(task,event,null)
+}
+
+function control(task,event,group){
+  const cache=task?.id==='Controller-P09-68'&&task.tester==='W7'&&task.role==='actor'&&
+    ['cache68imperial','cache68rebel'].includes(task.mode)
+  need((group!==null||cache||(modes.has(task?.id)&&modes.get(task.id)===task.mode))&&task.kind==='ordinary'&&
     task.plan_kind==='protocol'&&task.scene==='tatooine'&&task.scope766==='C766AUTO'&&
     ['W2','W3','W7','W8'].includes(task.tester)&&/^qa(?:0[1-9]|10)$/.test(task.slot)&&
     hex(task.attempt,32)&&fields.slice(4).every(k=>hex(task[k]))&&
@@ -19,7 +25,7 @@ export function pending766(task,event){
     Number.isSafeInteger(event.processed)&&event.processed>0&&!admitted.has(task.attempt))
   const age=Date.now()-event.processed, then=performance.now()-age
   need(age>=0&&age<120000)
-  admitted.add(task.attempt)
+  if(!group)admitted.add(task.attempt)
   const pinned=fields.map(k=>task[k]), deadline=task.expires*1000
   let owner, used=false, closed=false, sent=false, timer
   function fresh(){
@@ -30,7 +36,8 @@ export function pending766(task,event){
     need(!used&&fresh()&&world&&typeof world==='object'&&!globalThis.studioInput766)
     used=true
     owner=world
-    globalThis.studioInput766=enter
+    if(group)group.set(world,enter)
+    else globalThis.studioInput766=enter
   }
   enter.connect=(world,scene,send)=>{
     need(owner&&owner===world&&scene==='terrain/tatooine.trn'&&!closed)
@@ -52,6 +59,36 @@ export function pending766(task,event){
     owner=undefined
   }
   return Object.freeze(enter)
+}
+
+// One ordinary Enter action per World, using the same supervisor. Bind
+// both before any login. A signal for one client never marks the other active.
+export function pairInput825(tasks,events,worlds){
+  const roles=['actor','partner'], routes=new Map()
+  for(const x of [tasks,events,worlds])need(x&&Object.keys(x).sort().join(',')==='actor,partner')
+  const {actor:a,partner:b}=tasks
+  need(!globalThis.studioInput766&&worlds.actor!==worlds.partner&&a.slot!==b.slot&&
+    a.actor_binding!==b.actor_binding&&a.digest!==b.digest&&a.attempt===b.attempt&&
+    a.scope===b.scope&&a.generation===b.generation&&a.expires===b.expires)
+  for(const role of roles){
+    const t=tasks[role]
+    need(t.id==='Controller-P09-400'&&t.mode==='burst400'&&t.tester==='W2'&&t.role===role)
+    control(t,events[role],routes)(worlds[role])
+  }
+  admitted.add(a.attempt)
+  const controller=Object.freeze({
+    connect(world,scene,send){
+      need(routes.has(world))
+      routes.get(world).connect(world,scene,send)
+    },
+    close(){
+      for(const enter of routes.values())enter.close()
+      routes.clear()
+      if(globalThis.studioInput766===controller)delete globalThis.studioInput766
+    }
+  })
+  globalThis.studioInput766=controller
+  return controller
 }
 
 // Only transform the verified lib/world.js for a fresh assignment. This is

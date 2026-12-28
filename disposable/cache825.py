@@ -1,9 +1,6 @@
-"""P09-68 proposal for fresh_requirements. No board, actor or execution.
+"""C838 branch requirements for the original P09-68 request.
 
-W1 supplies the case ID. Bind its one route in the case dispatcher, e.g. with
-lambda: _cache("Imperial"), so tester-only reconstruction selects the same
-recipe. The two proposed recipe keys also distinguish the A766 permit bytes.
-Neither key is implemented by the existing four-recipe server.
+The signed sequence fixes the branch. Each recipe has a distinct permit.
 """
 import re
 

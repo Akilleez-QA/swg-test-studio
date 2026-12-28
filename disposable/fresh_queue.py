@@ -46,6 +46,9 @@ def parent(root,state,case):
 
 
 def requested(root,state,j):
+    if "phase825" in j:
+        import phase825
+        return phase825.validate(root,state,j)
     old=parent(root,state,j["id"])
     ref=verify(root,j["input"],{"assignments","procedures"})
     spec=requirements(j["id"],read_json(root/ref["path"]))
@@ -123,7 +126,11 @@ def _protect(con):
 
 def _deployment(root,state):
     # Startup and maintenance are never functions of a fresh tester.
-    from fresh_service import accepted
+    import service838
+    if service838.MAINTENANCE in state["jobs"] and "review838" in state["jobs"][service838.MAINTENANCE]:
+        accepted=service838.accepted
+    else:
+        from fresh_service import accepted
     require(not state.get("paused") and realm.healthy(state),"paused, stale or unavailable shared service")
     require(not any(j.get("pending") or (j.get("world") and not pull.pull_window.shared(j))
                 for j in pull.active(state) if j["status"]!="parked" and not pull.offline(j)),
@@ -136,10 +143,20 @@ def _deployment(root,state):
     return accepted(root,state)
 
 
+def _held(state, *, testers=False):
+    # Installed deployments before C838 keep fresh jobs outside pull.active.
+    # Count each actual reservation once in either representation.
+    active=pull.occupied(state) if testers else pull.active(state)
+    seen={id(row) for row in active}
+    return active+[j for j in state.get("fresh766",{}).values()
+                   if id(j) not in seen and j["status"] in BUSY
+                   and not (testers and j.get("tester_detached"))]
+
+
 def _resources(state,exclude=None):
     reserved=set()
     count=0
-    for j in pull.active(state)+list(state["holds"].values()):
+    for j in _held(state)+list(state["holds"].values()):
         if j is exclude:
             continue
         locks=set(j.get("locks",[]))
@@ -153,7 +170,7 @@ def _resources(state,exclude=None):
 def _available(root,state,j):
     role=pull.member_ok(root,state,j["tester"])
     require("protocol" in role["capabilities"] and not any(o is not j and o["tester"]==j["tester"]
-            for o in pull.occupied(state)),"tester not available")
+            for o in _held(state,testers=True)),"tester not available")
     count,busy=_resources(state,j)
     require(count+j["spec"]["actors"]<=10 and "driver:local-node" not in busy,"client limit or legacy driver")
     return fingerprint(role),busy
@@ -164,7 +181,7 @@ def _code(recipe):
     from pathlib import Path
     from swg_test_studio.pull_board import sha
     here=Path(__file__).resolve().parent
-    common = """fresh_capacity.py fresh_create.py fresh_create.mjs fresh_queue.py fresh_exchange.py fresh_service.py fresh_build.py fresh_dialog.py
+    common = """fresh_capacity.py fresh_create.py fresh_create.mjs fresh_queue.py service838.py build838.py fresh_exchange.py fresh_service.py fresh_build.py fresh_dialog.py
         fresh_requirements.py fresh_input.py fresh_input.mjs fresh_operator.py fresh_peer.py fresh_volume.py
         enter616.py equipment484.mjs login423.mjs""".split()
     ordinary="""ordinary_worker727.mjs quest_world541.mjs medic725.mjs expertise756.mjs palace_peer723.mjs
@@ -174,6 +191,13 @@ def _code(recipe):
            "scout1002":"fresh_scout.py fresh_scout.mjs scout_worker400.mjs scout_worker715.mjs comm_client289.mjs",
            "jedi89":"""fresh_jedi.py fresh_jedi.mjs fresh_site.py jedi_window501.py jedi_hits442.py jedi_run442.py
                   jedi_feed501.py jedi442.mjs jedi_worker442.mjs jedi_deferred501.mjs jedi_arrival707.mjs"""}
+    if recipe in ("burst400","cache68imperial","cache68rebel"):
+        both = """phase825.py birth825.py intake825.py cache825.py burst825.py exchange838.py
+            controller838.py control_cache838.py host838.py steps825.py legs838.py burst_chain838.py runtime838.mjs solo838.mjs
+            operator838.mjs owners838.mjs pair838.mjs fire825.mjs measure825.mjs approach838.mjs
+            run_cache838.mjs cache_client838.mjs cache825.mjs cache_route825.mjs draci829.mjs transport825.mjs
+            comm_client289.mjs quest_world541.mjs journal464.mjs action825.mjs swg_test_studio/trade_wire.mjs """
+        extra[recipe] = both
     return fingerprint({f:sha((here/f).read_bytes()) for f in common+extra[recipe].split()})
 
 
@@ -200,7 +224,11 @@ def assign(ctx,case,expected):
     root,who,key=ctx
     require(who=="W1","W1 assigns the tester")
     with transaction(*ctx) as (con,state):
-        j=state["fresh766"][case]
+        if case in state.get("fresh825",{}):
+            import phase825
+            j,expected=phase825.materialize(root,state,case,expected)
+        else:
+            j=state["fresh766"][case]
         spec=requested(root,state,j)
         prior=j.get("attempt")
         if j["status"] in BUSY and expected in (str(j["version"]),j["request_sha"]):
@@ -212,6 +240,8 @@ def assign(ctx,case,expected):
                 return public(j)
         require(expected==j["request_sha"] and j["status"] in ("queued","correctable"),"changed or spent request")
         dep=_deployment(root,state)
+        if "phase825" in j:
+            phase825.supported(dep,spec)
         code=_code(spec["recipe"])
         if j["status"]=="correctable":
             failure=j["history"][-1]
@@ -220,15 +250,19 @@ def assign(ctx,case,expected):
                     "setup unchanged or action already reserved")
         member,busy=_available(root,state,j)
         count,_=_resources(state,j)
-        bindings=fresh_capacity.reserve(spec,10-count,busy.union(state["setup"]["slots"]))
-        slot=bindings["actor"]
+        bindings=fresh_capacity.reserve(spec,10-count,busy.union(state["setup"]["slots"]),
+                                        interaction=j.get("interaction"))
         resources={"jedi89":["jedi664-site"],"palace77":["palace-portal-0"]}.get(spec["recipe"],[])
+        if "phase825" in j:
+            resources=["burst400-site" if j["interaction"] else "cache68-draci"]
+            require(not busy.intersection("resource:"+x for x in resources),"site busy")
         now=state["now"]
         r=state["realm"]
         attempt=secrets.token_hex(16)
-        require(attempt!=prior and not any(attempt==q.get("attempt") for q in state["fresh766"].values()),
+        require(attempt!=prior and attempt not in state.get("fresh_actors",{})
+                and not any(attempt==q.get("attempt") for q in state["fresh766"].values()),
                 "operation collision")
-        plan=dict(kind="protocol",designated=j["tester"],roles={"actor":[slot]},surface=None,
+        plan=dict(kind="protocol",designated=j["tester"],roles={k:[s] for k,s in bindings.items()},surface=None,
                   resources=resources,requires=[],depends=[],node=None,world=False,scenes=[spec["scene"]],
                   setup=r["setup"],generation=r["generation"],expires=now+3600,procedure=j["input"])
         pull.change(j,"assigned",stage="offered",issued=now,deadline=now+pull.TTL,serial=len(j["history"])+1,
@@ -272,7 +306,7 @@ def birth(ctx,case,attempt,receipt,profile):
     from fresh_exchange import _validate
     with transaction(*ctx) as (con,state):
         j=_current(ctx,state,case,attempt)
-        require(j["stage"]=="creating" and "birth" not in j,"creation already recorded")
+        require("phase825" not in j and j["stage"]=="creating" and "birth" not in j,"creation already recorded")
         signed=dict(receipt,creation_receipt_sha=fingerprint([j["authorization_sha"],receipt,
                                                           j["member"],j["generation"],j["serial"]]))
         _validate(ticket(ctx,j),profile,signed)
@@ -295,13 +329,22 @@ def ticket(ctx,j):
                 recipe=j["recipe"])
 
 
+CACHE_ACTIONS = ["arrival","cave","return","abandon"]
+
+
 def record(ctx,case,attempt,step,observation):
     with transaction(*ctx) as (con,state):
         j=_current(ctx,state,case,attempt)
-        require(j.get("birth") and j["driver_active"] and step not in [e["step"] for e in j["events"]],
+        if "phase825" in j:
+            import phase825
+            created=phase825.ready(state,j)
+        else:
+            created=j.get("birth")
+        require(j["status"]=="running" and "report" not in j and created and j["driver_active"] and step not in [e["step"] for e in j["events"]],
                 "repeated or unowned action")
         gate={"medic727":["arm","cast"],"palace77":["walk"],"scout1002":["equip","confirm"],
-              "jedi89":["base","bonus","strike","flurry"]}[j["recipe"]]
+              "jedi89":["base","bonus","strike","flurry"],"burst400":["inside","outside"],
+              "cache68imperial":CACHE_ACTIONS,"cache68rebel":CACHE_ACTIONS}[j["recipe"]]
         require(gate[len(j["events"]):][:1]==[step],"out of order observation")
         event=dict(step=step,at=state["now"],digest=fingerprint(observation),attempt=attempt)
         j["events"].append(event)
@@ -314,9 +357,14 @@ def record(ctx,case,attempt,step,observation):
 def supervisor(ctx,case,attempt,owner):
     with transaction(*ctx) as (con,state):
         j=_current(ctx,state,case,attempt)
-        require(j["stage"]=="created" and not j["driver_active"] and j["birth"]==state["fresh_actors"][attempt]
+        require(j["stage"]=="created" and not j["driver_active"]
                 and owner["pool"]==list(j["bindings"].values()),"supervisor already admitted")
-        fresh_capacity.ready(j["spec"],j["bindings"],attempt,{"actor":j["birth"]},{"actor":j["commitment"]})
+        if "phase825" in j:
+            import phase825
+            phase825.ready(state,j)
+        else:
+            require(j["birth"]==state["fresh_actors"][attempt],"changed birth")
+            fresh_capacity.ready(j["spec"],j["bindings"],attempt,{"actor":j["birth"]},{"actor":j["commitment"]})
         pull.change(j,"running",stage="preparing",driver_active=True,driver_owner=owner)
         audit(con,ctx[1],"fresh-supervisor",case,dict(attempt=attempt,operation=owner["operation"]))
 
@@ -331,6 +379,8 @@ def observed(ctx,case,attempt,result):
         row=dict(id=case,attempt=attempt,tester=who,recipe=j["recipe"],generation=j["generation"],
                  authorization=j["authorization_sha"],observed=state["now"],events=j["events"],
                  creation=j.get("birth",{}).get("creation_receipt_sha"),result=result)
+        if "phase825" in j:
+            row["creations"]={role:b["creation_receipt_sha"] for role,b in j.get("births",{}).items()}
         relative=f"evidence/{attempt}/fresh.json"
         target=root/relative
         require(target.resolve()==target,"unsafe evidence path")
@@ -348,7 +398,8 @@ def retired(ctx,case,attempt,exit_state,owner=None):
         j=state["fresh766"][case]
         require(j["tester"]==ctx[1] and j["attempt"]==attempt and j["status"]=="running"
                 and j["stage"]=="observed" and j.get("driver_owner")==owner,"wrong operation end")
-        j["disposition"]=fresh_capacity.disposition(j["bindings"],{"actor":exit_state})
+        exits=exit_state if "phase825" in j else {"actor":exit_state}
+        j["disposition"]=fresh_capacity.disposition(j["bindings"],exits)
         ended=not j["disposition"]["quarantined"]
         if owner and ended:
             driver_claim.leave(parity.LEASE,owner,attempt)
@@ -394,14 +445,18 @@ def corrected(ctx,case,expected):
     with transaction(*ctx) as (con,state):
         j=state["fresh766"][case]
         requested(root,state,j)
+        ended=(not j["disposition"]["quarantined"] if "phase825" in j
+               else j["exit"]["process_ended"])
         require(j["stage"]=="retired" and j["expected"]==expected and j["outcome"]=="partial"
-                and not j["action"] and not j["driver_active"] and j["exit"]["process_ended"],
+                and not j["action"] and not j["driver_active"] and ended,
                 "preserve outstanding action")
         dep=_deployment(root,state)
         require(_code(j["recipe"])!=j["revision"] or dep["member"]!=j["deployment"]["member"],"setup unchanged")
         current=deepcopy(j)
         history=current.pop("history")
         keep={k:j[k] for k in ("id","requester","source","parent","input","request_sha","spec","tester","recipe")}
+        if "phase825" in current:
+            keep.update(phase825=current["phase825"],interaction=current["interaction"])
         history.append(dict(prior=current,member=current["deployment"]["member"],
                             revision=current["revision"],outcome="partial",action=False))
         j.clear()

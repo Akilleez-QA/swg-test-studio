@@ -22,18 +22,28 @@ def _hex(s, width=64):
 def _owners(spec, interaction):
     """An actor count, extra tester or request text alone cannot justify a pair.
 
-    A future *supported* adapter supplies the verified ticket source, recipe
-    and exact interaction proof independently of the requested specification.
-    No current recipe supplies one. This is a capacity check, not admission.
+    Burst binds both roles to the same tester and verified ticket source.
+    Authorization for the pair remains in the signed board transaction.
     """
     require(type(spec) is dict and type(spec.get("actors")) is int and spec["actors"] in (1, 2)
             and spec.get("scope") == "C766AUTO" and spec.get("tester") in TESTERS
             and spec.get("ordinary") is True and spec.get("fresh") is True, _ERROR)
     if spec["actors"] == 1:
-        require(interaction is None and requirements(spec.get("case"), spec) == spec, _ERROR)
+        if spec.get("case") == "Controller-P09-68":
+            import cache825
+            approved = cache825.requirements(spec["case"], {}, route=spec.get("route"))
+        else:
+            approved = requirements(spec.get("case"), spec)
+        require(interaction is None and spec == approved, _ERROR)
         return {"actor": spec["tester"]}
 
-    # The four supported single-player cases can never request a second slot.
+    if spec.get("case") == "Controller-P09-400":
+        import burst825
+        approved = burst825.requirements(spec["case"], {})
+        require(spec == approved and interaction == burst825.interaction(
+            spec["case"], approved, burst825.SOURCE_SHA), _ERROR)
+    require(spec.get("case") != "Controller-P09-68", _ERROR)
+    # The four original single-player cases can never request a second slot.
     require(spec.get("case") not in ("Controller-P03-727", "Controller-P01-77",
                                      "W3-1002-scout", "Controller-P02-89")
             and spec.get("recipe") not in ("medic727", "palace77", "scout1002", "jedi89")

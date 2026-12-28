@@ -1,0 +1,4 @@
+"""C838COMMON verified forward. The signed record supplies the actual generation."""
+SEALED="c3c4b6664c5f346ee70569309b2d9f8cb2dfa946b66473dd500b707ebb937449"
+BINDINGS="6bd05f036fcf4b97494f5a98b15ed68de3ef2aed7c4d14a172cc77714d7e2a9f"
+STATIC_SHA="723ce4ecd8ac94b5ba51192ac9ea36ab5b0005a20f3c7cc1eed5b7a980e8f6ff"

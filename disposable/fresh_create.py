@@ -32,19 +32,26 @@ _ALLOWED = {
 }
 
 
-def _ticket(t):
+def _envelope(t, *, role=False):
     fields = {"id","slot","tester","attempt","generation","build","setup","expires","profession"}
-    require(type(t) is dict and set(t) in (fields, fields | {"authorization_sha","recipe","board"})
+    full = fields | {"authorization_sha","recipe","board"}
+    allowed = (full | {"role"},) if role else (fields,full)
+    require(type(t) is dict and set(t) in allowed
             and _SLOT.fullmatch(t["slot"])
             and t["tester"] in ("W2","W3","W7","W8")
             and re.fullmatch("[a-f0-9]{32}",t["attempt"]) and int(t["attempt"],16)
             and all(_HASH.fullmatch(t[k]) and int(t[k],16) for k in ("setup","generation","build"))
             and type(t["expires"]) is int and t["expires"] > time.time(),ERR)
-    plan=requirements(t["id"], dict(tester=t["tester"]))
-    require(t["profession"]==plan["setup"]["profession"],ERR)
     if "recipe" in t:
-        require(t["recipe"]==plan["recipe"] and _HASH.fullmatch(t["authorization_sha"])
+        require(_HASH.fullmatch(t["authorization_sha"])
                 and int(t["authorization_sha"],16) and Path(t["board"]).is_absolute(),ERR)
+
+
+def _ticket(t):
+    _envelope(t)
+    plan=requirements(t["id"], dict(tester=t["tester"]))
+    require(t["profession"]==plan["setup"]["profession"]
+            and ("recipe" not in t or t["recipe"]==plan["recipe"]),ERR)
 
 
 def _exclusive(fd,leaf,value):
@@ -81,8 +88,11 @@ def _invoke(library,data):
     except (ValueError, OSError, subprocess.SubprocessError):
         return dict(status="blocked", reason="library")
     t=data["ticket"]
+    fields = ("profession","expires","id")
+    if "role" in t:
+        fields += ("role","tester","recipe")
     payload = dict(username=data["username"], name=data["name"], library=str(lib),
-                   ticket={k:t[k] for k in ("profession","expires","id")})
+                   ticket={k:t[k] for k in fields})
     out = subprocess.run([node,str(WORKER)],input=json.dumps(payload).encode("ascii"),
                          stdout=subprocess.PIPE,stderr=subprocess.DEVNULL,timeout=49,
                          env={},cwd=WORKER.parent,check=True)
@@ -93,6 +103,10 @@ def _invoke(library,data):
 def create(ticket, private_dir, library):
     """One admitted attempt. Only public commitments leave the private owner directory."""
     _ticket(ticket)
+    return _create(ticket, private_dir, library)
+
+
+def _create(ticket, private_dir, library, *, anchor=None, seen=()):
     directory = Path(private_dir).absolute()
     require(directory.resolve(strict=True)==directory,ERR)
     parity.private(directory,directory=True)
@@ -101,6 +115,8 @@ def create(ticket, private_dir, library):
     output = dict(slot=slot,attempt=ticket["attempt"])
     def verify():
         require(os.path.samestat(os.fstat(fd),parity.private(directory,directory=True).lstat()),ERR)
+        if anchor is not None:
+            require(os.path.samestat(anchor,os.fstat(fd)),ERR)
     try:
         verify()
         stem = slot+".create"
@@ -113,6 +129,8 @@ def create(ticket, private_dir, library):
         # The native CommonAPI account name cap includes the QA prefix.
         # Use the full lower-case alphanumeric alphabet without truncation.
         username = "qa" + "".join(secrets.choice("abcdefghijklmnopqrstuvwxyz0123456789") for _ in range(13))
+        if any("account_"+fingerprint(["user",username]) == row["account"] for row in seen):
+            return dict(output,status="blocked",reason="account-not-empty")
         name = "".join(secrets.choice("bcdfghklmnprstvz")+secrets.choice("aeiou") for _ in range(5)).capitalize()
         private = dict(username=username,name=name,ticket=ticket)
         try:
@@ -132,6 +150,7 @@ def create(ticket, private_dir, library):
                         and type(actor) is str and re.fullmatch("[1-9][0-9]{0,18}",actor)
                         and 1<int(actor)<2**63,ERR)
                 profile=dict(username=username,characterId=actor,scene="tatooine")
+                require(all("actor_"+fingerprint(["object",actor]) != row["actor"] for row in seen),ERR)
                 _exclusive(fd,slot+".json",profile)
                 output.update(status="created",profile=fingerprint(profile),
                               actor="actor_"+fingerprint(["object",actor]),

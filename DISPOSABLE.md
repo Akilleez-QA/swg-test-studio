@@ -7,13 +7,13 @@ password. The supervisor creates a random ordinary QA identity, requires an
 empty roster, requests one normal character and verifies it on the new roster.
 It binds that identity to the signed assignment before requesting test setup.
 
-This operator targets the C810COMMON QA package on the original shared
-instance. W1 must have accepted the measured forward transition from
-C766COMMON. It changes one QA class. The operator verifies the signed service
-record and all 22 readback fields, including the actual new generation. An offline
-manifest, pre-update service or rollback cannot open a job. Use the same approved
-Studio release for all members of a running driver group. Do not overwrite an
-active installation, change the persistent lease or copy the board.
+W1 accepts a measured forward deployment on the existing isolated instance.
+C838COMMON changes four QA classes from C810COMMON. Its signed receipt binds
+all 23 fields including the new generation. The existing C810 operator remains
+available only for the earlier accepted phase. Burst and Cache require C838.
+A proposed package, a rollback or a partial installation cannot authorize them.
+Use the same approved Studio release for a running driver group. Keep the
+operator copy, persistent lease and board in place until every peer exits.
 
 ## Supported requests
 
@@ -170,8 +170,49 @@ PYTHONPATH=. python3 -B disposable/intake825.py request --case Controller-P09-68
 
 W2 requires one Medic and one ally together for both Burst distances.
 W7 uses one fresh Cache player per branch, Imperial followed by Rebel.
-Each queued receipt preserves the original source and request hash. C810
-does not implement these setups. Intake alone allocates no actors or service.
+Each queued receipt preserves the original source and request hash. Intake
+allocates no actors. W1 reuses the receipt for the first assignment.
+
+## C838 operator sequence
+
+After a verified forward on the same instance, W1 can advance an ended
+pre-action Jedi partial with the existing `corrected` command and the full
+observation digest. Preserve the earlier report and use a fresh actor. The QA
+setup handles a sole eligible self-Focus during arrival. No manual toggle
+or extra hit is part of this check. An authorized gameplay step blocks retry.
+
+W1 can assign one W2 case and one W7 case concurrently. Use the full signed
+request SHA on initial assignment. The named tester uses the returned
+attempt with the existing private operator context.
+
+```sh
+python3 -B fresh.py assign --case "$CASE" --expected "$REQUEST_SHA"
+python3 -B fresh.py run --case "$CASE" --attempt "$ATTEMPT" --work "$PRIVATE_WORK" --library "$LIBRARY"
+```
+
+* **Controller-P09-400, W2.** One run creates two fresh players. Use one real
+  Enter World control per player. The two typed Burst casts require matching
+  setup records for both, an observed target, fresh clocks and the Medic's
+  go receipt. The second window requires the first to end. Both windows use
+  the original actors at measured 10 m and 20 m distances. A lost reply
+  stops the pair. Do not issue another cast to resolve uncertainty.
+* **Controller-P09-68, W7.** Use a single foreground session for the Imperial
+  branch. The client follows current movement, owner journal and conversation
+  evidence through the terminal and return. After at least 930 further
+  observed PLAY seconds, use Return within 20 seconds at the Abandon prompt
+  only for the assigned quest. A directed reply and current journal evidence
+  are required. W1 uses the ordinary same-generation health observation
+  before the 900-second service sample expires. A timer cannot establish
+  played time. After W1 collects the retired Imperial result, assign the
+  same ID with its observation digest as `--expected` for Rebel. That branch
+  uses a different new disposable.
+
+Both setups keep the 180-second permit limit. Cache movement must finish
+within that limit. No permit is refreshed for the subsequent PLAY interval.
+The running assignment lasts 1,800 seconds. File the actual observations and
+individual exits even when a later step is unavailable. A processor exit
+alone cannot establish ordinary logout. Preserve the receipts, failed
+steps and any uncertain action. Never replace a spent gameplay step.
 
 ## Offline checks
 

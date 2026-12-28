@@ -20,6 +20,8 @@ RECIPES={
     "palace77": ("fresh_palace","ordinary_worker727.mjs","palace723"),
     "scout1002": ("fresh_scout","fresh_scout.mjs","scout1002"),
     "jedi89": ("fresh_jedi","fresh_jedi.mjs","jedi89"),
+    **{recipe:("host838","operator838.mjs",recipe)
+       for recipe in ("burst400","cache68imperial","cache68rebel")},
 }
 
 
@@ -54,14 +56,18 @@ def _peer(node,worker,folder,slot,window):
     return Peer(node,folder,slot,window)
 
 
-def _task(j):
-    slot=j["bindings"]["actor"]
-    birth=j["birth"]
+def _task(j,role="actor"):
+    scoped="phase825" in j
+    require(scoped or role=="actor","wrong ordinary role")
+    slot=j["bindings"][role]
+    birth=j["births"][role] if scoped else j["birth"]
     task=dict(id=j["id"],attempt=j["attempt"],kind="ordinary",plan_kind="protocol",tester=j["tester"],
-              mode=RECIPES[j["recipe"]][2],slot=slot,scene="tatooine",expires=j["plan"]["expires"],
+              mode=j["recipe"] if scoped else RECIPES[j["recipe"]][2],slot=slot,scene="tatooine",expires=j["plan"]["expires"],
               profile=birth["profile"],actor_binding=birth["actor"][6:],scope766="C766AUTO",
               scope=j["authorization_sha"],setup=j["baseline"]["setup"],build=j["baseline"]["build"],
               player_utility=j["deployment"]["player"],generation=j["generation"])
+    if scoped:
+        task["role"]=role
     if j["recipe"]=="medic727":
         task["command"]="me_reckless_stimulation_1"
     if j["recipe"]=="palace77":
@@ -70,16 +76,28 @@ def _task(j):
 
 
 def _admit(ctx,j,profile):
+    require("phase825" not in j,"expected a single standard actor")
+    return admit_profiles(ctx,j,{j["bindings"]["actor"]:profile})
+
+
+def admit_profiles(ctx,j,profiles):
+    """Register the whole operation in a single shared driver claim."""
     from fresh_peer import _grant
-    slot=j["bindings"]["actor"]
-    owner=dict(operation=secrets.token_hex(16),pool=[slot],pid=os.getpid(),
+    slots=list(j["bindings"].values())
+    def matched(row):
+        births=row.get("births") if "phase825" in row else {"actor":row["birth"]}
+        return (set(profiles)==set(slots) and row["bindings"]==j["bindings"]
+                and set(births)==set(j["bindings"])
+                and all(births[k]["profile"]==fingerprint(profiles[s])
+                        for k,s in j["bindings"].items()))
+    require(matched(j),"unmatched ordinary role")
+    owner=dict(operation=secrets.token_hex(16),pool=slots,pid=os.getpid(),
                server_sha256=j["baseline"]["build"],**parity.stamp())
     args=ctx,j["id"],j["attempt"]
     with q.transaction(*ctx) as (_,state):
         current=q._current(ctx,state,*args[1:])
         require(current==j,"changed birth")
         grant=_grant(state,current)
-    profiles={slot:profile}
     resources=driver_claim.actual_resources(profiles,[])
     driver_claim.enter(parity.LEASE,owner,grant,profiles,[])
     try:
@@ -90,8 +108,9 @@ def _admit(ctx,j,profile):
 
     def guard():
         now=q.check(*args)
-        require(now.get("birth")==j["birth"] and now.get("driver_owner")==owner and now["driver_active"]
-                and now["locks"]==grant["locks"] and now["birth"]["profile"]==fingerprint(profile)
+        require(now.get("birth")==j.get("birth") and now.get("births")==j.get("births")
+                and matched(now) and now.get("driver_owner")==owner and now["driver_active"]
+                and now["locks"]==grant["locks"]
                 and now["stage"]!="observed","changed active operation")
         with driver_claim.gate(parity.LEASE):
             book=driver_claim.manifest(parity.LEASE)
@@ -127,6 +146,7 @@ def _local():
 
 def _preflight(root,j,work,library):
     _local()
+    require(j["recipe"] in RECIPES, "No accepted common operator for this recipe")
     adapter,script,_=RECIPES[j["recipe"]]
     worker=Path(__file__).with_name(script)
     module=import_module(adapter)
@@ -174,6 +194,8 @@ def run(ctx,case,attempt,work,library):
     base,lib,adapter,worker,node=_preflight(ctx[0],prior,work,library)
     _check_shared_driver(grant)
     j=q.begin(*args)
+    if "phase825" in j:
+        return adapter.run(ctx,j,base,lib,worker,node)
     task_ticket=q.ticket(ctx,j)
     folder=base/("fresh-"+attempt)
     slot=j["bindings"]["actor"]

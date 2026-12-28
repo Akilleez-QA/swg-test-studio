@@ -85,7 +85,11 @@ def _validate(t, p, b):
     _check(type(t) is dict and set(t) == _TICKET and type(b) is dict and set(b) == _BIRTH
            and type(p) is dict and set(p) == {"username", "characterId", "scene"})
     plan = requirements(t["id"], dict(tester=t["tester"], recipe=t["recipe"]))
-    _check(t["profession"] == plan["setup"]["profession"] and t["build"] == NATIVE
+    return _validate_owner(t,p,b,plan,plan["setup"]["profession"])
+
+
+def _validate_owner(t,p,b,plan,profession):
+    _check(t["profession"] == profession and t["build"] == NATIVE
            and type(t["board"]) is str and Path(t["board"]).is_absolute()
            and _hex(t["attempt"], 32) and all(_hex(t[k]) for k in ("authorization_sha", "setup", "generation"))
            and t["generation"] not in _PREDECESSORS
@@ -184,7 +188,19 @@ def exclusive_rename():
 
 def exchange(target, actor, op, binding, permit, proof, phase, prior, arm, serial, last):
     _need(op in ("begin", "arm", "poll", "end") and re.fullmatch("[1-9][0-9]{0,18}", actor))
-    _need(phase in ("setup","cast","bonus","read") and permit.split("|")[3] == actor)
+    recipe = permit.split("|")[2]
+    combo = recipe in ("burst400","cache68imperial","cache68rebel")
+    _need(permit.split("|")[3] == actor)
+    if combo:
+        _need(serial in (0,1) and (not serial or recipe=="burst400"))
+        if recipe=="burst400":
+            order = ("setup","inside","endin","outside","endout") if serial else (
+                     "setup","inside","goin","endin","outside","goout","endout")
+        else:
+            order = ("setup","cave","return")
+        _need((phase in order or phase=="approach" and recipe.startswith("cache68")) and op!="end")
+    else:
+        _need(phase in ("setup","cast","bonus","read"))
     _need(os.path.realpath(target["cwd"]) == target["cwd"])
     os.chdir(target["cwd"])
     root = os.stat(".")
@@ -254,7 +270,10 @@ def exchange(target, actor, op, binding, permit, proof, phase, prior, arm, seria
     def publish(leaf, body):
         # The server can see only complete, exclusive leaves.
         _need(identity() == stamp and leaf in ("creation.proof","request.permit","cast.arm","bonus.arm",
-                                               "read.%d.arm" % serial,"read.end"))
+                                               "read.%d.arm" % serial,"read.end") or
+              combo and identity()==stamp and (
+              phase in ("inside","outside","cave","return") and leaf==phase+".arm"
+              or phase=="approach" and leaf=="read.%d.arm"%(len(last)+1)))
         move,exclusive = exclusive_rename()
         temp = ".a766-" + os.urandom(16).hex()
         fd = os.open(temp, os.O_CREAT|os.O_EXCL|os.O_WRONLY|os.O_NOFOLLOW, 0o600, dir_fd=outer)
@@ -277,6 +296,93 @@ def exchange(target, actor, op, binding, permit, proof, phase, prior, arm, seria
         publish("request.permit",permit)
         _need(set(os.listdir(inner)) == initial)
     _need(read("creation.proof") == proof and read("request.permit") == permit)
+    if combo:
+        # Re-read every exact predecessor under this owner's directory lock.
+        # Only the Medic receives observer-ready markers. A marker may race
+        # the paired ready read. It must still be verified before dispatch.
+        if op=="begin":
+            return [stamp,None,False]
+        expected=set()
+        for old in order[:order.index("cave" if phase=="approach" else phase)]:
+            expected.add(old+".json")
+            if old=="setup":
+                expected.add("setup.used")
+            elif old in ("cave","return","inside","outside"):
+                expected.update((old+".arm",old+".used"))
+        _need(isinstance(prior,dict) and set(prior)==expected)
+        def history():
+            _need(identity()==stamp and read("creation.proof")==proof and read("request.permit")==permit)
+            for leaf in prior:
+                _need(read(leaf)==prior[leaf])
+        history()
+        if recipe.startswith("cache68"):
+            _need(isinstance(last,list) and len(last)<=2048)
+            if phase=="setup":
+                _need(not last)
+            else:
+                def sha(v):return hashlib.sha256(v.encode("ascii")).hexdigest()
+                def read_arm(n):
+                    return "|".join(("A766",sha(permit),permit.split("|")[7],sha(prior["setup.json"]),str(n)))
+                for n,digest in enumerate(last,1):
+                    stem="read.%d."%n
+                    _need(read(stem+"arm")==read_arm(n) and sha(read(stem+"json"))==digest)
+                    expected.update((stem+"arm",stem+"json"))
+                if phase=="approach":
+                    serial=len(last)+1
+                    _need(serial<=2048 and arm==read_arm(serial))
+                    stem="read.%d."%serial
+                    active=initial | expected
+                    if op=="arm":
+                        _need(set(os.listdir(inner))==active)
+                        publish(stem+"arm",arm)
+                        return [stamp,None,False]
+                    _need(op=="poll" and read(stem+"arm")==arm)
+                    active.add(stem+"arm")
+                    _need(active<=set(os.listdir(inner))<=active|{stem+"json"})
+                    raw=incoming(stem+"json")
+                    _need(identity()==stamp and read("setup.json")==prior["setup.json"])
+                    return [stamp,raw,False]
+                _need(len(last)>0)
+        initial.update(expected)
+        # Both participants retain the same twelve private intermediate
+        # steps. Accept only a contiguous verified prefix during a poll.
+        burst=recipe=="burst400" and phase!="setup"
+        snapshot=set(os.listdir(inner))
+        pins=[]
+        if burst:
+            leaves,pins=chain838(snapshot,phase,serial,permit,arm,prior,last,read,incoming)
+            initial.update(leaves)
+        gated=phase in ("inside","outside","cave","return")
+        result=phase+".json"
+        if gated:
+            _need(arm and len(arm)<=2048 and "|" in arm)
+            name_arm=phase+".arm"
+            if op=="arm":
+                _need(set(os.listdir(inner))==initial)
+                publish(name_arm,arm)
+                return [stamp,None,False]
+            _need(read(name_arm)==arm)
+            initial.add(name_arm)
+        _need(op=="poll")
+        names=snapshot
+        allowed=initial|{result}
+        if gated or phase=="setup":
+            used=phase+".used"
+            allowed.add(used)
+        if phase in ("inside","outside") and not serial:
+            allowed.add("goin.json" if phase=="inside" else "goout.json")
+        _need(initial<=names<=allowed)
+        consumed=not (gated or phase=="setup")
+        if not consumed and used in names:
+            literal=arm if gated else permit
+            _need(incoming(used,literal)==literal)
+            consumed=True
+        raw=incoming(result) if result in names else None
+        if raw is not None:
+            _need(consumed and 0<len(raw)<=4096)
+        history()
+        if gated:_need(read(name_arm)==arm)
+        return [stamp,raw,consumed,pins] if burst else [stamp,raw,consumed]
     if phase != "setup":
         initial.update(("setup.used","setup.json"))
         _need(read("setup.used") == permit and read("setup.json") == prior and prior and arm)
@@ -336,6 +442,9 @@ def _program(payload):
     source = "import os, stat, time, fcntl, json, re, hashlib\n_LIMIT=16384\n"
     for f in (volume_ops._need, volume_ops._identity, volume_ops._directory, volume_ops._file, volume_ops._read):
         source += inspect.getsource(f) + "\n"
+    if payload and payload[4].split("|")[2]=="burst400":
+        from burst_chain838 import chain838
+        source += inspect.getsource(chain838) + "\n"
     encoded = json.dumps(payload, ensure_ascii=True, allow_nan=False)
     return (source + _CHILD + "\nprint(json.dumps(exchange(*json.loads(" + ascii(encoded) + "))))\n").encode()
 
@@ -409,8 +518,10 @@ def _ready(plan, row, prior):
 class Exchange:
     """Single-actor, one-use request. A failed publication is never retried."""
 
+    validate = staticmethod(_validate)
+
     def __init__(self, ticket, profile, birth, guard):
-        self._plan = _validate(ticket, profile, birth)
+        self._plan = self.validate(ticket, profile, birth)
         self._inputs = (ticket, profile, birth)
         self._pin = fingerprint(self._inputs)
         self._ticket = dict(ticket)
@@ -448,6 +559,13 @@ class Exchange:
                and (phase != "read" or time.monotonic() < self._read_limit))
         try:
             parsed = loads(out.stdout.decode("ascii"), max_bytes=32768)
+            if self._ticket["recipe"]=="burst400" and phase!="setup" and op=="poll":
+                _check(type(parsed) is list and len(parsed)==4)
+                pins=parsed.pop()
+                previous=self._last["pins"]
+                _check(type(pins) is list and pins[:len(previous)]==previous and len(pins)<=24
+                       and all(_hex(v) for v in pins))
+                self._last["pins"]=pins
             _check(type(parsed) is list and len(parsed) == 3)
             bind, raw, consumed = parsed
             _check(type(consumed) is bool and (not consumed or op == "poll" and phase != "read"))

@@ -29,7 +29,10 @@ def _original(root, state, case):
     # An existing job, including a held or ended alias, retains its own history.
     for index in ("jobs", "holds", "fresh766", "fresh825"):
         for key, old in state.get(index, {}).items():
-            if index == "fresh825" and key == case:
+            if key == case and (index == "fresh825" or (
+                    index == "fresh766" and "phase825" in old
+                    and old.get("parent") == fingerprint(state["fresh825"].get(case))
+                    and old.get("source") == source)):
                 continue
             ref = old.get("source")
             require(case_name(key) != case_name(case) and old.get("id") != case
