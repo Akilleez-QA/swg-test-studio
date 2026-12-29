@@ -1,0 +1,51 @@
+--- a/auto766.java.inc.in
++++ b/auto766.java.inc.in
+@@ -3617,8 +3617,16 @@
+         t1391Isolate(s,q,true);
+         obj_id[] list=getObjectsInRange(q,32f), crowd=getCreaturesInRange(q,16f);
+         jedi501Require(list!=null && crowd!=null,"terminal-query");
+-        for(obj_id c:crowd)jedi501Require(jedi501Local(c) && (s.equals(c) ||
+-            (!isPlayer(c) && !combat.isInCombat(c) && !pvpCanAttack(c,s) && !aiIsAggressive(c))),"terminal-traffic");
++        String traffic=null;
++        for(obj_id c:crowd){
++            jedi501Require(jedi501Local(c) && c.isInitialized(),"terminal-traffic-local");
++            if(s.equals(c))continue;
++            jedi501Require(!isPlayer(c),"terminal-traffic-player");
++            if(combat.isInCombat(c))traffic="terminal-traffic-combat";
++            else if(pvpCanAttack(c,s))traffic="terminal-traffic-attack";
++            else if(aiIsAggressive(c))traffic="terminal-traffic-aggressive";
++        }
++        if(traffic!=null)throw new IllegalStateException(traffic);
+         t1192Resident(list,1626098,"object/static/worldbuilding/sign/thm_sign_starport.iff",
+             1486.65f+2048f,4.96424f,1348.59f-6144f,"terminal-");
+         float ar=getObjectCollisionRadius(s),tr=term==null?1f:getObjectCollisionRadius(term);
+@@ -3682,8 +3690,27 @@
+         long now=System.currentTimeMillis();
+         jedi501Require(t1391Run==null&&"W3".equals(p[1])&&"entertainer367".equals(p[2])
+             && Long.parseLong(p[10])-now>=35000 && r.putIfAbsent("t1391.intent","1")==null,"terminal-scope");
+-        location q=new location(a.x,getHeightAtLocation(a.x,a.z+3),a.z+3,a.area);
+-        t1391Clear(s,a,q,null);
++        // Fixed offsets only. A known NPC exclusion can disqualify a point.
++        // Any incomplete evidence, human presence or other failure ends setup.
++        location q=null;
++        String first=null;
++        for(int[] offset:new int[][]{{0,3},{3,0},{-3,0},{0,-3}}){
++            float x=a.x+offset[0],z=a.z+offset[1];
++            location candidate=new location(x,getHeightAtLocation(x,z),z,a.area);
++            try {
++                t1391Clear(s,a,candidate,null);
++                q=candidate;
++                break;
++            } catch(IllegalStateException stop){
++                String why=stop.getMessage();
++                if(!("terminal-traffic-combat".equals(why)||"terminal-traffic-attack".equals(why)
++                    ||"terminal-traffic-aggressive".equals(why)))throw stop;
++                if(first==null)first=why;
++            }
++        }
++        if(q==null)throw new IllegalStateException(first==null?"terminal-traffic":first);
++        a766Bound(s,r);
++        jedi501Require(System.currentTimeMillis()+35000<=Long.parseLong(p[10]),"terminal-scope");
+         t1391Schedule();
+         t1391Actor=s;t1391Birth=a;t1391Point=q;t1391Root=null;t1391Pad=null;
+         t1391Until=now+30000;t1391Run=r;
