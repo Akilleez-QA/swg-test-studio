@@ -9,6 +9,8 @@ export function joint1590(grant,port,wire){
  const bus=buses1574(bound,wire)
  let used=false,issued=false
  const control=Object.create(port)
+ control.current=attempt=>!bus.issue()&&port.current(attempt)===true
+ control.settled=(res,ids,views,valid)=>port.settled(res,ids,views,()=>!bus.issue()&&valid())
  const setup=setup1594(bound)
  let consumed=false,verified=null,issue=null
  const check=(ok,field)=>{

@@ -11,7 +11,7 @@ def stage(directory, *, generation, build):
     root = Path(directory)
     root.mkdir(mode=0o700)
     for name in ("pair1574", "setup1594", "host1504", "buses1574", "joint1590", "ordinary1617",
-                 "prefix1613", "inventory1613", "worker1613", "transcript1198", "receipt1198"):
+                 "lifecycle1621", "out1615", "prefix1613", "inventory1613", "worker1613", "transcript1198", "receipt1198"):
         module = name + ".mjs"
         if name in ("pair1574", "setup1594"):
             text = (source / (module + ".in")).read_text(encoding="utf8")

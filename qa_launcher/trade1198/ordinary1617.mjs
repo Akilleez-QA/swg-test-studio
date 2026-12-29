@@ -1,4 +1,5 @@
 // One existing joint1590 driver. No launcher, permission, journal or transport.
+import {lifecycle1621} from './lifecycle1621.mjs'
 import {joint1590} from './joint1590.mjs'
 import {attach1613} from './worker1613.mjs'
 import {inventory1613} from './inventory1613.mjs'
@@ -7,7 +8,7 @@ import {isDeepStrictEqual as same} from 'node:util'
 
 const roles=['actor','partner']
 const methods=['current','boundPair','now','verifyFreshPair','verifyReceipt','originals',
-  'reserve','commit','arm','retire','inspectPair','outOfTrade','retainExit']
+  'reserve','commit','arm','retire','inspectPair','retainExit']
 function requirePort(value,field){
   if(!value)throw Error('unsupported-1198-'+field)
 }
@@ -31,18 +32,23 @@ export function ordinary1617(grant,port,wire,hosts){
   })
   requirePort(hosts.actor!==hosts.partner&&local[0].slot!==local[1].slot,'alias')
   const prefix=prefix1613(g,{originals:trusted.originals,tradeFlow:source.tradeFlow})
+  const life=lifecycle1621(g)
   let inventory,issued,first
   function need(ok,field){
     if(!ok){first??=field;throw Error('gift-'+field)}
   }
   const control={...trusted,...prefix,
+    verifyPrefix(t){
+      return prefix.verifyPrefix(t)===true && (t.events.length!==28||life.prefix(t))
+    },
     async boundPair(copy,lanes){
       if(inventory||!same(copy,g)||await trusted.boundPair(copy,lanes)!==true)return false
-      inventory=inventory1613(g,lanes,{now:trusted.now,outOfTrade:trusted.outOfTrade})
+      inventory=inventory1613(g,lanes,{now:trusted.now,outOfTrade:life.outOfTrade})
       return true
     },
     verifyReceipt(q,r){
       if(trusted.verifyReceipt(structuredClone(q),structuredClone(r))!==true)return false
+      if(q.kind==='observe'&&q.args.step===29)return life.last(q,r)
       if(q.kind==='pair-arm'){
         need(!issued&&r.inventory?.a?.length===3,'issued')
         issued=structuredClone(r.inventory.a)
@@ -50,8 +56,8 @@ export function ordinary1617(grant,port,wire,hosts){
       return true
     },
     held:ids=>inventory.held(ids),
-    settled(reservation,ids){
-      const view=inventory.settled(reservation,ids)
+    settled(reservation,ids,views,valid){
+      const view=life.settle(reservation,views,valid,()=>inventory.settled(reservation,ids))
       need(issued&&view.rows.length===3&&view.bothOut===true,'settled')
       // Carry only the authenticated static identity fields. Every custody
       // field comes from the new W5 observation on the recipient's own index.

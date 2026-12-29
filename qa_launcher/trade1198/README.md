@@ -19,7 +19,7 @@ does not authorize a job, issue a transfer or determine the outcome.
 The trusted release builder calls stage_pair.stage(new_directory,
 generation=accepted_generation, build=accepted_build) only with the
 independently verified matching two-lane server and client contract.
-Include all eleven resulting modules in the release seal. Never take
+Include all thirteen resulting modules in the release seal. Never take
 these pins from the candidate grant. A failed stage must be discarded.
 
 Use ordinary1617 once in the authenticated two-World supervisor. It needs

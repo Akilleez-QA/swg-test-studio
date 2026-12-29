@@ -126,8 +126,8 @@ export async function pair1574(grant,lanes,port,{tradePacket,tradeEvent,tradeFlo
        }else evidence={event:{...base,...await inbound()}}
      }
    }else if(kind==='peer'){
-     need(step===29&&!queue.length&&ends.size===2,'settlement')
-     const view=await port.settled(reservation,clone(issued.ids))
+     need(step===29&&!queue.length,'settlement')
+     const view=await port.settled(reservation,clone(issued.ids),v,()=>!bad&&!stop&&!queue.length)
      v=current()
      need(view.bothOut===true&&v.a.complete===true&&v.b.complete===true,'peer-incomplete')
      for(const id of issued.ids){
