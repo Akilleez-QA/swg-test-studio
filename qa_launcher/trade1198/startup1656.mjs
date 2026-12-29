@@ -80,7 +80,7 @@ export async function startup1656(data,edition,channel,inputs,wire){
      try{hosts[k].leave()}catch{channel.issue(k,'leave')}
    }
  }
- channel.registerLeave(leave)
+ channel.registerLeave(leave,roots)
  try{
    for(const k of roles){
      need(valid(),'entry')

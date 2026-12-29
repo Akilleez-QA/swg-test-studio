@@ -110,3 +110,14 @@ untrusted transport. No CLI or live permission is included here.
 Run node check1656.mjs in the staged operator alongside its dependencies.
 The offline selection and close checks never connect a client. A close
 message alone cannot certify process termination.
+
+### Worker and supervisor channel
+
+The signed installation must bind its own client root, verified library
+hashes, matching server and client CSTB files and the original transaction
+and lease verifier. Run node check_link1663.mjs in staging for the isolated
+channel check. Worker handles one foreground bundle and two related roles.
+Use only inside the protected operator with its admission, signed ledger
+and private store. Keep an incomplete reservation consumed. Do not infer
+a successful exit from a worker response. This source package cannot
+authorize, schedule or independently run a live test.

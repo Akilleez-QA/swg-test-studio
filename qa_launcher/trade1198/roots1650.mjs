@@ -74,6 +74,15 @@ export function prepare1650(host,inputs,valid){
    seal=key
    return bag.id
  }
+ root.measured=ids=>{
+   const parent=root()
+   fail(target&&parent&&ready()&&host.owner()?.clear===true,'baseline')
+   return ids.filter(id=>{
+     const row=index.get(id)
+     return row?.parent===parent&&row.ready===true&&row.present===true&&row.visible!==false&&
+       row.arrangement===-1&&Number.isSafeInteger(row.life)&&row.life>0
+   })
+ }
  let draining=false
  host.observe=(...args)=>draining||original(...args)
  pending.set(world,{host,actor,root,adopt(link,id){

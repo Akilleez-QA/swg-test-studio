@@ -32,9 +32,10 @@ export function world1619(source){
   const parse='const event = wire.parseWorld(packet, this.#actor);'
   once(parse,parse+`
     const lane1619=this.#lane1619;
+    if(this.#phase!=='leaving'){
     lane1619.game.raw(packet);
     if(event)lane1619.game.receive(event);
-    lane1619.observe(Buffer.from(packet),structuredClone(event));`)
+    lane1619.observe(Buffer.from(packet),structuredClone(event));}`)
   const ready="this.#phaseChange('ready', this.#scene);"
   once(ready,ready+`
       const owner1619=this.#lane1619;

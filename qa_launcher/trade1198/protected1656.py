@@ -26,6 +26,7 @@ class Protected:
         for k in ROLES:
             require(b['tasks'][k]==_task(j,k) and b['tickets'][k]==phase825.ticket(self.ctx,j,k)
                     and j['births'][k]['profile']==pin(b['profiles'][k]),ERR)
+        self.active_job=deepcopy(j)
         return j
 
     def begin(self):
