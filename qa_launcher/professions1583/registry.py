@@ -70,7 +70,7 @@ def plan(rows,requested,crosswalk):
         import progression1584 as xp
     entry=resolve(rows,requested)
     data=Path(crosswalk).read_bytes()
-    require(hashlib.sha256(data).hexdigest()=='7e5df22ad5f63f7db920ae705bb990c34b6ddec007c34759c2757d642bf18a7d','progression-source')
+    require(hashlib.sha256(data).hexdigest() in ('abdca190f500dfb43ad1dc90d61681d9c665dfad7a983745786215244adcfece','7e5df22ad5f63f7db920ae705bb990c34b6ddec007c34759c2757d642bf18a7d'),'progression-source')
     entry=xp.bind(entry,[rows[k] for k in entry['tracks']],xp.sources(json.loads(data)))
     require(set(requested)<=set('template profession creation tracks progression expertise equipment'.split()),'unmapped-condition')
     require(all(k in requested.get('progression',{}) for k in entry['tracks']),'unmeasured-track')

@@ -2,7 +2,7 @@
 
 Run `python3 -IB qa_launcher/professions1583/check.py` from a checkout. The synthetic test checks identity, ordered components, isolation between jobs, missing measurements and outcome separation. It requires no game connection.
 
-Use `registry.catalog(shared_datatables, compiled_datatables)` with the approved matching game export. Compiled skills and expertise are required. The M34 adapter rejects stale files. `registry.plan(rows, conditions, crosswalk_path)` also requires the matching, independently supplied W5 progression crosswalk. Keep the source data outside this repository. A different generation requires reviewed source bindings.
+Use `registry.catalog(shared_datatables, compiled_datatables)` with the approved matching game export. Compiled skills and expertise are required. The M34 adapter rejects stale files. `registry.plan(rows, conditions, crosswalk_path)` uses a progression file generated locally using only the five matching files below. Keep the source data outside this repository. A different generation requires reviewed source bindings.
 
 | Family | Primary templates or tracks | Offline support |
 | --- | --- | --- |
@@ -13,3 +13,22 @@ Use `registry.catalog(shared_datatables, compiled_datatables)` with the approved
 | Historical | 14 alternatives and five migration rows | Inventory only, excluded from ordinary starts |
 
 Supply exact template and ordinary creation outfit. Optional tracks require their own progression criteria. Preserve separate species entitlement checks. The launcher must authenticate the signed plan, submitted starter, confirmed roster, current actor and setup receipt before calling compose1591.compose. Supply requested setup inputs separately from observed effects. Production dispatch requires a compatible registered recipe and a server readback for that case. No live capability or gameplay verdict follows from this offline matrix.
+
+## Reproduce from your own data
+
+Set `SHARED` to the source export's `sku.0/sys.shared/compiled/game/datatables` directory and `COMPILED` to the compiled export's corresponding datatables directory. Set `OUTPUT` to an unused private filename outside the checkout. The source directory must contain `creation/profession_mods.tab`, `skill_template/skill_template.tab` and `player/player_level.tab`. The compiled directory must contain `skill/skills.iff` and `expertise/expertise.iff`. See the exact hashes in registry.py, progression1584.py and m34.py. The original two skill and expertise source tabs are unnecessary.
+
+Run from the repository root with Python 3.10 or later.
+
+```sh
+python3 -IB qa_launcher/professions1583/generate.py --shared-datatables "$SHARED" --compiled-datatables "$COMPILED" --output "$OUTPUT"
+python3 -B - "$SHARED" "$COMPILED" "$OUTPUT" <<'PYTHON'
+import sys
+from qa_launcher.professions1583 import registry
+rows = registry.catalog(sys.argv[1], sys.argv[2])
+entry = registry.plan(rows, {"template":"trader_0b","creation":"crafting_artisan"}, sys.argv[3])
+print(len(rows), entry["templateName"], entry["firstSkill"])
+PYTHON
+```
+
+Expected SHA-256 is `abdca190f500dfb43ad1dc90d61681d9c665dfad7a983745786215244adcfece`. The example prints `36 trader_0b class_structures_phase1_novice`. The generator rejects other builds and refuses to overwrite existing files. Keep the output local.
