@@ -1,0 +1,279 @@
+--- a/fresh_exchange.py
++++ b/fresh_exchange.py
+@@ -287 +287 @@
+-    elif recipe in ("entertainer367","chronicles219"):
++    elif recipe in ("entertainer367","chronicles219","wayfar1163"):
+@@ -290,3 +290,5 @@
+-              and fields[1:3] in (["W3","entertainer367"],["W8","chronicles219"])
+-              and op in ("begin","poll") and phase=="setup" and type(serial) is int and serial==0
+-              and prior is None and arm is None and last is None
++              and fields[1:3] in (["W3","entertainer367"],["W8","chronicles219"],["W2","wayfar1163"])
++              and type(serial) is int and serial==0 and last is None and (
++              op in ("begin","poll") and phase=="setup" and prior is None and arm is None
++              or recipe=="entertainer367" and binding and phase=="result" and op in ("end","poll")
++              and type(prior) is str and type(arm) is str)
+@@ -401,0 +404 @@
++              recipe=="entertainer367" and phase=="result" and op=="end" and identity()==stamp and leaf=="terminal.done" or
+@@ -443 +446,24 @@
+-    if recipe in ("entertainer367","chronicles219"):
++    if recipe in ("entertainer367","chronicles219","wayfar1163"):
++        if phase=="result":
++            expected=initial|{"setup.used","setup.json"}
++            def same_setup():
++                _need(identity()==stamp and read("request.permit")==permit and read("creation.proof")==proof
++                      and read("setup.used")==permit and read("setup.json")==prior)
++            same_setup()
++            obj=json.loads(prior)
++            _need(obj["fixture"]=="birth1391" and obj["status"]=="ready" and obj["actor"]==actor
++                  and obj["request_sha"]==hashlib.sha256(permit.encode("ascii")).hexdigest()
++                  and arm in {"T1391|"+obj["request_sha"]+"|"+hashlib.sha256(prior.encode("ascii")).hexdigest()+"|"+obj["target"]+"|"+v for v in ("done","abort")})
++            if op=="end":
++                _need(set(os.listdir(inner))==expected and int(time.time()*1000)<obj["until_ms"])
++                publish("terminal.done",arm)
++                return [stamp,None,False]
++            expected.add("terminal.done")
++            _need(read("terminal.done")==arm)
++            if set(os.listdir(inner))==expected:return [stamp,None,False]
++            _need(set(os.listdir(inner))==expected|{"result.json"})
++            result=incoming("result.json")
++            same_setup()
++            _need(result and read("terminal.done")==arm and read("result.json")==result
++                and set(os.listdir(inner))==expected|{"result.json"})
++            return [stamp,result,True]
+@@ -631 +657 @@
+-    if payload and payload[4].split("|")[2] in ("entertainer367","chronicles219"):
++    if payload and payload[4].split("|")[2] in ("entertainer367","chronicles219","wayfar1163"):
+--- a/fresh_input.py
++++ b/fresh_input.py
+@@ -43 +43 @@
+-    if case=="Controller-P16-1194":
++    if case in ("Controller-P16-1194","W1-1163"):
+@@ -45 +45 @@
+-        standard=(set(task)==_P13_FIELDS and task["tester"]=="W3" and task["mode"]=="dearic1194"
++        standard=(set(task)==_P13_FIELDS and (task["tester"],task["mode"])==(("W2","wayfar1163") if case=="W1-1163" else ("W3","dearic1194"))
+@@ -84 +84 @@
+-    if (market or p13 or case=="Controller-P16-1194") and "poll1302" in getattr(guard,"__dict__",{}):
++    if (market or p13 or case in ("Controller-P16-1194","W1-1163")) and "poll1302" in getattr(guard,"__dict__",{}):
+--- a/fresh_input.mjs
++++ b/fresh_input.mjs
+@@ -22,0 +23 @@
++  const prior=task?.id==='W1-1163'
+@@ -24 +25 @@
+-  if(p13||walk)need(!group&&(walk?task.mode==='dearic1194'&&task.tester==='W3'&&task.player_utility===release.player_utility:current1198(task))&&
++  if(p13||prior||walk)need(!group&&(prior?task.mode==='wayfar1163'&&task.tester==='W2'&&task.player_utility===release.player_utility:walk?task.mode==='dearic1194'&&task.tester==='W3'&&task.player_utility===release.player_utility:current1198(task))&&
+@@ -39 +40 @@
+-  need((group!==null||walk||market||cache||train||proc||sm||p13||(modes.has(task?.id)&&modes.get(task.id)===task.mode))&&task.kind==='ordinary'&&
++  need((group!==null||prior||walk||market||cache||train||proc||sm||p13||(modes.has(task?.id)&&modes.get(task.id)===task.mode))&&task.kind==='ordinary'&&
+@@ -58,2 +59,2 @@
+-    return !closed&&Date.now()<deadline&&((p13||walk)&&sent||performance.now()-then<120000)&&(!market||visitor(task))&&
+-      fields.every((k,i)=>task[k]===pinned[i])&&(!(p13||walk)||sameTask()&&sameEvent())
++    return !closed&&Date.now()<deadline&&((p13||prior||walk)&&sent||performance.now()-then<120000)&&(!market||visitor(task))&&
++      fields.every((k,i)=>task[k]===pinned[i])&&(!(p13||prior||walk)||sameTask()&&sameEvent())
+--- a/fresh_create.py
++++ b/fresh_create.py
+@@ -91,0 +92,4 @@
++    if t["id"]=="W1-1163":
++        import pins1403 as v
++        require(t.get("recipe")=="wayfar1163" and t["tester"]=="W2" and t["generation"] not in v.PREVIOUS
++                and all(t[k]==v.sealed.STATIC[k] for k in ("build","setup")),ERR)
+@@ -141 +145 @@
+-    elif t["id"] in P13 or t["id"] in ("Controller-P05-687","P20-79-HUNT","Controller-P06-403","Controller-P07-407", "Controller-P14-769","Controller-P16-1194"):
++    elif t["id"] in P13 or t["id"] in ("Controller-P05-687","P20-79-HUNT","Controller-P06-403","Controller-P07-407", "Controller-P14-769","Controller-P16-1194","W1-1163"):
+--- a/fresh_create.mjs
++++ b/fresh_create.mjs
+@@ -96,0 +97,5 @@
++      Object.keys(ticket).sort().join(',')==='expires,id,profession,recipe,tester')
++    return ordinary
++  }
++  if(ticket.id==='W1-1163'||ticket.recipe==='wayfar1163'){
++    need(ticket.id==='W1-1163'&&ticket.tester==='W2'&&ticket.recipe==='wayfar1163'&&ticket.profession===null&&
+--- a/fresh_operator.py
++++ b/fresh_operator.py
+@@ -23,0 +24 @@
++    "wayfar1163":("wayfar1403","ordinary_worker727.mjs","wayfar1163"),
+@@ -94 +95 @@
+-    require((case,ctx[1]) in (("Controller-P14-769","W7"),("Controller-P13-367","W3"),("Controller-P13-219","W8"),("Controller-P16-1194","W3")),"assigned poll")
++    require((case,ctx[1]) in (("W1-1163","W2"),("Controller-P14-769","W7"),("Controller-P13-367","W3"),("Controller-P13-219","W8"),("Controller-P16-1194","W3")),"assigned poll")
+@@ -153 +154 @@
+-    if j.get("phase1403") is True and (j["recipe"],ctx[1]) in (("dearic1194","W3"),("entertainer367","W3")):
++    if j.get("phase1403") is True and (j["recipe"],ctx[1]) in (("wayfar1163","W2"),("dearic1194","W3"),("entertainer367","W3")):
+@@ -160,0 +162 @@
++    if recipe=="wayfar1163":return False
+@@ -300 +302 @@
+-                window.check=guard.poll1302 if j["recipe"]=="dearic1194" else guard
++                window.check=guard.poll1302 if j["recipe"] in ("dearic1194","wayfar1163") else guard
+--- a/fresh_queue.py
++++ b/fresh_queue.py
+@@ -219,0 +220 @@
++    if recipe=="wayfar1163":return fingerprint({f:sha((Path(__file__).parent/f).read_bytes()) for f in "wayfar1403.py pair1398.py receipts1398.py ordinary_worker727.mjs fresh_operator.py fresh_requirements.py fresh_input.mjs fresh_input.py fresh_create.mjs fresh_create.py fresh_exchange.py exchange1176.py enter616.py".split()})
+@@ -325 +326 @@
+-    resources={"dearic1194":["nashal1194-7-7"],"smuggler687":["smuggler687-site"],"hunt79":["hunt79-coronet"],"medic403":["medic403-site"],"jedi89":["jedi664-site"],"palace77":["palace-portal-0"],
++    resources={"wayfar1163":["wayfar1163-prior"],"dearic1194":["nashal1194-7-7"],"smuggler687":["smuggler687-site"],"hunt79":["hunt79-coronet"],"medic403":["medic403-site"],"jedi89":["jedi664-site"],"palace77":["palace-portal-0"],
+@@ -428 +429 @@
+-        gate={"entertainer367":["list"],"chronicles219":["purchase","use"],"smuggler687":["precision","area"],"hunt79":["purchase","select","confirm"],"medic403":["meleeHit"],"market769":[],"dearic1194":[],"medic727":["arm","cast"],"medic407":["arm","train"],
++        gate={"wayfar1163":[],"entertainer367":["list"],"chronicles219":["purchase","use"],"smuggler687":["precision","area"],"hunt79":["purchase","select","confirm"],"medic403":["meleeHit"],"market769":[],"dearic1194":[],"medic727":["arm","cast"],"medic407":["arm","train"],
+--- a/fresh_requirements.py
++++ b/fresh_requirements.py
+@@ -159 +159,4 @@
+-_CASES = {"Controller-P16-1194":_walk,"Controller-P06-403": _knuckle, "Controller-P03-727": _medic, "Controller-P02-89": _jedi,
++def _prior():
++    return dict(recipe="wayfar1163",tester="W2",tickets=["SWG-1163","SWG-1197"],setup=dict(profession=None),
++        proof=dict(kind="disabled-prior",count=1))
++_CASES = {"W1-1163":_prior,"Controller-P16-1194":_walk,"Controller-P06-403": _knuckle, "Controller-P03-727": _medic, "Controller-P02-89": _jedi,
+@@ -197 +200 @@
+-            or case in ("Controller-P16-1194","Controller-P06-403", "Controller-P07-407") and tester != plan["tester"]
++            or case in ("W1-1163","Controller-P16-1194","Controller-P06-403", "Controller-P07-407") and tester != plan["tester"]
+--- a/ordinary_worker727.mjs
++++ b/ordinary_worker727.mjs
+@@ -20,0 +21 @@
++  const prior=fresh&&task.id==='W1-1163'&&task.mode==='wayfar1163'&&task.tester==='W2'
+@@ -30 +31 @@
+-    (sm||proc||walk||market||training||task.mode==='medic725'&&task.command==='me_reckless_stimulation_1'||
++    (sm||proc||prior||walk||market||training||task.mode==='medic725'&&task.command==='me_reckless_stimulation_1'||
+@@ -33 +34 @@
+-    (sm||proc||walk||market||training||task.mode==='palace723'&&task.id==='Controller-P01-77'&&(fresh||
++    (sm||proc||prior||walk||market||training||task.mode==='palace723'&&task.id==='Controller-P01-77'&&(fresh||
+@@ -43,0 +45 @@
++  if(prior)return Object.freeze({prior:true,fresh766:true,bind:()=>{},raw:()=>{}})
+@@ -109,0 +112 @@
++  check(!game.prior)
+--- a/exchange1176.py
++++ b/exchange1176.py
+@@ -153,0 +154,21 @@
++
++    def finish1391(self,setup,clock,outcome):
++        require(self.task["id"]==wire.ENT and self._phase=="setup" and self._state=="ready"
++            and setup["sha"]==self.setup_sha and self.unchanged() and clock()<setup["row"]["until_ms"],ERR)
++        sent=wire.terminal1391_end(setup,outcome)
++        self._phase=None
++        self._prior=setup["raw"].decode("ascii")
++        self._arm=sent.decode("ascii")
++        self.hold="terminal-end-unknown"
++        require(self._call("end","result")== (None,False),ERR)
++        while clock()<min(self._end,setup["row"]["until_ms"]+5000):
++            raw,used=self._call("poll","result")
++            if raw is None:
++                require(not used,ERR)
++                time.sleep(.12)
++                continue
++            result=raw.encode("ascii")
++            require(used and wire.terminal1391_cleanup(setup,sent,result,clock())==outcome,ERR)
++            self.hold=None
++            return wire.sha(result)
++        raise ValueError(ERR)
+--- a/batch_host1176.py
++++ b/batch_host1176.py
+@@ -105 +105,2 @@
+-        require(set(obs)=={"mode","records","setup_sha","measurement","issue","measured"}
++        require(set(obs)=={"mode","records","setup_sha","measurement","issue","measured"} |
++                ({"cleanup_sha","removed"} if obs.get("mode")=="entertainer367" else set())
+@@ -107,0 +109 @@
++        if ent:require(obs["removed"] is True and _hex(obs["cleanup_sha"]),ERR)
+@@ -123,0 +126 @@
++    setup=None
+@@ -182,0 +186,6 @@
++            out["measurement"]=result
++            stage="fixture-end"
++            out["cleanup_sha"]=exchange.finish1391(setup,clock,"done" if measured else "abort")
++            removed=call("removed")
++            require(removed.keys()=={"removed"} and removed["removed"] is True,ERR)
++            out["removed"]=True
+@@ -197,0 +207,5 @@
++        if owner["id"]==wire.ENT and setup and setup.get("status")=="ready" and exchange._phase=="setup":
++            try:
++                out["cleanup_sha"]=exchange.finish1391(setup,clock,"abort")
++            except Exception:
++                exchange.hold="terminal-end-unknown"
+--- a/intake1176.py
++++ b/intake1176.py
+@@ -142 +142 @@
+-    files[HERE]+="""release1189.json release1189.mjs release1189.py continue1189.py service1189.py
++    files[HERE]+="""retirement.mjs release1189.json release1189.mjs release1189.py continue1189.py service1189.py
+--- a/holds1189.py
++++ b/holds1189.py
+@@ -96 +96 @@
+-    _ENT: _SHARED | _TERMINAL,
++    _ENT: _SHARED | _TERMINAL | frozenset(['terminal-abort', 'terminal-blocked', 'terminal-child', 'terminal-clear', 'terminal-contents', 'terminal-create', 'terminal-custody', 'terminal-destroy', 'terminal-drift', 'terminal-ground', 'terminal-id', 'terminal-identity', 'terminal-isolation', 'terminal-local', 'terminal-overlap', 'terminal-planet', 'terminal-position', 'terminal-query', 'terminal-radius', 'terminal-removal', 'terminal-run', 'terminal-scope', 'terminal-sight', 'terminal-solid', 'terminal-timer', 'terminal-traffic', 'terminal-water']),
+--- a/batch_host1176.mjs
++++ b/batch_host1176.mjs
+@@ -301,0 +302,9 @@
++    if(op==='removed'){
++      need(!shop&&finished&&!busy&&!issue&&!stopped&&removal&&same(original,task)&&cursor===order.length&&
++        data.assignment===original.digest&&expected===data.serial&&exact(data,'op serial assignment'),'order')
++      cursor++
++      const limit=Math.min(end,Date.now()+4000)
++      while(removal.status()==='pending'&&Date.now()<limit&&!stopped&&!issue)await pause(30)
++      need(!issue&&!stopped&&Date.now()<end&&same(original,task),'expired')
++      return {serial:expected,op,value:{removed:removal.status()==='removed'}}
++    }
+--- a/service1403.py
++++ b/service1403.py
+@@ -7 +7,11 @@
+-ROUTES={WALK:("W3",6)}
++WAY="W1-1163"
++def way_identity(root,state):
++    spec=q.requirements(WAY,{})
++    ref=verify(root,c.AUTH,{"inbox"})
++    source=verify(root,dict(path="assignments/W1-1163.md",sha256="REQUIRE_AUTHENTICATED_ORIGINAL_ASSIGNMENT_SHA256"),{"assignments"})
++    require(WAY not in state["holds"] and WAY not in state.get("fresh825",{}) and
++            (WAY not in state["jobs"] or state["jobs"][WAY].get("status")=="collected"),ERR)
++    parent=pin([WAY,source,ref,c.SEALED])
++    return dict(id=WAY,requester="Controller",tester="W2",source=source,input=ref,parent=parent,
++        spec=spec,recipe=spec["recipe"],request_sha=pin([spec,ref,parent]))
++ROUTES={b.ENT:("W3",42),WAY:("W2",0),WALK:("W3",6)}
+@@ -45,3 +55,12 @@
+-    old=j['history'][-1]['prior']
+-    parent=pin(old)
+-    if k==WALK:
++    if k==b.ENT:
++        walk=state["fresh766"][WALK]
++        require(walk.get("phase1403") is True and walk["stage"]=="retired" and walk["status"]=="submitted"
++            and walk["review"]["reviewer"]=="W1" and walk["review"]["expected"]==walk["expected"]
++            and not walk["driver_active"] and not walk.get("peer_uncertain") and not walk.get("pending")
++            and walk["exit"]["process_ended"] is True and (walk["exit"]["world_entered"] is False
++            or walk["exit"]["ordinary_logout"] is True and walk["exit"]["frame"]=="loggedOut"),ERR)
++    old=None if k==WAY else j['history'][-1]['prior']
++    parent=j['parent'] if k==WAY else pin(old)
++    if k==WAY:
++        require(j['history']==[] and way_identity(root,state)=={f:j[f] for f in FIELDS},ERR)
++    elif k==WALK:
+@@ -60 +79 @@
+-            and (j['revision']!=old['revision'] and j['attempt']!=old['attempt']),ERR)
++            and (k==WAY or j['revision']!=old['revision'] and j['attempt']!=old['attempt']),ERR)
+@@ -88 +107,2 @@
+-        rows[k]=j['history'][-1]['prior']
++        if k==WAY:del rows[k]
++        else:rows[k]=j['history'][-1]['prior']
+@@ -100 +120 @@
+-    parent=pin(past['fresh766'][k])
++    parent=job['parent'] if k==WAY else pin(past['fresh766'][k])
+@@ -116,2 +136,2 @@
+-        base=identity(root,state) if k==WALK else {f:old[f] for f in FIELDS}
+-        require(expected==(old['expected']),ERR)
++        base=way_identity(root,state) if k==WAY else identity(root,state) if k==WALK else {f:old[f] for f in FIELDS}
++        require(expected==(base['request_sha'] if k==WAY else old['expected']),ERR)
+@@ -123 +143 @@
+-        require(old is not None,ERR)
++        require((old is None)==(k==WAY),ERR)
+--- a/transition1403.py
++++ b/transition1403.py
+@@ -66 +66 @@
+-            state["fresh766"].get(k,{}).get("phase1403") is True for k in bridge1403.CASES),ERR)
++            state["fresh766"].get(k,{}).get("phase1403") is True for k in bridge1403.CASES+("Controller-P16-1194","W1-1163")),ERR)
+--- a/qa_launcher/jobs1403.py
++++ b/qa_launcher/jobs1403.py
+@@ -27,0 +28,2 @@
++        if j is None and k==v.WAY and op in ("review","offer"):
++            return dict(request_sha=v.way_identity(root,s)["request_sha"])
+@@ -35 +37,10 @@
+-        print(json.dumps(j if set(j)=={"request_sha"} else v.q.public(j)))
++        result=j if set(j)=={"request_sha"} else v.q.public(j)
++        if k==v.WAY and op=="result" and j.get("report"):
++            ref=v.verify(root,j["report"],{"evidence"})
++            doc=v.q.read_json(root/ref["path"])
++            driver.check(v.pin(doc)==j["expected"] and doc["attempt"]==j["attempt"])
++            prior=(doc["result"].get("observation") or {}).get("prior")
++            if prior is not None:
++                from wayfar1403 import projection
++                result["disabled_prior"]=projection(prior)
++        print(json.dumps(result))
