@@ -1,8 +1,9 @@
 // Synthetic pinned-library packets only. No socket or game connection.
+import {createCharacter} from '../../swg_test_studio/character_builder.mjs'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {load,enroll,createOrdinary,observeOrdinary} from '../fresh_create.mjs'
-const {opcode,Reader,authenticate,LoginSnapshot,parseWorld}=await load(process.env.STUDIO_TEST_LIBRARY)
+const {opcode,Reader,authenticate,LoginSnapshot,parseWorld,wire,sui}=await load(process.env.STUDIO_TEST_LIBRARY)
 const u=(n,len=4)=>{const b=Buffer.alloc(len);b.writeUIntLE(n,0,len);return b}
 const cat=(...args)=>Buffer.concat(args)
 const str=s=>cat(u(s.length,2),Buffer.from(s))
@@ -50,8 +51,8 @@ async function run({initial,confirmation={actors:[name]},permission=permitted(),
     selections.push(selection)
     return snapshot(selection==='empty'?initial:confirmation).enrollment(username,selection==='empty')
   }
-  const client={exchange,GamePeer:Peer,authenticate,opcode,Reader,parseWorld}
-  const out=custom?await createOrdinary({username,name,role:'first',expires:task.expires,
+  const client={exchange,GamePeer:Peer,authenticate,opcode,Reader,parseWorld,wire,sui}
+  const out=custom?await (custom.setup?createCharacter:createOrdinary)({username,name,role:'first',expires:task.expires,
     settings:custom.settings},client,custom):await enroll({username,name,ticket:task},client)
   return {out,sent,selections,closes}
 }
@@ -131,7 +132,7 @@ const catalog={species:{twilek:['male','female']},levels:[1,2],
 const custom={catalog,settings,current:g=>g.role==='first'&&g.username===username}
 const confirmation={actors:[name],body:'object/creature/player/twilek_female.iff'}
 function verify(out,roadmap,level){
-  const reader=observeOrdinary(out,{opcode,Reader,parseWorld})
+  const reader=out.raw?out:observeOrdinary(out,{opcode,Reader,parseWorld})
   const player=Buffer.alloc(8,2)
   const baseline=(who,type,pack,data)=>msg('BaselinesMessage',who,Buffer.from(type),Buffer.of(pack),cat(u(data.length),data))
   for(const packet of [
@@ -186,4 +187,86 @@ if(process.env.STUDIO_TEST_CATALOG)test('all matched source choices',async()=>{
     }
   assert.ok(count>0)
   console.log('Source combinations checked',count)
+})
+
+const target=Buffer.alloc(8,3),targetId=String(target.readBigInt64LE())
+const object=msg('SceneCreateObjectByName',target,Buffer.alloc(28),
+  str('object/tangible/terminal/shared_terminal_character_builder.iff'))
+const useMenu=flags=>msg('ObjControllerMessage',u(0),u(327),id,u(0),target,id,u(1),
+  Buffer.of(1,0),u(21,2),Buffer.of(flags),wide(''),Buffer.of(7))
+function page(number,prompt,rows){
+  const commands=[]
+  const command=(code,values,...keys)=>commands.push(cat(Buffer.of(code),u(values.length),
+    ...values.map(wide),u(keys.length),...keys.map(str)))
+  command(3,[prompt],'Prompt.lblPrompt','Text')
+  command(3,['Test Center Terminal'],'bg.caption.lblTitle','Text')
+  rows?.forEach((row,i)=>{
+    command(4,[String(i)],'List.dataList','Name')
+    command(3,[row],'List.dataList.'+i,'Text')
+  })
+  command(5,[],'',String.fromCharCode(9),'callback',
+    ...(rows?['List.lstList','SelectedRow']:['txtInput','LocalText','cmbInput','SelectedText']))
+  return msg('SuiCreatePageMessage',u(number),str(rows?'script.listbox':'script.inputbox'),
+    cat(u(commands.length),...commands),target,Buffer.alloc(16))
+}
+function levelDelta(value,who=id){
+  const data=cat(u(1,2),u(8,2),u(value,2))
+  return msg('DeltasMessage',who,Buffer.from('OERC'),Buffer.of(6),cat(u(data.length),data))
+}
+async function setupRole(level,authorizeBuilder){
+  const {out}=await run({custom:{...custom,setup:true,authorizeBuilder,
+    settings:{species:settings.species,sex:settings.sex,profession:settings.profession,level}},confirmation})
+  assert.equal(out.status,'created')
+  verify(out,'trader_0b',1)
+  return out
+}
+test('ordinary authorized terminal uses server choices and requires own level update',async()=>{
+  const out=await setupRole(2,g=>g.characterId===String(id.readBigInt64LE())&&g.target===targetId&&g.level===2)
+  assert.equal(out.raw(object).status,'ready')
+  const sent=[]
+  out.start({target:targetId,sequence:7,send:p=>{sent.push(p);return true}})
+  assert.equal(out.raw(useMenu(3)).phase,'root')
+  assert.equal(out.raw(page(1,'Current Testing Options:',['One','Two','Three','Skills'])).phase,'skills')
+  assert.equal(out.raw(page(2,'Select the desired Roadmap option',['First','Second','Set Level'])).phase,'input')
+  assert.equal(out.raw(page(3,'Enter your desired level.')).phase,'readback')
+  assert.deepEqual(sent,[wire.menuRequest(out.characterId,targetId,7),wire.notifyMenu(targetId,21),
+    wire.pageResponse(1,0,['3']),wire.pageResponse(2,0,['2']),wire.pageResponse(3,0,['2',''])])
+  assert.equal(out.raw(levelDelta(2,target)).verified,false)
+  assert.equal(out.raw(levelDelta(2)).verified,true)
+  assert.equal(out.close().level,2)
+})
+test('unchanged levels skip the terminal, withdrawn or disabled access stops',async()=>{
+  assert.equal((await setupRole(1,()=>false)).read().levelSubmitted,false)
+  for(const grant of [false,true]){
+    const out=await setupRole(2,()=>grant),sent=[]
+    out.raw(object)
+    out.start({target:targetId,sequence:7,send:p=>{sent.push(p);return true}})
+    assert.equal(out.raw(useMenu(2)).status,'blocked')
+    assert.equal(sent.length,Number(grant))
+  }
+})
+
+if(process.env.STUDIO_TEST_CATALOG)test('all source levels use the requested value and require server confirmation',async()=>{
+  const options=JSON.parse(process.env.STUDIO_TEST_CATALOG)
+  for(const level of options.levels){
+    const {out}=await run({confirmation,custom:{...custom,setup:true,catalog:options,
+      settings:{species:settings.species,sex:settings.sex,profession:settings.profession,level},
+      authorizeBuilder:g=>g.level===level&&g.resetsExpertise}})
+    verify(out,'trader_0b',1)
+    if(level!==1){
+      const sent=[]
+      assert.deepEqual(out.raw(object).targets,[targetId])
+      out.start({target:targetId,sequence:7,send:p=>{sent.push(p);return true}})
+      out.raw(useMenu(3))
+      out.raw(page(1,'Current Testing Options:',['One','Two','Three','Skills']))
+      out.raw(page(2,'Select the desired Roadmap option',['First','Second','Set Level']))
+      out.raw(page(3,'Enter your desired level.'))
+      assert.deepEqual(sent.at(-1),wire.pageResponse(3,0,[String(level),'']))
+      assert.equal(out.read().verified,false)
+      out.raw(levelDelta(level))
+    }
+    assert.equal(out.read().verified,true)
+    assert.equal(out.read().level,level)
+  }
+  console.log('Source levels checked',options.levels.length)
 })

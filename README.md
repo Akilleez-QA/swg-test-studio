@@ -95,51 +95,65 @@ driver checks the console version and running helper bytes before creation.
 This command makes no deployment changes. Shared-board sessions and the Mac
 Node backend use separate identities and cannot import Stage 5 characters.
 
-## Create ordinary characters with the Mac Node client
+## Create and level characters with the Mac Node client
 
-Use the source distribution and Node 24 with the matching shared client.
-Load the client once in the authorized enrollment host. Supply the output of
-`character-options` from the matching server checkout as trusted `catalog`.
-For each role reserve a separate unused disposable account and name through
-the existing host. Keep those values private. The role and settings are
-independent of any ticket or preset.
+Use the Studio source distribution and Node 24 with the matching shared
+client. The authorized host loads the library once and supplies the
+`character-options` output from the matching checkout as trusted `catalog`.
+Use a distinct fresh disposable grant for each role. Supply the role's
+own level, profession (including a specific Trader path), species and sex.
 
 ```js
-import {load, createOrdinary, observeOrdinary} from './disposable/fresh_create.mjs'
+import {load} from './disposable/fresh_create.mjs'
+import {createCharacter} from './swg_test_studio/character_builder.mjs'
 
 const client = await load(library)
-const created = await createOrdinary({
+const setup = await createCharacter({
   role, username, name, expires,
-  settings: {species, sex, profession, expectedLevel}
-}, client, {catalog, current, signal})
-
-if (created.status === 'created') {
-  const observation = observeOrdinary(created, client)
-  // Forward each incoming packet from this role's approved World session
-  // to observation.raw(packet), starting before the scene starts.
-  // Read observation.read() on updates and observation.close() at disconnect.
-}
+  settings: {species, sex, profession, level}
+}, client, {catalog, current, authorizeBuilder, signal})
 ```
 
-The host supplies the grant expiry in Unix seconds and a synchronous
-`current(grant)` that checks the exact authorized role, account, name,
-expiry and settings against its active reservation. Only explicit true
-allows progress. Use an AbortSignal for cancellation. The client requires
-an empty roster, ordinary creation permission and tutorial skip permission.
-It sends one creation request and checks the returned identity and body
-against a new roster. Transport failure, cancellation and authorization
-expiry remain terminal. Never retry an uncertain submission.
+`current(grant)` must synchronously approve the exact reservation, including
+account, name, role, settings and expiry in Unix seconds. The client checks
+ordinary creation permission, tutorial skip permission and an empty roster.
+It submits once and confirms the new identity and body on a fresh roster.
+Only continue from `created`. Never retry an uncertain submission.
 
-The passive reader takes the original in-memory receipt once. Feed it the
-same character's incoming World packets through the existing raw hook.
-World selection requires separate authorization. The reader waits for the
-actor's level and the attached player's profession roadmap, including the
-specific Trader path. It returns `pending`, `verified`, `mismatch`,
-`invalid` or `incomplete`. Only a verified result confirms the settings.
-The optional `expectedLevel` compares the observed level. Ordinary client
-creation has no level setter. Passing `level` stops before login with
-`level-setting-unavailable`. Use the authorized Stage 5 fixture above
-when numeric progression is required.
+For that character's separately authorized World session, attach
+`setup.raw(packet)` to the client's incoming raw hook before scene start.
+Use `setup.read()` for the current result. Studio verifies the attached
+player's profession roadmap and the actor's level. If the level already
+matches, setup completes without opening a terminal.
+
+For a different level the server must offer a Test Center Terminal with
+`CharacterBuilder.builderEnabled` and `CharacterBuilder.skillsEnabled`.
+**Set Level resets and reallocates expertise.** Use only for approved fresh
+characters. When `ready`, choose the intended reachable terminal from
+`setup.read().targets`. Some other terminals share its appearance. Studio
+also checks the returned menu, prompts and choices. The host must reserve
+a fresh menu sequence and provide the existing World sender.
+
+```js
+setup.start({target, sequence, send(packet) {
+  peer.send(packet)
+  return true
+}})
+```
+
+Call start once and keep forwarding incoming packets. Before each send,
+`authorizeBuilder(grant)` must confirm the exact current character, target,
+sequence, range, level and expertise reset permission. Both authorization
+callbacks require explicit true. Studio requests Use and selects Skills,
+Set Level and the requested number through the server's controls. Only
+`verified` confirms the observed result. A sent input alone remains pending.
+Use an AbortSignal for cancellation and call `setup.close()` at disconnect.
+No terminal, inaccessible controls or missing readback cannot establish success.
+
+For enrollment with passive verification only, use `createOrdinary` and
+`observeOrdinary` in `disposable/fresh_create.mjs` with optional
+`expectedLevel` instead of a level change. For a separate isolated fixture,
+the Stage 5 command above supports setup without a terminal.
 
 ## Inspect inventory and ships
 
