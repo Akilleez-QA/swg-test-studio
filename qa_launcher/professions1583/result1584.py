@@ -9,6 +9,7 @@ _ROUTES={
  'identity':('Studio/W8','compare the actual skill template and unique class row with the selected source route'),
  'progression':('Studio/W2','bind the requested track to its XP authority and compare the actual rank, XP or level at the indicated stage'),
  'expertise':('Studio/W3','reconcile the first missing trained rank or grant with the measured earned, allocated and free points'),
+ 'combat':('Studio/W3','bind the original selected command and ability to the same verified current item and measured effective weapon type'),
  'equipment':('Studio/W6','verify the requested slot against the same equipped object, parent, certification and requested active-weapon state'),
  'receipt':('Studio/W1','recover the authenticated original setup field and its stage before attributing an outcome'),
  'access':('Studio/W1','restore the approved launcher context and reconcile the original attempt before any action'),
@@ -67,6 +68,10 @@ def _fix(row,setup,effect=False):
 def project(meta,checks,effects=()):
  """Only public semantic scalars from actual component verifiers. Ordered arrays,
  one projection per subject. Do not supply a raw setup, actor or arbitrary text."""
+ return _project(meta,checks,effects,False)
+
+
+def _project(meta,checks,effects,combat_bound):
  if type(meta.get('ticket')) is not str or not re.fullmatch('SWG-[1-9][0-9]{0,7}',meta['ticket']):raise ValueError('ticket')
  for k,width in [('attempt',32),('build',64),('evidence',64)]:
   if type(meta.get(k)) is not str or not re.fullmatch('[0-9a-f]{%d}'%width,meta[k]) or not int(meta[k],16):raise ValueError(k)
@@ -79,6 +84,9 @@ def project(meta,checks,effects=()):
  if type(checks) not in (list,tuple) or type(effects) not in (list,tuple) or len(checks)>64 or len(effects)>32:
   raise ValueError('projection bounds')
  rows=[_row(r) for r in checks]
+ # Only project_combat has the private same-weapon evidence.
+ if not combat_bound and any(r['component']=='combat' and r['status']=='verified' for r in rows):
+  raise ValueError('combat-binding')
  if not rows:rows=[_row(dict(component='receipt',field='profession1583',reason='missing-checks'))]
  first=next((r for r in rows if r['status']!='verified'),None)
  out.update(setup='verified' if first is None else 'unverified',checked=len(checks),
@@ -122,3 +130,122 @@ def components(meta,required,results):
   checks.extend(rows or [dict(component=name,field=name+'.result',reason='missing-result')])
   effects.extend(post)
  return project(meta,checks,effects)
+
+
+def project_combat(record, *, authenticate, weapons, players, certificates,
+                   catalog, gear1597, combat1597):
+    """One approved ordinary action. Studio authenticates and binds the plan,
+    W8 subject, lease, setup, selected action, metadata and source pins.
+    Inputs are private. This returns prerequisites only, never an action result.
+    """
+    data = authenticate(record)
+    if type(data) is not dict:
+        raise ValueError('unverified-record')
+    meta = data['meta']
+    setup = data.get('setup')
+    request = data.get('gearRequest')
+    action = data.get('combatRequest')
+    actual = data.get('observed')
+    checks = []
+
+    def stop(field, seen=_MISSING, component='combat', expected=True):
+        row = dict(component=component, field=field, requested=expected,
+                   ok=False if seen is not _MISSING and seen is not None else None,
+                   reason='combat-binding')
+        if seen is not _MISSING:
+            row['observed'] = seen
+        return project(meta, checks+[row])
+
+    if 'stop' in data and data['stop'] is not None:
+        first = data['stop']
+        if type(first) is not dict or first.get('ok') is True:
+            raise ValueError('invalid-stop')
+        return project(meta,[first])
+    if type(setup) is not dict or setup.get('status') != 'ready':
+        state = setup.get('status',_MISSING) if type(setup) is dict else data.get('setup',_MISSING)
+        return stop('setup.ready',state if state is _MISSING or state is None else False,'receipt')
+    if setup.get('attempt') != meta.get('attempt'):
+        return stop('setup.attemptMatch', False, 'receipt')
+    if type(request) is not dict or request.get('mode') not in ('equipped','default'):
+        return stop('equipment.activeMode', request.get('mode',_MISSING)
+                    if type(request) is dict else _MISSING, 'equipment','equipped-or-default')
+
+    def same_inputs(q, receipt, db, chars, cert):
+        return (q is request and receipt is setup and db is weapons
+                and chars is players and cert is certificates)
+
+    gear = gear1597.verify_delivery(request, setup, weapons, players, certificates,
+                                    authenticate=same_inputs)
+    if gear.get('status') != 'verified' or gear.get('ok') is not True or gear.get('gearVerified') is not True:
+        failed = [dict(x) for x in gear.get('checks',[]) if x.get('ok') is not True]
+        if failed:
+            # Never surface malformed numeric object identifiers in a public row.
+            for row in failed:
+                if (row['field'].split('.')[-1] in ('subject','item','boundItem','container',
+                       'position','right','left','currentWeapon','defaultWeapon','bag','bagOwner')
+                        and type(row.get('observed')) is int and row['observed'] != 0):
+                    row['observed'] = 'invalid-id'
+            return project(meta, failed)
+        return stop('equipment.gearVerified',gear.get('gearVerified',_MISSING),'equipment')
+
+    if type(actual) is not dict:
+        return stop('combat.selection', None if 'observed' in data else _MISSING)
+    selected = setup['profession1583']['gear1597']
+    command = action.get('command') if type(action) is dict else None
+    for key, expected, field in (
+        ('attempt',meta.get('attempt'),'attemptMatch'),
+        ('generation',setup.get('generation'),'generationMatch'),
+        ('actor',setup.get('actor'),'subjectMatch'),
+        ('weapon',selected.get('boundItem'),'weaponMatch'),
+        ('command',command,'commandMatch')):
+        if type(expected) is not str or not expected:
+            return stop('setup.'+field,None,'receipt')
+        if key not in actual:
+            return stop('combat.'+field)
+        if actual[key] != expected:
+            return stop('combat.'+field,None if actual[key] is None else False)
+    # W6 has verified the current weapon and exact slot on the authenticated
+    # after sample. Only join facts AFTER independent selection ID matching.
+    # Before may contain another weapon, or no weapon. Never use it as fallback.
+    context = setup['profession1583']['context']
+    if 'before' not in context:
+        return stop('context.before',component='receipt')
+    weapon = context['after']['combat']['weapon']
+    if weapon['id'] != actual['weapon']:
+        return stop('combat.weaponMatch',False)
+    actual = dict(actual)
+    for key,source in (('weaponType','type'),('weaponValid','weaponValid'),
+                       ('atmospheric','atmospheric')):
+        measured = weapon[source]
+        if key in actual and (type(actual[key]) is not type(measured) or actual[key] != measured):
+            value = actual[key]
+            if value is not None and type(value) not in (int,bool):
+                value = 'invalid-type'
+            return stop('combat.'+key,value,expected=measured)
+        actual[key] = measured
+
+    # Never import a caller assertion of equipment eligibility.
+    result = combat1597.verify(action,dict(actual,gearVerified=gear['gearVerified']),weapons,catalog)
+    rows = result.get('checks',[])
+    if (result.get('status') != 'verified' or result.get('ok') is not True
+            or not rows or any(r.get('ok') is not True for r in rows)):
+        failed = [dict(x) for x in rows if x.get('ok') is not True]
+        if not failed:
+            return stop('combat.verification')
+        row = failed[0]
+        name = row['field']
+        source = {'ability-key':'abilityKey','effective-type':'effectiveType',
+                  'overload-branch':'overloadApplied','current-fallback':'currentFallback',
+                  'ordinary-branch':'tangible'}.get(name,name)
+        if source in ('abilityKey','effectiveType','overloadApplied','currentFallback',
+                      'tangible','weaponValid','atmospheric','ability'):
+            if source not in actual:
+                row.pop('observed',None)
+            elif source=='abilityKey' and actual[source] is not None:
+                row['observed']='different-key'
+            elif type(actual[source]) in (bool,int):
+                row['observed']=actual[source]
+        return project(meta,failed)
+    checks.extend(gear['checks'])
+    checks.extend(rows)
+    return _project(meta,checks,(),True)

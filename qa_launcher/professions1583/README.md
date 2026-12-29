@@ -65,3 +65,27 @@ training arguments or None for no ranks. Use the same registry request.
 Only the reviewed Medic road has a release specialization. The server must
 support the corresponding authenticated setup and read back actual ranks,
 level and equipment before use. Keep observed effects separate.
+
+### Weapon, certification and combat evidence
+
+Provide the same matched source roots under SOURCES as dsrc, src and
+client-tools (71012840). SERVER_GAME is the matched server compiled/game
+directory containing script and datatables. Supply a JDK javap executable.
+Use a new output directory. For sparse MIFs the generator checks tracked
+skip-worktree blob IDs. That check cannot confirm runtime occupancy.
+
+```sh
+python3 -IB generate_weapons.py --sources "$SOURCES" --compiled "$SERVER_GAME" --javap "$JAVA_HOME/bin/javap" --output "$OUT/weapons"
+```
+
+From this directory, inputs1609.load(weapon_dir, characters_file) verifies
+all four generated inventories including slots. Pass its weapons, players
+and certificates entries to result1584.project_combat with gear1597,
+combat1597 and the catalog returned by combat1597.catalog1597 from the
+matched command_table, command_table_ground and combat_data IFF bytes,
+in that order. The trusted host must authenticate the original setup and
+independent action selection together, including lease, actor, attempt,
+item lifetime, recipe and generation. The compatible setup must include
+context.after.combat.weapon with type, weaponValid and atmospheric.
+Neither an equipped item nor a requested command proves selection.
+Keep action responses and effects separate from this projection.
