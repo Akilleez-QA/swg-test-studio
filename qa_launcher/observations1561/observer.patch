@@ -1,0 +1,429 @@
+--- a/host.py
++++ b/host.py
+@@ -168,3 +168,5 @@
+             self.permit(pre)
++            from condition1572 import project1572
+             gear=bank(pre,g,self.nonce,self.end)
++            self.condition1572=project1572(gear)
+             self.check()
+@@ -185,2 +187,3 @@
+             need(self.now<self.end)
++            self.condition1572=project1572(gear,bound)
+             peer=h.follow_first_cast(dict(bound))
+@@ -208,3 +211,6 @@
+         if fish:
+-            return fishing(bound,lines(self.read(final['cast.json'],'taken')),peer)
++            taken=lines(self.read(final['cast.json'],'taken'))
++            result=fishing(bound,taken,peer)
++            self.condition1572=project1572(gear,bound,taken)
++            return result
+         after=self.read(final['read.2.json'],'after')
+--- a/fish1518.py
++++ b/fish1518.py
+@@ -197,3 +197,6 @@
+             w=e.Window(bridge.grant,bridge)
+-            result=w.run()
++            try:
++                result=w.run()
++            finally:
++                out["condition1572"]=getattr(w,"condition1572",None)
+             if result["status"]=="one-converted-delivery":
+--- a/medic403.py
++++ b/medic403.py
+@@ -13,4 +13,40 @@
+ 
++_RANKS1569 = [f"expertise_me_{key}_{i}" for key in ("agility","unarmed_damage") for i in range(1,5)] + ["expertise_me_poison_knuckle_1"]
++
++
++def training1569(f):
++    flags={"root","knuckle","procActive"}
++    numbers=set("level xp bank earned allocated free procBase proc procCount".split())
++    require(type(f) is dict and set(f)=={"before","after","trained","finding","firstMissing"},ERROR)
++    t=f["trained"]
++    require(type(t) is list and t==_RANKS1569[:len(t)],ERROR)
++    for key in ("finding","firstMissing"):
++        v=f[key]
++        require(v is None or type(v) is str and re.fullmatch("[a-z0-9_.-]{1,56}",v),ERROR)
++    for side in ("before","after"):
++        v=f[side]
++        if v is None:
++            continue
++        require(type(v) is dict and set(v)==numbers|flags,ERROR)
++        for k,a in v.items():
++            require(a is None or (type(a) is bool if k in flags else type(a) is int and -2147483648<=a<=2147483647),ERROR)
++        if all(v[k] is not None for k in ("earned","free","allocated")):
++            require(v["free"]==v["earned"]-v["allocated"],ERROR)
++    require((not t or f["before"] is not None) and (f["after"] is None or t==_RANKS1569),ERROR)
++
++
++def eligible1569(f,level):
++    training1569(f)
++    a,b=f["before"],f["after"]
++    require(a is not None and b is not None and f["finding"] is None
++            and a["level"]==b["level"]==level and a["earned"] is not None and a["earned"]==b["earned"]
++            and a["earned"]>=9 and a["allocated"]==0 and b["allocated"]==9
++            and a["free"]==a["earned"] and b["free"]==a["free"]-9
++            and a["knuckle"] is False and a["proc"]==0
++            and b["knuckle"] is b["root"] is True and b["procBase"]==b["proc"]==5
++            and b["procCount"]==1 and b["procActive"] is True,ERROR)
++
++
+ def validate_setup(row):
+-    extras = set("profession level learned proc procActive weapon npc npcLevel unarmed legalNpc inRange lineOfSight isolated distance positionDistance".split())
++    extras = set("m403 profession level learned proc procActive weapon npc npcLevel unarmed legalNpc inRange lineOfSight isolated distance positionDistance".split())
+     require(type(row) is dict and set(row)==x._ENVELOPE|extras
+@@ -25,2 +61,5 @@
+             and len({row["actor"],row["weapon"],row["npc"]})==3, ERROR)
++
++
++    eligible1569(row["m403"],row["level"])
+ 
+--- a/proc998.mjs
++++ b/proc998.mjs
+@@ -23,3 +23,3 @@
+ const fields='id attempt kind plan_kind tester mode slot scene expires profile actor_binding scope766 scope setup build player_utility generation digest'
+-const receipt='status recipe actor attempt generation nonce request_sha observed_ms profession level learned proc procActive weapon npc npcLevel unarmed legalNpc inRange lineOfSight isolated distance positionDistance'
++const receipt='m403 status recipe actor attempt generation nonce request_sha observed_ms profession level learned proc procActive weapon npc npcLevel unarmed legalNpc inRange lineOfSight isolated distance positionDistance'
+ const entities=new Set(['object','details','baselines','motion','transform','parent'])
+--- a/fresh_queue.py
++++ b/fresh_queue.py
+@@ -246,3 +246,3 @@
+     from swg_test_studio.pull_board import sha
+-    files="""legs1550.py schedule1545.py medic404.mjs medic404.py combat1476.mjs receipt1471.py fish1518.mjs fish1518.py host.py pair718.py hook.mjs ordinary.mjs swg_test_studio/radial.mjs scope1505.py cache1505.py qa_launcher/pool1468.py qa_launcher/pool_policy.py immutable1492.py historical1492.py seal1492.json qa_launcher/health1450/renew.py archive1423.py service1478.py common1478.py build1478.py review1478.py bridge1478.py
++    files="""condition1572.py report1569.py accuracy404.py medic1563.py diagnostic1561.py legs1550.py schedule1545.py medic404.mjs medic404.py combat1476.mjs receipt1471.py fish1518.mjs fish1518.py host.py pair718.py hook.mjs ordinary.mjs swg_test_studio/radial.mjs scope1505.py cache1505.py qa_launcher/pool1468.py qa_launcher/pool_policy.py immutable1492.py historical1492.py seal1492.json qa_launcher/health1450/renew.py archive1423.py service1478.py common1478.py build1478.py review1478.py bridge1478.py
+           qa_launcher/jobs1478.py pins1478.py pins1478.json verify1478.py legacy1478.py qa_launcher/current1478.py
+@@ -522,2 +522,5 @@
+             row["creations"]={role:b["creation_receipt_sha"] for role,b in j.get("births",{}).items()}
++        if result.get("measured") is not True:
++            import diagnostic1561
++            row["stop1561"]=diagnostic1561.summary(j,row,diagnostic1561.reasons())
+         relative=f"evidence/{attempt}/fresh.json"
+--- a/qa_launcher/jobs1478.py
++++ b/qa_launcher/jobs1478.py
+@@ -83,2 +83,5 @@
+             driver.check(v.pin(doc)==j["expected"] and doc["attempt"]==j["attempt"])
++            if not doc["result"].get("measured"):
++                import diagnostic1561
++                result["stop"]=diagnostic1561.authenticated(j,doc,v.pin)
+             ob=doc["result"].get("observation") or {}
+--- a/fresh_exchange.py
++++ b/fresh_exchange.py
+@@ -955,4 +955,16 @@
+                    and all(r[k] == self._ticket[k] for k in ("recipe", "attempt", "generation")))
++            poison1569 = phase=="setup" and r["recipe"]=="medic403"
++            if poison1569:
++                from medic403 import training1569
++                _check(r["status"] in ("ready","hold"))
++                training1569(r["m403"])
+             if r["status"] == "hold":
+-                _check(set(r) == _ENVELOPE | {"reason"} and type(r["reason"]) is str
++                extras={"m403"} if poison1569 else set()
++                if r["recipe"]=="medic404" and phase=="setup":
++                    import medic1563
++                    _check(len(raw.encode())<=4096)
++                    if "m404" in r:
++                        extras.add("m404")
++                        medic1563.read(r["m404"],_M404_HOLDS)
++                _check(set(r) == _ENVELOPE | {"reason"} | extras and type(r["reason"]) is str
+                        and re.fullmatch("[a-z0-9-]{1,48}", r["reason"]))
+@@ -972,2 +984,3 @@
+                 _check(r["status"] == "ready")
++                if r["recipe"]=="medic404":_check(len(raw.encode())<=4096)
+                 self._check_ready(phase, r)
+@@ -988,2 +1001,5 @@
+             self.hold = None
++        if poison1569:
++            self.training403=deepcopy(r["m403"])
++            self.training403_sha=_sha(raw)
+         self._retain(phase, raw, r)
+--- a/fresh_operator.py
++++ b/fresh_operator.py
+@@ -54,3 +54,3 @@
+             reason=message.get("reason")
+-            self.world_stop=reason if reason in ("phase","population","actor","placement","control",'fish-life','617-index','617-unrelated-page','617-interference','617-scene','fish-frame','fish-owner','fish-bind','medic-bind') else "other"
++            self.world_stop=reason if reason in ("phase","population","actor","placement","control",'fish-life','617-index','617-index-self-negative','617-index-self-duplicate','617-index-self-reordered','617-index-self-capacity','617-index-self-unknown','617-index-other-negative','617-index-other-duplicate','617-index-other-reordered','617-index-other-capacity','617-index-other-unknown','617-unrelated-page','617-interference','617-scene','fish-frame','fish-owner','fish-bind','medic-bind') else "other"
+         if self.world_received!=event:
+@@ -364,2 +364,5 @@
+                 result["nashal_footprint"]=exchange.footprint()
++            if j["recipe"]=="medic403" and hasattr(exchange,"training403_sha"):
++                result["m403"]=exchange.training403
++                result["m403_setup_sha"]=exchange.training403_sha
+             hold=getattr(exchange,"hold",None)
+--- a/ordinary_worker727.mjs
++++ b/ordinary_worker727.mjs
+@@ -329,3 +329,3 @@
+ `)
+-swap("  if (!failed) mark('failed')", "  if (!failed) mark('failed',{reason:['phase','population','actor','placement','control','fish-life','617-index','617-unrelated-page','617-interference','617-scene','fish-frame','fish-owner','fish-bind','medic-bind'].includes(arguments[0])?arguments[0]:'other'})")
++swap("  if (!failed) mark('failed')", "  if (!failed) mark('failed',{reason:['phase','population','actor','placement','control','fish-life','617-index','617-index-self-negative','617-index-self-duplicate','617-index-self-reordered','617-index-self-capacity','617-index-self-unknown','617-index-other-negative','617-index-other-duplicate','617-index-other-reordered','617-index-other-capacity','617-index-other-unknown','617-unrelated-page','617-interference','617-scene','fish-frame','fish-owner','fish-bind','medic-bind'].includes(arguments[0])?arguments[0]:'other'})")
+ swap('queueMicrotask(fail)',"queueMicrotask(()=>fail('actor'))")
+--- a/fish1518.mjs
++++ b/fish1518.mjs
+@@ -61,11 +61,18 @@
+         }
+-        // The stock index rejects duplicate/older motion without changing state.
+-        // Only the ambient origin stream is disposable on the Corellia load.
+-        const previous=e.type==='motion'&&index.get(e.id)
+-        const ambient=!sent&&!g&&owner.current().epoch===1&&previous?.present===true&&
+-          previous.parent==='0'&&e.id!==actor&&Number.isInteger(previous.sequence)&&
+-          Number.isInteger(e.sequence)&&((e.sequence-previous.sequence)>>>0)===0&&
+-          same(e.position,previous.position)&&e.speed===previous.speed&&e.parent===previous.parent&&
+-          same(e.rotation,previous.rotation)
+-        need(index.apply(e)||ambient,'index')
++        // No fishing inventory is queried on the origin scene. The owner's
++        // separate observer still receives every packet. Never carry ambient
++        // origin movement over the independent destination scene load.
++        const origin=!sent&&!g&&!landing&&e.id!==actor&&owner.current().epoch===1&&
++          owner.current().scene===home&&['motion','transform'].includes(e.type)
++        if(!origin){
++          const prior=index.get(e.id), seq=prior?.sequence
++          if(!index.apply(e)){
++            const delta=(e.sequence-seq)>>>0
++            const why=e.type==='transform'&&e.sequence<0?'negative':
++              !prior&&ids().size>=50000?'capacity':
++              e.type==='motion'&&seq!=null&&e.sequence!=null&&delta===0?'duplicate':
++              e.type==='motion'&&seq!=null&&e.sequence!=null&&delta>=0x80000000?'reordered':'unknown'
++            need(false,'index-'+(e.id===actor?'self-':'other-')+why)
++          }
++        }
+         if(e.id===actor&&e.position){
+@@ -216,3 +223,3 @@
+     if(firstFault!==null)return firstFault
+-    if(issue)firstFault=['617-index','617-unrelated-page','617-interference','617-scene'].includes(issue)?issue:'fish-frame'
++    if(issue)firstFault=['617-index','617-index-self-negative','617-index-self-duplicate','617-index-self-reordered','617-index-self-capacity','617-index-self-unknown','617-index-other-negative','617-index-other-duplicate','617-index-other-reordered','617-index-other-capacity','617-index-other-unknown','617-unrelated-page','617-interference','617-scene'].includes(issue)?issue:'fish-frame'
+     else if(bus||closed||Date.now()>=deadline)firstFault='fish-life'
+--- a/medic404.py
++++ b/medic404.py
+@@ -20,3 +20,3 @@
+         return (obs["mode"]=="medic404" and obs["sent"] is obs["attempted"] is True and
+-                obs["issue"] is None and x._hex(obs["decision"]) and x._hex(obs["setup_sha"]) and
++                obs["issue"] is None and obs.get("burst_response")=="accepted" and x._hex(obs["decision"]) and x._hex(obs["setup_sha"]) and
+                 r["build"]==BUILD and r["stream"]=="isolated" and type(r["ack"]) is int and r["ack"]==0 and
+@@ -34,3 +34,3 @@
+             and not {"command","role","target"}.intersection(task), ERROR)
+-    out=dict(mode="medic404",attempted=False,sent=False,measured=False,issue=None,measurement=None)
++    out=dict(mode="medic404",burst_response="unknown",attempted=False,sent=False,measured=False,issue=None,measurement=None)
+ 
+@@ -53,2 +53,8 @@
+         setup=exchange.setup()
++        import medic1563
++        if "m404" in setup:
++            out["m404"]=medic1563.read(setup["m404"],x._M404_HOLDS)
++            out["setup_sha"]=exchange.setup_sha
++            from accuracy404 import reference404
++            out["accuracyReference"]=reference404(setup)
+         p=projection(exchange,setup)
+@@ -63,2 +69,5 @@
+                    encounter=fingerprint([task["attempt"],setup["actor"],setup["weapon"],setup["npc"]]))
++        if setup["burst"] is None:
++            out["issue"]="m404-command" if setup["m404"]["after"]["burstAvailable"] is False else "m404-command-unknown"
++            return out
+         stage="ordinary-read"
+@@ -87,2 +96,3 @@
+         require(x._hex(out["decision"]),ERROR)
++        out["burst_sequence"]=seq
+         stage="strike"
+@@ -112,2 +122,14 @@
+         require(sample["attempted"] is True and sample["sent"] is True,ERROR)
++        stage="burst-response"
++        reply=sample.get("response")
++        if reply is not None:
++            require(type(reply) is dict and set(reply)=={"binding","gate","code","detail","elapsed_ms"}
++                    and reply["binding"]==task["actor_binding"] and reply["gate"]==gate
++                    and type(reply["gate"]["sequence"]) is int and reply["gate"]["sequence"]==seq
++                    and type(reply["code"]) is int and 0<=reply["code"]<=8
++                    and type(reply["detail"]) is int and -(2**31)<=reply["detail"]<2**31
++                    and type(reply["elapsed_ms"]) is int and 0<=reply["elapsed_ms"]<180000,ERROR)
++            out.update(burst_response="accepted" if reply["code"]==0 else "rejected",
++                       burst_code=reply["code"],burst_detail=reply["detail"],burst_ack_ms=reply["elapsed_ms"])
++        stage="capture"
+         detail=sample["observation"]
+@@ -115,2 +137,4 @@
+         out.update(measurement=detail,issue=sample["issue"])
++        if reply is None and not out["issue"]:
++            out["issue"]="burst-response-unknown"
+         out["measured"]=complete(out)
+--- a/medic404.mjs
++++ b/medic404.mjs
+@@ -21,3 +21,3 @@
+ const fields='id attempt kind plan_kind tester mode slot scene expires profile actor_binding scope766 scope setup build player_utility generation digest'
+-const receipt='status recipe actor attempt generation nonce request_sha observed_ms profession level learned proc procActive weapon npc npcLevel burst modKey modBase modTotal staticKey weaponType certified legalNpc inRange lineOfSight isolated distance positionDistance'
++const receipt='m404 status recipe actor attempt generation nonce request_sha observed_ms profession level learned proc procActive weapon npc npcLevel burst modKey modBase modTotal staticKey weaponType certified legalNpc inRange lineOfSight isolated distance positionDistance'
+ const entities=new Set(['object','details','baselines','motion','transform','parent'])
+@@ -42,5 +42,7 @@
+     r.profession==='medic_1a'&&Number.isInteger(r.level)&&r.level===40&&
+-    r.learned===17&&r.proc===5&&r.procActive===true&&r.certified===true&&r.staticKey==='weapon_pistol_02_02'&&
++    r.learned===17&&(r.proc===null||Number.isSafeInteger(r.proc))&&(r.procActive===null||typeof r.procActive==='boolean')&&
++    r.m404?.trained?.length===17&&r.m404.after?.burstAvailable===true&&r.m404.after.level===r.level&&
++    ['modKey','modBase','modTotal','proc','procActive'].every(k=>r[k]===r.m404.after[k])&&r.certified===true&&r.staticKey==='weapon_pistol_02_02'&&
+     r.weaponType===2&&r.burst==='me_burst_1'&&r.modKey==='expertise_damage_weapon_2'&&
+-    Number.isSafeInteger(r.modBase)&&Number.isSafeInteger(r.modTotal)&&r.observed_ms<=Date.now()&&r.legalNpc===true&&
++    [r.modBase,r.modTotal].every(v=>v===null||Number.isSafeInteger(v))&&r.observed_ms<=Date.now()&&r.legalNpc===true&&
+     r.inRange===true&&r.lineOfSight===true&&r.isolated===true&&r.npcLevel===17&&
+@@ -62,3 +64,3 @@
+   let setup,setup_sha,gate,locked,dispatch=false,attempted=false,sent=false,declined=false
+-  let watch,order=0,zero,received,ack=null,display=false,secondary=false
++  let watch,order=0,zero,received,ack=null,response=null,display=false,secondary=false
+   let deadline=0,start=0
+@@ -159,4 +161,10 @@
+     if(r?.kind==='command'){
+-      if(!attempted||r.sequence!==gate?.sequence||ack!==null)return fail('command')
++      if(!attempted||!sent||!watch||r.actor!==actor||r.sequence!==gate?.sequence||ack!==null||!current()){
++        response=null
++        return fail('command')
++      }
+       ack=r.result
++      // Private IPC only. The original validated CM279 is the only response source.
++      response={binding:key(['object',r.actor]),gate,code:ack,detail:r.detail,
++        elapsed_ms:Number((process.hrtime.bigint()-zero)/1000000n)}
+       if(ack!==0)fail('rejected')
+@@ -270,3 +278,3 @@
+     finished=true
+-    return {issue,attempted,sent,observation}
++    return {issue,attempted,sent,observation,response}
+   }
+--- a/combat1476.mjs
++++ b/combat1476.mjs
+@@ -102,4 +102,6 @@
+     new Set([p.actor,p.weapon,p.npc]).size===3&&r.profession==='medic_1a'&&r.level===40&&r.learned===17&&
+-    r.proc===5&&r.procActive===true&&r.burst==='me_burst_1'&&r.modKey==='expertise_damage_weapon_2'&&
+-    Number.isSafeInteger(r.modBase)&&Number.isSafeInteger(r.modTotal)&&r.weaponType===2&&
++    (r.proc===null||Number.isSafeInteger(r.proc))&&(r.procActive===null||typeof r.procActive==='boolean')&&
++    r.m404?.trained?.length===17&&r.m404.after?.burstAvailable===true&&r.m404.after.level===r.level&&
++    ['modKey','modBase','modTotal','proc','procActive'].every(k=>r[k]===r.m404.after[k])&&r.burst==='me_burst_1'&&r.modKey==='expertise_damage_weapon_2'&&
++    [r.modBase,r.modTotal].every(v=>v===null||Number.isSafeInteger(v))&&r.weaponType===2&&
+     r.staticKey==='weapon_pistol_02_02'&&r.certified===true&&r.npcLevel===17&&
+@@ -144,3 +146,3 @@
+     return {build:p.build,rank:4,modKey:r.modKey,base:r.modBase,total:r.modTotal,
+-      bonus:r.modBase===10&&r.modTotal===10?'matched':'discrepancy',
++      bonus:r.modBase===null||r.modTotal===null?'unknown':r.modBase===10&&r.modTotal===10?'matched':'discrepancy',
+       label:g&&same(p,g)&&g.observedLabel==='Weapon Accuracy'?'observed':'unknown',
+--- a/receipt1471.py
++++ b/receipt1471.py
+@@ -16,3 +16,5 @@
+   return {'setup':False,'reason':reason,'action':False}
+- expected=dict(profession='medic_1a',level=40,learned=17,proc=5,procActive=True,burst='me_burst_1',
++ import medic1563
++ medic1563.ready(msg)
++ expected=dict(profession='medic_1a',level=40,learned=17,
+    modKey='expertise_damage_weapon_2',staticKey='weapon_pistol_02_02',weaponType=2,certified=True,npcLevel=17,
+@@ -26,3 +28,3 @@
+  require(2.5<=msg['positionDistance']<=3.5,'position')
+- for k in ('modBase','modTotal'):require(type(msg.get(k)) is int,k)
++ for k in ('modBase','modTotal'):require(msg[k] is None or type(msg[k]) is int,k)
+  return dict(setup=True,action=False,base=msg['modBase'],total=msg['modTotal'],expected=10)
+--- a/survey1438.mjs
++++ b/survey1438.mjs
+@@ -29,4 +29,5 @@
+     Number.isSafeInteger(v.start)&&Number.isSafeInteger(v.end)&&v.end>v.start&&v.end-v.start<=600000,'binding')
+-  const points=[]
+-  let backSight=null,body=null,controller=null,port=null
++  const points=[],floraFrames=[],craftFrames=[]
++  let shuttle=null,minGap=null,maxStepY=0,sampled=0,unclassified=0
++  let room=null,backSight=null,body=null,controller=null,port=null
+   function landmark(obj,id){
+@@ -65,4 +66,5 @@
+         const fields=index===50?keys:[...keys,'city']
+-        if(index===37)fields.push('body','back_sight')
+-        if(index===49)fields.push('controller','port')
++        if(index===37)fields.push('body','back_sight','room')
++        if(index<50)fields.push('probe')
++        if(index===49)fields.push('controller','port','shuttle')
+         need(Object.keys(row).sort().join(',')===[...fields].sort().join(',')&&row.status==='ready'&&row.index===index&&vector(row.home_xyz)&&row.home_xyz.every((q,i)=>q===v.home[i])&&
+@@ -89,2 +91,13 @@
+         need(row.city===true||row.city===null,'city')
++        const m=row.probe
++        need(m&&Object.keys(m).sort().join(',')==='craft,flora,gap,maxStepY,tested,unknown'&&
++          [m.tested,m.flora,m.craft,m.unknown].every(n=>Number.isSafeInteger(n)&&n>=0)&&
++          m.flora+m.craft+m.unknown<=m.tested&&Number.isFinite(m.maxStepY)&&m.maxStepY>=0&&m.maxStepY<=.25&&
++          (m.tested===0?m.gap===null:Number.isFinite(m.gap)&&m.gap>0),'probe')
++        if(m.flora)floraFrames.push(index)
++        if(m.craft)craftFrames.push(index)
++        if(m.gap!==null)minGap=minGap===null?m.gap:Math.min(minGap,m.gap)
++        maxStepY=Math.max(maxStepY,m.maxStepY)
++        unclassified+=m.unknown
++        sampled++
+         if(index===37){
+@@ -93,2 +106,13 @@
+           body=row.body
++          need(Array.isArray(row.room)&&row.room.length===2,'defense')
++          room=row.room.map((q,i)=>{
++            if(typeof q==='string'){
++              need(/^endor-(length|ground|footing|height|slope|solid|query|traffic|local|parent|radius|overlap|world)$/.test(q),'defense')
++              return q
++            }
++            const dz=2*Math.max(.65,body)+.12
++            need(vector(q)&&q[1]!==0&&dz<=3.0001&&Math.abs(q[0]-p[0])<.001&&
++              Math.abs(q[2]-p[2]-(2*i-1)*dz)<.001,'defense')
++            return q
++          })
+         }
+@@ -97,2 +121,6 @@
+           port=landmark(row.port,6705352)
++          const z=row.shuttle
++          need(z===null||port?.exterior===true&&Object.keys(z).sort().join(',')==='posture,xyz'&&
++               vector(z.xyz)&&['upright','prone'].includes(z.posture),'shuttle')
++          shuttle=z
+         }
+@@ -134,3 +162,3 @@
+     return {build:v.build,generation:v.generation,points,held:held??null,home,
+-      backSight,body,controller,port,pedestrianOnly:points.length===3&&home&&!held,room:null,landings:null,foliage:null,placementApproved:false}
++      backSight,body,controller,port,pedestrianOnly:points.length===3&&home&&!held,room,routeProbe:{sampled,floraFrames,craftFrames,unclassified,minGap,maxStepY,shuttle},landings:null,foliage:null,placementApproved:false}
+   }
+--- a/endor1438.py
++++ b/endor1438.py
+@@ -124,2 +124,31 @@
+ 
++def room1566(room,body,d):
++    if type(body) not in (float,int) or not .6<=body<=1.441 or type(room)!=list or len(room)!=2:return False
++    dz=2*max(.65,body)+.12
++    return dz<=3.0001 and all(type(q)==list and len(q)==3 and all(type(v) in (float,int) and math.isfinite(v) for v in q)
++        and q[1]!=0 and abs(q[0]-d[0])<.001 and abs(q[2]-d[2]-sign*dz)<.001 for sign,q in zip((-1,1),room))
++
++def route1566(frames,shuttle,port):
++    def finite(x):return type(x) in (float,int) and math.isfinite(x)
++    if shuttle is not None:
++        require(type(port) is dict and port.get("exterior") is True and port.get("source")==6705352
++                and type(shuttle) is dict and set(shuttle)=={"posture","xyz"} and shuttle["posture"] in ("upright","prone")
++                and type(shuttle["xyz"]) is list and len(shuttle["xyz"])==3 and all(map(finite,shuttle["xyz"])))
++    result=dict(sampled=len(frames),floraFrames=[],craftFrames=[],unclassified=0,minGap=None,maxStepY=0,shuttle=shuttle)
++    for i,f in enumerate(frames):
++        m=f["probe"]
++        require(f["index"]==i and type(m) is dict and set(m)==set("tested flora craft unknown gap maxStepY".split())
++                and all(type(m[k]) is int and 0<=m[k]<=2147483647 for k in ("tested","flora","craft","unknown"))
++                and m["flora"]+m["craft"]+m["unknown"]<=m["tested"]
++                and finite(m["maxStepY"]) and 0<=m["maxStepY"]<=.25)
++        if m["tested"]:
++            require(finite(m["gap"]) and m["gap"]>0)
++            result["minGap"]=m["gap"] if result["minGap"] is None else min(m["gap"],result["minGap"])
++        else:require(m["gap"] is None)
++        for k in ("flora","craft"):
++            if m[k]:result[k+"Frames"].append(i)
++        result["unclassified"]+=m["unknown"]
++        result["maxStepY"]=max(result["maxStepY"],m["maxStepY"])
++    return result
++
+ def complete(out):
+@@ -135,2 +164,5 @@
+     if type(frames) is not list or len(frames)!=50 or r.get("build")!=out.get("build"):return False
++    try:
++        if "shuttle" not in out or route1566(frames,out["shuttle"],r.get("port"))!=r.get("routeProbe"):return False
++    except (ValueError,TypeError,KeyError,OverflowError):return False
+     for n,frame in enumerate(frames):
+@@ -146,6 +178,7 @@
+             if not (-2048<=a<0 and 0<=b<2048 and y!=0 and math.hypot(a+898,b-1587)<=400):return False
+-    if out.get("defense")!=dict(body=r.get("body"),back_sight=r.get("backSight")) or out.get("landmarks")!=dict(
++    if out.get("defense")!=dict(body=r.get("body"),back_sight=r.get("backSight"),room=r.get("room")) or out.get("landmarks")!=dict(
+             controller=r.get("controller"),port=r.get("port")):return False
+     return (set(("room","foliage","landings","held"))<=set(r) and r.get("pedestrianOnly") is True and r.get("placementApproved") is False
+-         and r.get("room") is r.get("foliage") is r.get("landings") is None
++         and room1566(r.get("room"),r.get("body"),frames[37]["local"])
++         and r.get("foliage") is r.get("landings") is None
+          and type(points) is list and len(points)==3 and
+@@ -174,4 +207,5 @@
+         if n<50:
+-            out["frames"].append({k:data[k] for k in ("index","observed_ms","local","world","city")})
+-            if n==37:out["defense"]={k:data[k] for k in ("body","back_sight")}
++            out["frames"].append({k:data[k] for k in ("index","observed_ms","local","world","city","probe")})
++            if n==37:out["defense"]={k:data[k] for k in ("body","back_sight","room")}
++            if n==49:out["shuttle"]=data["shuttle"]
+             if n==49:out["landmarks"]={k:data[k] for k in ("controller","port")}
