@@ -56,7 +56,7 @@ export async function load(library) {
         "socket.on('error', e => finish(new LoginError(['EACCES','EPERM','ERR_ACCESS_DENIED'].includes(e?.code)?'denied':'offline')));")
       source=replace(source,
         'if (result) finish(null, selection ? roster.handoff(selection, target.gamePort) : result);',
-        "if (result) finish(null, roster.enrollment(credentials.username,selection==='empty'));")
+        "if (result) finish(null, typeof selection==='function' ? selection(roster) : roster.enrollment(credentials.username,selection==='empty'));")
     }
     files.set(url.href,source)
   }
@@ -166,10 +166,77 @@ export async function createOrdinary(input, client, {catalog,current,signal}={})
     species:grant.species,sex:grant.sex,rosterConfirmed:true,requestedRoadmap:choice.roadmap,
     expectedLevel:grant.expectedLevel,verified:false})
   receipts.add(receipt)
+  handoffs.set(receipt,{grant,authorized,current,station:outcome.station,galaxy:outcome.galaxy})
   return receipt
 }
 
-const receipts=new WeakSet()
+const receipts=new WeakSet(),handoffs=new WeakMap()
+
+// Private in-process handoff only. No credentials or station in the public
+// receipt. Only the original authorized host can consume the binding once.
+export function takeEnrollment(receipt, current) {
+  const row=handoffs.get(receipt)
+  need(row&&receipts.has(receipt)&&row.current===current&&valid(row.grant)&&row.authorized())
+  handoffs.delete(receipt)
+  const {username,name,role,expires,body,roadmap}=row.grant
+  return Object.freeze({username,name,role,expires,body,roadmap,station:row.station,galaxy:row.galaxy,
+    characterId:receipt.characterId,created_ms:receipt.created_ms})
+}
+
+// Integrate into the independently approved World login. The host must
+// authenticate the private binding and this session before consuming its token.
+// A new login snapshot is required each time, including after ordinary logout.
+export function bindWorld(binding,snapshot,client,current,{registered=false,expectedLevel,expectedRoadmap}={}){
+  const {username,name,characterId,station,galaxy,body,roadmap}=binding
+  need(valid(binding)&&current(binding)===true&&snapshot instanceof client.LoginSnapshot)
+  const roster=snapshot.enrollment(username.toLowerCase(),false)
+  const matches=roster.characters.filter(row=>row.id===characterId)
+  const actor=matches[0]
+  need(roster.station===station&&roster.galaxy===galaxy&&matches.length===1&&
+    (registered||roster.characters.length===1)&&
+    actor.id===characterId&&actor.name===name&&actor.type==='Normal'&&actor.galaxyId===galaxy&&
+    [client.opcode(body),client.opcode(body.replace('/player/', '/player/shared_'))].includes(actor.template))
+  const receipt=Object.freeze({characterId,requestedRoadmap:expectedRoadmap??roadmap,expectedLevel,rosterConfirmed:true})
+  receipts.add(receipt)
+  const observation=observeOrdinary(receipt,client)
+  const handoff=snapshot.handoff({id:characterId,galaxyId:galaxy},roster.gamePort)
+  return {handoff,observation}
+}
+
+// Only for an existing private tester profile. A missing actor, mismatch or
+// refusal never falls back to enrollment. Run once per approved World session.
+export async function loginRegistered({profile,role,expires,previous},client,{catalog,current,signal}){
+  const {username,characterId,scene}=profile
+  const scope=Object.freeze({username,characterId,scene,role,expires})
+  const active=()=>valid(scope)&&!signal?.aborted&&current(scope)===true
+  need(typeof username==='string'&&/^[a-zA-Z0-9_-]{1,64}$/.test(username)&&
+    typeof characterId==='string'&&/^[1-9][0-9]{0,18}$/.test(characterId)&&
+    BigInt(characterId)>1n&&BigInt(characterId)<2n**63n&&
+    typeof scene==='string'&&/^[a-z][a-z0-9_]{0,63}$/.test(scene)&&
+    typeof role==='string'&&/^[A-Za-z][A-Za-z0-9_-]{0,47}$/.test(role)&&active())
+  if(previous)need(previous.username===username&&previous.characterId===characterId&&
+    previous.role===role&&previous.scene===scene&&Number.isInteger(previous.level)&&
+    previous.level>=1&&previous.level<=90&&typeof previous.roadmap==='string'&&previous.roadmap)
+  return client.exchange(target,{username},{signal,selection(snapshot){
+    need(active()&&snapshot instanceof client.LoginSnapshot)
+    const {characters,station,galaxy}=snapshot.enrollment(username.toLowerCase(),false)
+    const actors=characters.filter(row=>row.id===characterId)
+    need(actors.length===1&&actors[0].type==='Normal'&&actors[0].galaxyId===galaxy)
+    const {template,name}=actors[0],bodies=[]
+    for(const [species,sexes] of Object.entries(catalog.species))for(const sex of sexes){
+      const body='object/creature/player/'+species+'_'+sex+'.iff'
+      if([client.opcode(body),client.opcode(body.replace('/player/','/player/shared_'))].includes(template))
+        bodies.push(body)
+    }
+    need(bodies.length===1)
+    const binding=Object.freeze({...scope,name,station,galaxy,body:bodies[0]})
+    if(previous)need(['name','station','galaxy','body'].every(k=>binding[k]===previous[k]))
+    need(active()&&current(binding)===true)
+    const session=bindWorld(binding,snapshot,client,()=>active(),{registered:true,
+      expectedLevel:previous?.level,expectedRoadmap:previous?.roadmap})
+    return {binding,...session}
+  }})
+}
 
 // PlayerObject baseline 3, including the inherited Object and Intangible fields.
 function readRoadmap(r,delta){
@@ -263,7 +330,7 @@ export function observeOrdinary(receipt,{Reader,opcode,parseWorld}) {
     if(result)return result
     const p=players.get(owner)
     if(!ready||!level||!p?.ready||!p.roadmap)return {status:'pending',verified:false}
-    const verified=p.roadmap===receipt.requestedRoadmap&&
+    const verified=(receipt.requestedRoadmap===undefined||p.roadmap===receipt.requestedRoadmap)&&
       (receipt.expectedLevel===undefined||receipt.expectedLevel===level)
     return result=Object.freeze({...receipt,status:verified?'verified':'mismatch',verified,
       level,roadmap:p.roadmap})
@@ -386,7 +453,8 @@ async function submit({username,name,ticket},{exchange,GamePeer,authenticate,opc
         actor.name!==name||actor.type!=='Normal'||(!choice&&actor.species!=='Human')||
         ![opcode(body),opcode(body.replace('/player/', '/player/shared_'))].includes(actor.template))
       return uncertain('roster')
-    return {status:'created',verified:true,characterId:actor.id,created_ms:ack.at}
+    return {status:'created',verified:true,characterId:actor.id,created_ms:ack.at,
+      ...(choice?{station:login.station,galaxy:login.galaxy}:{})}
   } catch {return fail('roster')}
   finally {login.token.fill(0)}
 }

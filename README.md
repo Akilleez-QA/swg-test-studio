@@ -45,6 +45,39 @@ digests in the private fixture's `observations`. Studio checks their consistency
 before admission. The tester verifies the underlying evidence in game.
 Keep filled fixtures private and regenerate approvals for changed drafts.
 
+## Use an existing registered character
+
+For a shared tester with an existing profile, use the same identity for
+both sessions. Keep the private profile, authorization and login handoff
+inside the approved host. The following is the Node login interface in
+the source distribution.
+
+```js
+import {load, loginRegistered} from './disposable/fresh_create.mjs'
+const client = await load(library)
+const session = await loginRegistered(
+  {profile, role, expires, previous}, client, {catalog, current, signal})
+```
+
+The caller supplies the registered profile (username, characterId, scene),
+role, Unix expiry in seconds and matching character catalog. The synchronous
+`current` callback must validate the original assignment, generation, slot,
+profile, ownership and permission for this login. It is called again with
+the exact station, galaxy, name and body. Refuse any mismatch. The client
+consumes the original login snapshot once. Give `session.handoff` only to
+the same authorized World client, forward incoming packets to
+`session.observation.raw` from scene start, and close the reader at exit.
+
+On first login omit `previous`. On a separately authorized reconnect supply
+the original `session.binding` plus the saved numeric `level` and `roadmap`.
+The new roster and World must independently match. A missing account binding
+or character stops this path. Never fall back to new enrollment or select a
+different actor. This adapter verifies identity and World fields only. Server
+setup and checks for skills, faction, rank and inventory require a separately
+approved operator. For a newly approved enrollment only, `takeEnrollment`
+can consume the original receipt and its exact live authorization callback
+once before attaching the World observer.
+
 ## Create dedicated characters
 
 Use a prepared **Stage 5 Docker fixture** on Linux, WSL or macOS. Set `server_checkout`

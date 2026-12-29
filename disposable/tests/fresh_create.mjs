@@ -1,7 +1,7 @@
 // Synthetic pinned-library packets only. No socket or game connection.
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {load,enroll,createOrdinary,observeOrdinary} from '../fresh_create.mjs'
+import {load,enroll,createOrdinary,observeOrdinary,takeEnrollment,bindWorld,loginRegistered} from '../fresh_create.mjs'
 const {opcode,Reader,authenticate,LoginSnapshot,parseWorld}=await load(process.env.STUDIO_TEST_LIBRARY)
 const u=(n,len=4)=>{const b=Buffer.alloc(len);b.writeUIntLE(n,0,len);return b}
 const cat=(...args)=>Buffer.concat(args)
@@ -131,7 +131,7 @@ const catalog={species:{twilek:['male','female']},levels:[1,2],
 const custom={catalog,settings,current:g=>g.role==='first'&&g.username===username}
 const confirmation={actors:[name],body:'object/creature/player/twilek_female.iff'}
 function verify(out,roadmap,level){
-  const reader=observeOrdinary(out,{opcode,Reader,parseWorld})
+  const reader=out.observation??observeOrdinary(out,{opcode,Reader,parseWorld})
   const player=Buffer.alloc(8,2)
   const baseline=(who,type,pack,data)=>msg('BaselinesMessage',who,Buffer.from(type),Buffer.of(pack),cat(u(data.length),data))
   for(const packet of [
@@ -186,4 +186,68 @@ if(process.env.STUDIO_TEST_CATALOG)test('all matched source choices',async()=>{
     }
   assert.ok(count>0)
   console.log('Source combinations checked',count)
+})
+
+test('confirmed private handoff is bound to the original live host and actor',async()=>{
+  let live=true
+  const current=()=>live
+  const {out}=await run({custom:{...custom,current},confirmation})
+  assert.equal('station' in out,false)
+  assert.throws(()=>takeEnrollment({...out},current))
+  assert.throws(()=>takeEnrollment(out,()=>true))
+  live=false
+  assert.throws(()=>takeEnrollment(out,current))
+  live=true
+  const binding=takeEnrollment(out,current)
+  assert.equal(binding.station,37)
+  assert.equal(binding.characterId,out.characterId)
+  assert.equal(binding.username,username)
+  assert.equal(binding.name,name)
+  assert.throws(()=>takeEnrollment(out,current))
+  assert.equal(verify(out,'trader_0b',1).verified,true)
+})
+
+test('new approved World login consumes its own token and checks saved identity',async()=>{
+  const {out}=await run({custom,confirmation})
+  const binding=takeEnrollment(out,custom.current)
+  const client={LoginSnapshot,opcode,Reader,parseWorld}
+  const accept=value=>value===binding
+  const resume=(login,check=accept)=>bindWorld(binding,login,client,check)
+  assert.throws(()=>resume(snapshot(confirmation),()=>false))
+  for(const changed of [{station:4},{actors:[]},{actors:['Other']},{body:template}])
+    assert.throws(()=>resume(snapshot({...confirmation,...changed})))
+  const login=snapshot(confirmation)
+  const first=resume(login)
+  assert.throws(()=>resume(login))
+  const next=resume(snapshot(confirmation))
+  assert.equal(next.handoff.character.id,out.characterId)
+  assert.notEqual(first.observation,next.observation)
+  assert.notEqual(first.handoff.token,next.handoff.token)
+})
+
+test('registered character login only uses the selected saved identity and a live roster',async()=>{
+  const profile={username,characterId:String(id.readBigInt64LE()),scene:'example'}
+  const request={profile,role:'first',expires:ticket.expires}
+  let calls=0
+  const login=(changes,previous,current=()=>true)=>loginRegistered({...request,previous},{
+    LoginSnapshot,opcode,Reader,parseWorld,
+    async exchange(_target,_cred,{selection}){
+      calls++
+      assert.equal(typeof selection,'function')
+      const roster=snapshot({...confirmation,...changes})
+      try{return selection(roster)}finally{roster.clear()}
+    }
+  },{catalog,current})
+  await assert.rejects(login({},undefined,()=>false))
+  assert.equal(calls,0)
+  await assert.rejects(login({actors:[]}))
+  const first=await login({})
+  const actual=verify(first,'trader_0b',1)
+  assert.equal(actual.verified,true)
+  const previous={...first.binding,level:actual.level,roadmap:actual.roadmap}
+  await assert.rejects(login({station:38},previous))
+  await assert.rejects(login({actors:['Changed']},previous))
+  const second=await login({},previous)
+  assert.equal(verify(second,'trader_0b',2).status,'mismatch')
+  assert.equal(verify(await login({},previous),'trader_0b',1).status,'verified')
 })
