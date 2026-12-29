@@ -51,3 +51,24 @@ class Checks(unittest.TestCase):
         self.assertRaises(ValueError,finish_bytes,h,rows,True)
         for change in [dict(child='44'),dict(absent=False),dict(map_visible=True),dict(target='49')]:
             self.assertRaises(ValueError,cleanup,h,rows|{'result.json':json.dumps(res|change)})
+
+class Direct(unittest.TestCase):
+ def test_sample(self):
+    h,f,row=make(WAY)
+    data=dict(row,case_id=WAY[0],scene='tatooine',enabled=False,member=True,
+              active=False,selector=None,sample_ms=1500,elapsed_ms=1500)
+    for member in (False,True):
+        for elapsed in (0,1500):
+            f['setup.json']=json.dumps(data|dict(member=member,elapsed_ms=elapsed))
+            self.assertEqual(direct_prior(h,f),dict(enabled=False,member=member,
+                active=False,selector=None,sample_ms=1500,elapsed_ms=elapsed))
+    for change in [dict(enabled=0),dict(active=True),dict(selector='2009'),dict(member=0),
+                   dict(sample_ms=1499),dict(sample_ms=3001),dict(elapsed_ms=1501),
+                   dict(elapsed_ms=-1),dict(elapsed_ms=False),dict(controller='27'),
+                   dict(pending_seconds=0),dict(scene='talus'),dict(observed_ms=181500),
+                   dict(case_id='other'),dict(nonce='7'*32),dict(status='hold')]:
+        self.assertRaises(ValueError,direct_prior,h,f|{'setup.json':json.dumps(data|change)})
+    for change in [dict(tester='W7'),dict(lifeday='true'),dict(native='9'*64),dict(year_absent=False)]:
+        self.assertRaises(ValueError,direct_prior,h|change,f)
+    for k in ['wayfar.out','wayfar.used','wayfar.in',*f]:
+        self.assertRaises(ValueError,direct_prior,h,f|{k:'0'})

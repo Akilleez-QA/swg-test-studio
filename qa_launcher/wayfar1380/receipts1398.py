@@ -94,3 +94,21 @@ def cleanup(grant,files):
         before={k:v for k,v in files.items() if k not in ('terminal.done','result.json')}
         need(files['terminal.done'].encode('ascii')==finish_bytes(grant,before,reason=='done'))
     return reason
+
+def direct_projection(p):
+    """Only the observed process membership. No inference about a pending timer."""
+    need(type(p) is dict and set(p)==set('enabled member selector active sample_ms elapsed_ms'.split()))
+    need(p['enabled'] is False and p['selector'] is None and p['active'] is False)
+    need(type(p['member']) is bool and type(p['sample_ms']) is int and p['sample_ms']>0)
+    need(type(p['elapsed_ms']) is int and 0<=p['elapsed_ms']<180000)
+    return p
+
+def direct_prior(grant,files):
+    """Use only with the direct disabled-state producer on a matched release."""
+    need(grant['lifeday']=='false' and grant['year_absent'] is True)
+    need(set(files)=={'request.permit','creation.proof','setup.used','setup.json'})
+    r,start,at,end=receipt(grant,files,WAY)
+    need(r.pop('case_id',None)==WAY[0] and r.pop('scene',None)=='tatooine')
+    direct_projection(r)
+    need(start<=r['sample_ms']<=r['sample_ms']+r['elapsed_ms']<=at<end)
+    return r
