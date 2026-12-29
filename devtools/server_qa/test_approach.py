@@ -25,7 +25,7 @@ class Approach(unittest.TestCase):
                 self.assertLess(d+math.hypot(.5,.5),15)
 
     def test_guards(self):
-        for key in ('canSee(target,sight)','q.y+.8f,q.z,q.area,q.cell','canSee(s,target) && canSee(target,s)',
+        for key in ('else if(!canSee(target,q))return false;','jedi501Local(q.cell)','canSee(s,target) && canSee(target,s)',
                     'v1191Floor(s,target,t,q,r,arrived)','b825Distance(a,planned)<=.5',
                     't1192Ground(s,actor,why,reason)','e1162Room(s,term,q,false,r,false)',
                     'u1306Approach(actor,end)','delta<=radius+other'):
