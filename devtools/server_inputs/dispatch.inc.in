@@ -1,0 +1,95 @@
+    // Offline only. No default plan, live command, second admission or retry.
+    private static final class U1222Plan {
+        final U1222Proof proof;
+        final G1222Site site;
+        final G1221Pair pair;
+        final location out,inside;
+        U1222Plan(obj_id s,java.util.Map<String,String> r,U1222Proof w,location c,location sf,int rc,int rsf,
+                 int sign,location a,location b,String seal) throws Exception {
+            jedi501Require(Thread.holdsLock(a766Runs) && w!=null && a766Digest(w.authorization())
+                && a766Digest(seal) && u1222==null && u1222Plan==null,"flow-admission");
+            String[] job=a766Bound(s,r);
+            String[] certificate=j745Read(a766Dir(job[3]),"creation.proof").split("[|]",-1);
+            jedi501Require(certificate.length==13 && w.authorization().equals(certificate[12]),"flow-auth");
+            w.current("preflight",job,s,null);
+            proof=w;out=G1221Pair.copy(a);inside=G1221Pair.copy(b);
+            site=new G1222Site(s,r,c,sf,rc,rsf,sign,out,inside,seal);
+            pair=new G1221Pair(s,r,site,c,sf,rc,rsf,sign);
+        }
+    }
+    private static U1222Plan u1222Plan;
+    // The future trusted, same-thread adapter owns the verified plan and its observations.
+    // Never construct a plan from a client message or a new request file.
+    private interface U1222Source {
+        U1222Plan verified(obj_id actor,java.util.Map<String,String> run) throws Exception;
+    }
+    private static U1222Source u1222Source;
+    private static U1222Plan u1222Admission(obj_id s,java.util.Map<String,String> r) throws Exception {
+        jedi501Require(u1222Source!=null,"flow-no-source");
+        U1222Source once=u1222Source;u1222Source=null;
+        return once.verified(s,r);
+    }
+    private static void u1222Tick(obj_id s,java.util.Map<String,String> r,String phase) throws Exception {
+        String[] p=a766Bound(s,r);
+        jedi501Require(Thread.holdsLock(a766Runs) && a766Runs.get(s.toString())==r
+            && "W7".equals(p[1]) && "gcw247pad248".equals(p[2]) && !r.containsKey("gcw.held")
+            && getGuildId(s)==0 && !isIdValid(getContainedBy(s)) && !isIdValid(getLocation(s).cell)
+            && "tatooine".equals(getLocation(s).area) && !hasObjVar(s,"npe.skippingTutorial")
+            && getVisibleOnMapAndRadar(s) && getState(s,STATE_SWIMMING)==0 && !isBelowWater(getLocation(s)),"flow-context");
+        if("start".equals(phase)){
+            jedi501Require(u1222Plan==null && u1222==null,"flow-spent");
+            U1222Plan plan=u1222Admission(s,r);
+            jedi501Require(plan!=null && plan.pair.run==r && s.equals(plan.pair.actor),"flow-no-site");
+            u1222Plan=plan;
+            u1222=new U1222Flow(plan.pair,plan.proof);
+            r.put("gcw.tree",u1221Tree(s,utils.getInventoryContainer(s),null));
+            plan.pair.begin();
+            a766Queue(s,r,"gcw-settle",.5f);return;
+        }
+        U1222Plan plan=u1222Plan;
+        jedi501Require(plan!=null && plan.pair.run==r && s.equals(plan.pair.actor) && u1222!=null
+            && "pre".equals(u1222.state) && u1222.auth.equals(plan.proof.authorization()),"flow-prior");
+        G1221Pair q=plan.pair;
+        boolean settle="gcw-settle".equals(phase),duty="gcw-duty".equals(phase),land="arriving".equals(phase);
+        jedi501Require((settle||duty||land) && (settle?"setup":duty?"declared":"landing").equals(r.get("channel")),"flow-phase");
+        plan.proof.current(phase,p,s,null);
+        if(!land && factions.isPVPStatusChanging(s)){
+            jedi501Require(!isInSecureTrade(s) && !combat.isInCombat(s) && !pvpHasAnyTempEnemyFlags(s),"flow-conflict");
+            a766Queue(s,r,phase,.5f);return;
+        }
+        if(settle){
+            g1220Role(s,r,q.pad,false);
+            // Private host invokes completed(false/true) only on independently verified settlement.
+            if("covert".equals(q.phase))q.place(false);
+            else if("first".equals(q.phase))q.place(true);
+            if(!"pair".equals(q.phase)){
+                jedi501Require("building0".equals(q.phase)||"building1".equals(q.phase),"flow-foundation");
+                a766Queue(s,r,phase,.5f);return;
+            }
+        } else if(duty && pvpGetType(s)==PVPTYPE_COVERT){
+            g1220Role(s,r,q.pad,false);a766Queue(s,r,phase,.5f);return;
+        }
+        g1220Role(s,r,q.pad,!settle);
+        String identity=String.join("|",plan.site.identity());
+        if(settle)r.put("gcw.site",identity);
+        else jedi501Require(identity.equals(r.get("gcw.site")) && plan.proof.sentPvp(s)
+            && plan.proof.presence(s),"flow-duty");
+        obj_id bag=utils.getInventoryContainer(s);
+        jedi501Require(r.get("gcw.tree").equals(u1221Tree(s,bag,q.pad)),"flow-tree");
+        String fields=",\"phase\":\""+(settle?"combatant":duty?"declared":"landing")+"\",\"pad\":\""+q.pad
+            +"\",\"inventory\":\""+bag+"\",\"level\":"+getLevel(s)+",\"rank\":"+pvpGetCurrentGcwRank(s)
+            +",\"faction\":\"imperial\",\"duty\":\""+(settle?"combatant":"declared")
+            +"\",\"treePlusPadOnly\":true,\"scriptVerified\":true,\"siteVerified\":true,\"presenceEligible\":"+(settle?"null":"true");
+        if(land){
+            u1222.landed(fields+",\"parent\":\"0\",\"placementCount\":1,\"position\":"+c838XYZ(getLocation(s))+",\"serverObserved\":true");
+            return;
+        }
+        String reply=a766Reply(p,r.get("sha"),fields,null);
+        a766Once(p[3],r.get("channel")+".json",reply);
+        if(settle){
+            r.put("ready",reply);r.put("channel","declared");a766Queue(s,r,"gcw-duty",.5f);
+        }else{
+            r.put("gcw.declared",reply);r.put("channel","landing");q.outside(plan.out,plan.inside);
+        }
+    }
+

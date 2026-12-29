@@ -1,0 +1,202 @@
+#pragma once
+// Private offline QA only. Same simulation thread and authoritative process.
+// Only a future trusted E1223 supervisor may supply this lifetime-bound port.
+// No script endpoint, file reader, client input or changes to game objects.
+#include "serverGame/CreatureObject.h"
+#include "serverGame/GuildObject.h"
+#include "serverGame/GuildInterface.h"
+#include "serverGame/ServerUniverse.h"
+#include "serverGame/ServerWorld.h"
+#include "serverGame/ShipObject.h"
+#include "serverGame/Pvp.h"
+#include "sharedFoundation/DynamicVariableList.h"
+#include <string>
+#include <vector>
+#include <array>
+
+namespace Observer1223 {
+struct Lease {
+    std::string request,tester,recipe,attempt,generation,build,id[2];
+};
+struct Port {
+    // Authenticated W1 assignment, two distinct current U1221 setup receipts,
+    // unchanged peers, continuous generation and attempt, ordinary founders only.
+    virtual bool current(Lease const &) const = 0;
+    virtual CreatureObject const * founder(int role) const = 0;
+};
+struct Frame {
+    std::string role,actor,attempt,generation,kind,war;
+    int revision,own,enemy;
+    bool declared,reciprocal,mutual,current;
+    // Omit below on mutual.
+    std::string victim;
+    bool warPvp,grounded,eligible,credited;
+    std::array<int,2> before,after;
+};
+struct Watch {
+    Lease key;
+    Port const *port=nullptr;
+    GuildObject const *master=nullptr;
+    bool spent=false,held=false;
+    int guild[2]={},mask=0,serial=0,reads=0,lastRevision=-1;
+    int winner=-1,stamp=0;
+    enum Stage { idle,ground,queued,applied,reported } stage=idle;
+    int side(int a,int b) const {
+        return a==guild[0] && b==guild[1]?0:a==guild[1] && b==guild[0]?1:-1;
+    }
+    bool check(bool ok) { if(!ok) held=true; return ok; }
+    bool valid() {
+        return port && !held && check(port->current(key) &&
+            master==ServerUniverse::getInstance().getMasterGuildObject() && master->isAuthoritative());
+    }
+    int revision() const {
+        int n=0;
+        if(master->getObjVars().hasItem("guildWarStatus.revision") &&
+           !master->getObjVars().getItem("guildWarStatus.revision",n)) return -1;
+        return n;
+    }
+    bool founders() {
+        if(!valid()) return false;
+        for(int i=0;i<2;++i) {
+            auto p=port->founder(i);
+            if(!check(p && p->isAuthoritative() && p->getNetworkId().getValueString()==key.id[i] &&
+                p->getGuildId()==guild[i] && GuildInterface::getGuildLeaderId(guild[i])==p->getNetworkId())) return false;
+            std::vector<NetworkId> m;
+            GuildInterface::getGuildMemberIds(guild[i],m);
+            if(!check(m.size()==1 && m.front()==p->getNetworkId())) return false;
+        }
+        int n=revision();
+        if(!check(n>=0 && n>=lastRevision))return false;
+        lastRevision=n;
+        return true;
+    }
+    bool bind(Lease const &k, Port const &p) {
+        if(spent)return false;
+        spent=true;
+        if(k.request!=@@REQUEST@@ ||
+           k.recipe!="guild292" || k.tester!="W2" || k.attempt.empty() || k.build!=@@BUILD@@ ||
+           k.generation.empty() || k.id[0]==k.id[1] || !p.current(k))return false;
+        key=k;
+        master=ServerUniverse::getInstance().getMasterGuildObject();
+        if(!master || !master->isAuthoritative())return false;
+        for(int i=0;i<2;++i) {
+            auto c=p.founder(i);
+            if(!c || k.id[i].empty() || k.id[i][0]=='0' ||
+               k.id[i].find_first_not_of("0123456789")!=std::string::npos ||
+               (guild[i]=c->getGuildId())<=0)return false;
+        }
+        if(guild[0]==guild[1] || GuildInterface::hasDeclaredWarAgainst(guild[0],guild[1]) ||
+           GuildInterface::hasDeclaredWarAgainst(guild[1],guild[0]))return false;
+        port=&p;
+        return founders();
+    }
+    void edge(GuildObject const *m,int a,int b,bool added,bool confirmed) {
+        int i=side(a,b);
+        if(i<0 || !port || !check(m==master && confirmed) || !valid())return;
+        int bit=1<<i;
+        if(!check(bool(mask&bit)!=added))return;
+        if(added) {
+            mask|=bit;
+            if(mask==3) { ++serial; reads=0; check(serial<=3); }
+        } else {
+            if(mask==3)check(reads==3 && (serial!=1 || stage==reported));
+            mask&=~bit;
+        }
+    }
+    bool scores(int i,int x,int y) const {
+        auto a=GuildInterface::hasDeclaredWarAgainst(guild[i],guild[1-i]);
+        auto b=GuildInterface::hasDeclaredWarAgainst(guild[1-i],guild[i]);
+        return a && b && a->first==x && b->first==y;
+    }
+    int allowed=0;
+    void permitted(CreatureObject const *a,CreatureObject const *b) {
+        if(!port || held || !a || !b || serial!=1 || reads!=3 || mask!=3 ||
+           stage!=idle || !valid())return;
+        int i=port->founder(0)==a?0:port->founder(1)==a?1:-1;
+        if(i>=0 && port->founder(1-i)==b && side(a->getGuildId(),b->getGuildId())==i && a->getGuildWarEnabled() &&
+           b->getGuildWarEnabled() && !ServerWorld::isSpaceScene() && !ShipObject::getContainingShipObject(a) &&
+           !ShipObject::getContainingShipObject(b) && scores(i,0,0)) allowed|=1<<i;
+    }
+    void accepted(CreatureObject const &a,CreatureObject const &b,bool onGround) {
+        int i=side(a.getGuildId(),b.getGuildId());
+        if(!port || i<0 || !founders())return;
+        if(!check(onGround && !ServerWorld::isSpaceScene() && serial==1 && mask==3 && reads==3 &&
+           stage==idle && (allowed&(1<<i)) && port->founder(i)==&a && port->founder(1-i)==&b &&
+           a.getGuildWarEnabled() && b.getGuildWarEnabled() && scores(i,0,0) &&
+           GuildInterface::getGuildMemberGuildWarEnabled(guild[i],a.getNetworkId()) &&
+           GuildInterface::getGuildMemberGuildWarEnabled(guild[1-i],b.getNetworkId()) &&
+           !Pvp::hasAnyGuildWarCoolDownPeriodEnemyFlag(a) && !Pvp::hasAnyGuildWarCoolDownPeriodEnemyFlag(b)))return;
+        winner=i; stage=ground;
+    }
+    void returned(int a,int b) {
+        if(port && side(a,b)>=0) check(stage==queued);
+    }
+    void adjustment(GuildObject const *m,int a,int b,int delta,int t,bool fresh) {
+        int i=side(a,b);
+        if(!port || i<0 || !valid())return;
+        if(check(m==master && stage==ground && i==winner && fresh && delta==1 && t>0)) {
+            stamp=t; stage=queued;
+        }
+    }
+    void prior(int a,int b,int count) {
+        if(port && side(a,b)>=0) check(count==0 && stage==queued);
+    }
+    void flush(GuildObject const *m,int a,int b,int delta,int t,bool present) {
+        int i=side(a,b);
+        if(!port || i<0 || !valid())return;
+        if(check(m==master && stage==queued && i==winner && delta==1 && stamp==t &&
+            present && mask==3 && serial==1))stage=applied;
+    }
+    bool read(int i,bool credit,Frame &out) {
+        if((i!=0 && i!=1) || !founders() || mask!=3 || serial<1 || held)return false;
+        if(credit) {
+            if(stage!=applied || i!=winner || serial!=1 || reads!=3 || !scores(i,1,0))return false;
+        } else if((reads&(1<<i)) || !scores(i,0,0))return false;
+        Frame f{};
+        f.role=i?"partner":"actor"; f.actor=key.id[i]; f.attempt=key.attempt; f.generation=key.generation;
+        f.kind=credit?"credit":"mutual"; f.revision=lastRevision;
+        f.war=std::to_string(guild[0])+"/"+std::to_string(guild[1])+"/"+std::to_string(serial);
+        f.own=guild[i]; f.enemy=guild[1-i]; f.declared=f.reciprocal=f.mutual=f.current=true;
+        if(credit) {
+            f.victim=key.id[1-i]; f.warPvp=f.grounded=f.eligible=f.credited=true;
+            f.before={{0,0}}; f.after={{1,0}};
+        }
+        out=f;
+        if(credit)stage=reported; else reads|=1<<i;
+        return true;
+    }
+};
+inline Watch &watch() { static Watch w; return w; }
+// Lifetime ends before the supervisor's port is released. No reset or rebind.
+inline void close() noexcept { watch().held=true; watch().port=nullptr; }
+}
+namespace Observer1223 {
+inline bool attach(Lease const &k,Port const &p) noexcept {
+    try { if(watch().bind(k,p))return true; } catch(...) {}
+    close(); return false;
+}
+// Sink is the private host's empty typed object. No partial object may be
+// delivered on false. Caller discards a stale/failed frame and ends the run.
+template<class Sink> bool project(std::string const &role,std::string const &kind,Sink &out) noexcept {
+    try {
+        Frame f{};
+        if((role=="actor" || role=="partner") && (kind=="mutual" || kind=="credit") &&
+            watch().read(role=="actor"?0:1,kind=="credit",f)) {
+            out["role"]=f.role; out["actor"]=f.actor; out["attempt"]=f.attempt;
+            out["generation"]=f.generation; out["kind"]=f.kind; out["war"]=f.war;
+            out["revision"]=f.revision; out["own"]=f.own; out["enemy"]=f.enemy;
+            out["declared"]=f.declared; out["reciprocal"]=f.reciprocal;
+            out["mutual"]=f.mutual; out["current"]=f.current;
+            if(kind=="credit") {
+                out["victim"]=f.victim; out["warPvp"]=f.warPvp;
+                out["grounded"]=f.grounded; out["eligible"]=f.eligible;
+                out["credited"]=f.credited; out["before"]=f.before; out["after"]=f.after;
+            }
+            if(watch().valid())return true;
+        }
+    } catch(...) {}
+    close(); return false;
+}
+}
+// Only exception containment around QA code. Never wrap the stock call.
+#define QA1223_OBSERVE(expr) do { try { if (Observer1223::watch().port) { Observer1223::watch().expr; } } catch (...) { Observer1223::close(); } } while(false)

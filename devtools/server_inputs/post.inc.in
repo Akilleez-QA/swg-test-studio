@@ -1,0 +1,272 @@
+    // U1222. Private callbacks on the same authoritative turn only. No message or action parser.
+    private interface U1222Proof {
+        // All return current, authenticated evidence or throw. Never use caller-supplied control files.
+        void current(String phase,String[] job,obj_id actor,obj_id target) throws Exception;
+        boolean presence(obj_id actor) throws Exception;
+        boolean sentPvp(obj_id actor) throws Exception;
+        String authorization() throws Exception;
+        // Independently join the real death, top damage, solo credited player, unmodified stock award
+        // and unique W3 row. Require no pending death work, assist, substitution or overlapping grant.
+        void verifyCredit(obj_id actor,obj_id victim,boolean inside,int row,int original) throws Exception;
+        void journal(String phase,obj_id id,String details) throws Exception;
+        void comparePage(boolean inside,boolean closed) throws Exception;
+        void held(String phase,java.util.Map<String,String> run) throws Exception;
+        void beforeRelease() throws Exception;
+    }
+    private static U1222Flow u1222;
+    private static final class U1222Flow {
+        private final G1221Pair pair;
+        private final G1222Site site;
+        private W3Window window;
+        private long last=-1;
+        private boolean waitingFeedback,stopSent;
+        private final U1222Proof proof;
+        private final java.util.Map<String,String> r;
+        private final obj_id s;
+        private final String permit,auth;
+        private String state="pre",landing;
+        private int serial,used,cut=-1,leg,issued,removed,credit,tick;
+        private boolean in,retired;
+        private obj_id target;
+        private final long[][] prefix=new long[64][];
+        U1222Flow(G1221Pair p,U1222Proof w) throws Exception {
+            pair=p;proof=w;s=p.actor;r=p.run;permit=r.get("permit");
+            jedi501Require(Thread.holdsLock(a766Runs) && p.site instanceof G1222Site && w!=null && u1222==null,"flow-start");
+            site=(G1222Site)p.site;auth=w.authorization();jedi501Require(a766Digest(auth),"flow-auth");
+        }
+        private void require(boolean ok,String why) throws Exception {
+            if(!ok){state="held";throw new IllegalStateException(why);}
+        }
+        private void enter(String wanted) throws Exception {
+            require(Thread.holdsLock(a766Runs) && u1222==this && wanted.equals(state),"flow-order");
+            state="held"; // Any exception consumes this edge. Retain the same map and handles.
+            require(r==a766Runs.get(s.toString()) && s.equals(getSelf()) && permit.equals(r.get("permit"))
+                && auth.equals(proof.authorization()) && r.get("ready")!=null,"flow-owner");
+            String[] p=a766Bound(s,r);
+            require("W7".equals(p[1]) && "gcw247pad248".equals(p[2]) && p[3].equals(s.toString())
+                && "1".equals(r.get("move")) && "1".equals(r.get("arrival"))
+                && r.get("gcw.declared").equals(j745Read(a766Dir(p[3]),"declared.json")),"flow-job");
+            if(landing!=null)require(landing.equals(j745Read(a766Dir(p[3]),"landing.json")),"flow-landing");
+            proof.current(wanted,p,s,target);
+            if(!wanted.startsWith("cleanup")) {
+                require(site==pair.site && pair.built[0]!=null && pair.built[1]!=null
+                    && r.get("gcw.site").equals(pair.built[0]+"|"+pair.built[1]+"|"+pair.sign+"|"+site.seal),"flow-site");
+                pair.own(0);pair.own(1);pair.balances(2);
+                require(jedi501Local(pair.pad) && utils.getInventoryContainer(s).equals(getContainedBy(pair.pad))
+                    && pair.pad.toString().equals(r.get("g1220.pad")) && g1220Pad.equals(getTemplateName(pair.pad))
+                    && hasScript(pair.pad,"terminal.terminal_gcw_publish_gift"),"flow-pad");
+            }
+            require(proof.presence(s) && getVisibleOnMapAndRadar(s) && getState(s,STATE_SWIMMING)==0
+                && !isBelowWater(getLocation(s)) && getPosture(s)==POSTURE_UPRIGHT
+                && getLevel(s)==90 && pvpGetCurrentGcwRank(s)==1 && pvpGetType(s)==PVPTYPE_DECLARED
+                && pvpGetAlignedFaction(s)==s236Imperial && !isIdValid(getGroupObject(s))
+                && !isIdValid(getContainedBy(s)) && !isInSecureTrade(s),"flow-eligible");
+            g1221Region(getWorldLocation(s));
+        }
+        void completed(boolean special) throws Exception {
+            try {
+                require(Thread.holdsLock(a766Runs) && this==u1222 && "pre".equals(state)
+                    && r==a766Runs.get(s.toString()) && "gcw-settle".equals(r.get("phase"))
+                    && auth.equals(proof.authorization()) && permit.equals(r.get("permit")),"flow-completion");
+                proof.current(special?"complete-sf":"complete-c",a766Bound(s,r),s,null);
+                pair.completed(special);
+            } catch(Exception fault){abort(fault);throw fault;}
+        }
+        void landed(String fields) throws Exception {
+            try {
+                enter("pre");
+                pair.observed(0);
+                require(b825Distance(getLocation(s),pair.route[0])<.12,"flow-position");
+                landing=a766Reply(a766Bound(s,r),r.get("sha"),fields,null);
+                a766Once(s.toString(),"landing.json",landing);
+                r.put("gcw.landing",landing);r.put("phase","gcw-live");
+                window=new W3Window(s,r,"gcw_region_tatooine_13",landing);
+                state="window";
+            } catch(Exception fault){abort(fault);throw fault;}
+        }
+        // Every real frame, even those with no new calls. Count is cumulative, never a serial.
+        String snapshot(long cursor) throws Exception {
+            try {
+                String from=state;
+                require(!"held".equals(from) && !"pre".equals(from) && !"done".equals(from)
+                    && !from.startsWith("cleanup"),"flow-window");
+                enter(from);
+                String[] p=a766Bound(s,r);
+                require(cursor>last && cursor<=9007199254740991L && serial<4096,"flow-frame");
+                String wire=window.sample(cursor);
+                String head="{\"scope\":{\"attempt\":\""+p[4]+"\",\"generation\":\""+p[5]+"\",\"build\":\""+p[6]
+                    +"\",\"authorization_sha\":\""+auth+"\",\"actor\":\""+p[3]+"\",\"region\":\"gcw_region_tatooine_13\"},\"serial\":"
+                    +(serial+1)+",\"used\":";
+                String mid=",\"complete\":true,\"rows\":[";
+                require(wire!=null && wire.startsWith(head) && wire.endsWith("]}") && wire.indexOf(mid)>head.length(),"flow-wire");
+                int split=wire.indexOf(mid),count=Integer.parseInt(wire.substring(head.length(),split));
+                require(count>=used && count<=64 && (cut<0||cut==count),"flow-count");
+                String body=wire.substring(split+mid.length(),wire.length()-2);
+                long[][] rows=new long[count][7];
+                if(count==0)require(body.isEmpty(),"flow-empty");
+                else {
+                    require(body.startsWith("[") && body.endsWith("]"),"flow-format");
+                    String[] list=body.substring(1,body.length()-1).split("\\],\\[",-1);
+                    require(list.length==count,"flow-list");
+                    for(int i=0;i<count;i++){
+                        String[] fields=list[i].split(",",-1);
+                        require(fields.length==7,"flow-width");
+                        for(int j=0;j<7;j++){
+                            String part=fields[j];
+                            if(j>=2){
+                                require(part.startsWith("\"") && part.endsWith("\"") && part.length()>2,"flow-number");
+                                part=part.substring(1,part.length()-1);
+                            }
+                            long n=Long.parseLong(part);
+                            require(Long.toString(n).equals(part),"flow-decimal");
+                            rows[i][j]=n;
+                        }
+                    }
+                }
+                for(int i=0;i<rows.length;i++){
+                    long[] v=rows[i];
+                    require(v!=null && v.length==7 && v[0]==i+1,"flow-row");
+                    if(i<used){require(java.util.Arrays.equals(prefix[i],v),"flow-prefix");continue;}
+                    require(v[1]>=1 && v[1]<=3,"flow-incomplete");
+                    if(v[1]==1)require((v[2]|v[3]|v[4]|v[5]|v[6])==0,"flow-copy");
+                    else {
+                        require(v[2]>0 && v[2]<=Integer.MAX_VALUE && v[4]>=0 && v[4]<=Integer.MAX_VALUE
+                            && Math.addExact(Math.addExact(v[2],v[3]),v[5])==v[6],"flow-components");
+                        if(v[1]==2){
+                            require(credit==0 && "fight".equals(from) && target!=null && v[6]>0,"flow-award");
+                            credit=i+1;
+                        } else {require(tick==0 && v[6]>0,"flow-tick");tick=i+1;}
+                    }
+                    prefix[i]=v.clone();
+                }
+                used=rows.length;serial++;
+                last=cursor;
+                state="window".equals(from)?"supply":from;
+                return wire;
+            } catch(Exception fault){abort(fault);throw fault;}
+        }
+        void padBoundary(boolean close,long count,long cursor) throws Exception {
+            try {
+                    String from=state;
+                    enter(close?"page-in":"score");
+                    require(cursor==last && count==used && window.matches(cursor,count),"flow-stale");
+    
+                    require((close?"page-in":"score").equals(from) && target==null && !in
+                        && tick>0 && credit>0 && "credited".equals(r.get("t1221.out.gone")),"flow-pages");
+                    if(close)proof.comparePage(true,false);
+                    t1221Pad(s,r,pair.pad,pair.built[0],pair.built[1],close,used);
+                    cut=close?-1:used;
+                    state=close?"close-in":"close-out";
+            } catch(Exception fault){abort(fault);throw fault;}
+        }
+        void end(long cursor) throws Exception {
+            try {
+                    String from=state;
+                    enter("score");
+                    require(cursor==last && window.matches(cursor,used),"flow-tail");
+                    require("score".equals(from) && in && tick>0 && credit>0 && target==null
+                        && "credited".equals(r.get("t1221.in.gone")) && "closed".equals(r.get("t1221.pad")),"flow-end");
+                    proof.beforeRelease();W3Window usedWindow=window;window=null;usedWindow.close();state="cleanup";
+            } catch(Exception fault){abort(fault);throw fault;}
+        }
+        void supply() throws Exception {
+            try {
+                enter("supply");
+                require(target==null && serial>0 && cut<0 && credit==0,"flow-supply");
+                proof.journal(in?"in-intent":"out-intent",null,auth);
+                target=pair.supplyTarget(in);issued=serial;
+                proof.journal(in?"in-created":"out-created",target,r.get(t1221Key(in)+"spent"));
+                state="init";
+            } catch(Exception fault){abort(fault);throw fault;}
+        }
+        void initialized() throws Exception {
+            try {
+                enter("init");require(serial>issued,"flow-init");
+                t1221Ready(s,r,pair.pad,pair.built[0],pair.built[1],in,pair.route[in?14:0],
+                    pair.goals[in?1:0],"gcw_region_tatooine_13",target);
+                proof.journal(in?"in-ready":"out-ready",target,r.get(t1221Key(in)+"cmd"));
+                state="fight";
+            } catch(Exception fault){abort(fault);throw fault;}
+        }
+        // Only the independent, settled, stock death and recipient evidence may invoke this.
+        void settled(obj_id recipient,obj_id victim,int original,int row) throws Exception {
+            try {
+                enter("fight");
+                require(credit>0 && credit==row && prefix[row-1][2]==original && original>0
+                    && s.equals(recipient) && target.equals(victim),"flow-credit");
+                proof.verifyCredit(s,target,in,row,original);
+                proof.journal(in?"in-remove":"out-remove",target,Integer.toString(row));
+                t1221Remove(s,r,in,target,recipient,victim,original,false);removed=serial;
+                proof.journal(in?"in-accepted":"out-accepted",target,auth);
+                state="gone";
+            } catch(Exception fault){abort(fault);throw fault;}
+        }
+        void gone(obj_id destroyed) throws Exception {
+            try {
+                enter("gone");require(serial>removed,"flow-turn");
+                t1221Gone(s,r,in,target,destroyed);
+                proof.journal(in?"in-gone":"out-gone",target,auth);target=null;state="score";
+            } catch(Exception fault){abort(fault);throw fault;}
+        }
+        void closed(boolean inside) throws Exception {
+            try {
+                enter(inside?"close-in":"close-out");proof.comparePage(inside,true);
+                require(target==null,"flow-target");
+                if(inside){in=true;credit=0;tick=0;state="supply";}
+                else state="advance";
+            } catch(Exception fault){abort(fault);throw fault;}
+        }
+        void advance(int i) throws Exception {
+            try {
+                enter("advance");require(i==leg+1 && i<=14 && cut==used,"flow-leg");
+                pair.advance(i);leg=i;state="walking";
+            } catch(Exception fault){abort(fault);throw fault;}
+        }
+        void siteFrame(int i,location from,location to,boolean stop) throws Exception {
+            try {
+                enter("walking");require(i==leg && cut==used && !waitingFeedback && !stopSent && (!stop||i==14),"flow-motion");
+                site.frame(i,from,to,stop);waitingFeedback=true;stopSent=stop;state="walking";
+            } catch(Exception fault){abort(fault);throw fault;}
+        }
+        void feedback(int i,boolean stopped) throws Exception {
+            try {
+                enter("walking");require(i==leg && cut==used && waitingFeedback && stopped==stopSent,"flow-feedback");
+                site.feedback(i,stopped);waitingFeedback=false;state="walking";
+            } catch(Exception fault){abort(fault);throw fault;}
+        }
+        void observed(int i) throws Exception {
+            try {
+                enter("walking");require(i==leg && cut==used && !waitingFeedback && stopSent==(i==14),"flow-observed");
+                pair.observed(i);state=i==14?"page-in":"advance";
+            } catch(Exception fault){abort(fault);throw fault;}
+        }
+        private void abort(Exception fault) {
+            if(Thread.holdsLock(a766Runs) && this==u1222 && !retired && !"done".equals(state)){
+                try{hold();}catch(Exception unresolved){fault.addSuppressed(unresolved);r.put("gcw.unresolved","1");}
+            }
+        }
+        void hold() throws Exception {
+            jedi501Require(Thread.holdsLock(a766Runs) && u1222==this,"flow-lock");
+            if(retired || "done".equals(state))return;
+            retired=true;String stage=state;state="held";r.put("gcw.held","1");
+            try {if(window!=null){W3Window old=window;window=null;old.close();}}
+            finally {proof.held(stage,new java.util.HashMap<>(r));}
+        }
+        void cleanup(int n) throws Exception {
+            try {
+                enter(n==0?"cleanup":"cleanup"+n);
+                require(n>=0 && n<=5 && target==null && in,"flow-cleanup");
+                switch(n){
+                    case 0:pair.remove(true);break;
+                    case 1:pair.removed(true);break;
+                    case 2:pair.remove(false);break;
+                    case 3:pair.removed(false);break;
+                    case 4:pair.removePad();break;
+                    case 5:pair.finish();break;
+                }
+                if(n<5)state="cleanup"+(n+1);
+                else {state="done";a766Close(s,r,null);}
+            } catch(Exception fault){abort(fault);throw fault;}
+        }
+    }
+

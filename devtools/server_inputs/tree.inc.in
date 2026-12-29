@@ -1,0 +1,8 @@
+    private static String u1221Tree(obj_id s,obj_id bag,obj_id pad) throws Exception {
+        java.util.TreeMap<Long,String> tree=new java.util.TreeMap<>();
+        jedi501Contents(s,0,tree);
+        jedi501Require(jedi501Local(bag) && s.equals(getContainedBy(bag)) && tree.containsKey(bag.getValue()),"gcw-inventory");
+        if(pad!=null)jedi501Require(tree.remove(pad.getValue())!=null && bag.equals(getContainedBy(pad)),"gcw-pad-parent");
+        for(String value:tree.values())jedi501Require(!value.contains("|"+g1220Pad+"|"),"gcw-old-pad");
+        return jedi501Seal(tree.toString());
+    }

@@ -1,0 +1,53 @@
+    // U1220. Setup only, under a766Runs. W1 U1221 paired W2 only.
+    private static final String g1220Tester="W2";
+    private static final String g1220Registry="object/tangible/furniture/technical/guild_registry_initial.iff";
+    private static String[] g1220First;
+    private static boolean g1220Full;
+    private static void g1220Check(obj_id holder,obj_id expected,String template,String scriptName) throws Exception {
+        obj_id[] contents=utils.getContents(holder,true);
+        jedi501Require(contents!=null,"guild-contents");
+        int count=0;
+        for(obj_id o:contents) {
+            jedi501Require(isIdValid(o) && exists(o) && getTemplateName(o)!=null,"guild-contents");
+            if(!template.equals(getTemplateName(o)))continue;
+            ++count;
+            jedi501Require(o.equals(expected) && jedi501Local(o) && holder.equals(getContainedBy(o))
+                && hasScript(o,scriptName) && !isInSecureTrade(o),"guild-item");
+        }
+        jedi501Require(count==(expected==null?0:1),"guild-count");
+    }
+    private static void g1220Supply(obj_id s,java.util.Map<String,String> r,String[] p,String phase) throws Exception {
+        jedi501Require(Thread.holdsLock(a766Runs) && "start".equals(phase) && "setup".equals(r.get("channel"))
+            && r==a766Runs.get(s.toString()) && "guild292".equals(p[2]) && g1220Tester.equals(p[1])
+            && s.toString().equals(p[3]) && !hasObjVar(s,"npe.skippingTutorial") && getGuildId(s)==0,"guild-starter");
+        obj_id bag=utils.getInventoryContainer(s),pad=utils.getPlayerDatapad(s);
+        jedi501Require(jedi501Local(bag) && jedi501Local(pad) && !bag.equals(pad)
+            && s.equals(getContainedBy(bag)) && s.equals(getContainedBy(pad)),"guild-holders");
+        jedi501Require(getVolumeFree(bag)>=2 && getVolumeFree(pad)>=0,"guild-room");
+        String stone=guild.STR_GUILD_REMOTE_DEVICE;
+        jedi501Require("object/intangible/data_item/guild_stone.iff".equals(stone),"guild-template");
+        g1220Check(bag,null,g1220Registry,"terminal.terminal_guild_registry");
+        g1220Check(pad,null,stone,"terminal.terminal_guild");
+        jedi501Require(!g1220Full,"guild-pair");
+        if(g1220First==null)g1220First=new String[]{p[3],p[4],p[5],p[7],p[11]};
+        else {
+            jedi501Require(!p[3].equals(g1220First[0]) && p[4].equals(g1220First[1])
+                && p[5].equals(g1220First[2]) && !p[7].equals(g1220First[3])
+                && !p[11].equals(g1220First[4]),"guild-pair");
+            g1220Full=true;
+        }
+        obj_id remote=createObject(stone,pad,"");
+        jedi501Require(jedi501Local(remote) && remote.equals(guild.getGuildRemoteDevice(s)),"guild-remote");
+        g1220Check(pad,remote,stone,"terminal.terminal_guild");
+        obj_id registry=createObject(g1220Registry,bag,"");
+        jedi501Require(jedi501Local(registry) && !registry.equals(remote)
+            && utils.isNestedWithinAPlayer(registry),"guild-registry");
+        g1220Check(bag,registry,g1220Registry,"terminal.terminal_guild_registry");
+        int room=getVolumeFree(bag),membership=getGuildId(s);
+        jedi501Require(room>0 && membership==0 && bag.equals(utils.getInventoryContainer(s))
+            && pad.equals(utils.getPlayerDatapad(s)) && remote.equals(guild.getGuildRemoteDevice(s))
+            && java.util.Arrays.equals(p,a766Bound(s,r)),"guild-recheck");
+        a766Ready(s,r,",\"registry\":\""+registry+"\",\"inventory\":\""+bag+"\",\"remote\":\""+remote
+            +"\",\"datapad\":\""+pad+"\",\"screen_room\":"+room+",\"guild_id\":"+membership);
+    }
+
