@@ -7,3 +7,8 @@ dist/
 .coverage
 environment.json
 workspace/
+
+# Machine-specific paired client settings and staging outputs
+pair.local.json
+pair.binding.local.json
+.pair-stage/

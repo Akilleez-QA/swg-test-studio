@@ -1,0 +1,12 @@
+{
+  "clientRoot": "/absolute/example/client",
+  "clientTable": "/absolute/example/client-table.iff",
+  "serverTable": "/absolute/example/server-table.iff",
+  "host": "127.0.0.1",
+  "loginPort": 41001,
+  "worldPorts": [41002, 41003],
+  "galaxy": "example",
+  "logoutMs": 65000,
+  "workerGraceMs": 1500,
+  "parentGraceMs": 2500
+}
