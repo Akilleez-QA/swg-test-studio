@@ -3,15 +3,15 @@ from copy import deepcopy
 import hashlib
 import re
 
-from . import actions
+from . import actions, capabilities
 from .model import exact, loads
 
 
 # Each assignment checks one step. No mutation, reward grant or assumption
 # that an offered menu item is a successful gameplay transaction.
-BANDOLIER = "W3-738-bandolier"
-DEED = "W3-185-redeed"
-BANNER = "W7-636-city-banners"
+BANDOLIER = "bandolier"
+DEED = "ship_deed"
+BANNER = "city_banner"
 REMOVABLE = "eb1ca551a8038c0b34b14808265e0c41fbc5ac10103f152f4ba6a7a676756f98"
 SCOUT = "e60633d4fa5864970b850ce5ffa7fc8bcf720da95ec01d2196aad49a32ab9166"
 DECORATIONS = "77d387c86e47f21955e318090f30a3bb8362e5d9"
@@ -25,13 +25,14 @@ ITEMS = {
     DEED: {CHASSIS + "yt2400_deed.iff": CHASSIS + "shared_yt2400_deed.iff"},
     BANNER: {f"item_pgc_{side}_banner": f"object/tangible/furniture/decorative/shared_banner_{side}.iff"
              for side in ("jedi", "sith")},
-    "W3-1002-scout": {
+    "scout_armor": {
         f"armor_scouttrooper_{piece}_04_01":
             WEARABLES + f"armor/scout_trooper/shared_armor_scout_trooper_{piece}.iff"
         for piece in ("bicep_camo_r", "bracer_camo_l", "bracer_camo_r", "helmet_camo",
                       "chest_plate_camo", "gloves_camo")},
 }
 CASES = {
+    "inventory_menu": ("inventory", None, {"holder": INSPECT}),
     "peer_menu": ("studio_peer_check", None, {"first": INSPECT, "second": INSPECT}),
     "bandolier_pair": (BANDOLIER, REMOVABLE, OWNER_PAIR),
     "bandolier_fresh": (BANDOLIER, REMOVABLE, {"fresh": CONTROL["fresh"]}),
@@ -39,22 +40,14 @@ CASES = {
     "deed_pair": (DEED, REMOVABLE, OWNER_PAIR),
     "deed_fresh": (DEED, REMOVABLE, {"fresh": CONTROL["fresh"]}),
     "deed_saved": (DEED, REMOVABLE, {"saved": CONTROL["saved"]}),
-    "scout_inventory": ("W3-1002-scout", SCOUT, {"wearer": INSPECT}),
+    "scout_inventory": ("scout_armor", SCOUT, {"wearer": INSPECT}),
     "banner_place_menu": (BANNER, DECORATIONS, {"mayor": (111, "enabled")}),
 }
 
 
 def template(clients=4):
-    example = {"schema_version": 1, "backend": "local-parity-node", "mode": "gameplay", "runs": [
-        {"id": "first_pair", "suite": "peer_menu", "bindings": {"first": "alpha", "second": "beta"}},
-        {"id": "swg_738", "suite": "bandolier_pair"},
-        {"id": "swg_185", "suite": "deed_pair"},
-        {"id": "swg_1002", "suite": "scout_inventory", "resources": ["master_item"]},
-        {"id": "swg_636", "suite": "banner_place_menu", "resources": ["master_item", "city"]},
-    ]}
-    if clients == 1:
-        example["runs"] = [job for job in example["runs"] if len(CASES[job["suite"]][2]) == 1]
-    return example
+    from .capabilities import example
+    return example("gameplay", clients)
 
 
 def lookup(name):
@@ -74,7 +67,7 @@ def describe(jobs):
         job.update(case=case, source=pin, menu=deepcopy(roles))
         if case in ITEMS:
             job["items"] = ITEMS[case]
-        if case in (BANNER, "W3-1002-scout"):
+        if case in (BANNER, "scout_armor"):
             job["resources"] = sorted(set(job["resources"]) | {"master_item"})
         if case == BANNER:
             job["resources"] = sorted(set(job["resources"]) | {"city"})
@@ -100,7 +93,7 @@ def controls(job, role):
 
 
 def item_template(case, control):
-    choices = ITEMS[case]
+    choices = ITEMS.get(case, {})
     key = next(iter(choices)) if len(choices) == 1 else ""
     result = dict(itemId="", key=key, template=choices.get(key, ""), templates={},
                   checks=fixture_template_for_role(control))
@@ -129,6 +122,8 @@ def fixture_template(queue):
             members[role] = target
         fixtures[job["id"]] = dict(suite=name, approved=False, server_sha256="", scene="",
                                    evidence_sha256="", source=job["source"], members=members)
+    for job in queue.jobs:
+        capabilities.template(job, fixtures[job["id"]])
     return fixtures
 
 
@@ -139,8 +134,14 @@ def require(ok, reason):
 
 def check_item(member, profiles, case, control):
     exact(member, item_template(case, control), "item control")
-    require(isinstance(member["key"], str) and member["key"] in ITEMS[case] and
-            ITEMS[case][member["key"]] == member["template"], "Item key or shared template differs")
+    if case == "inventory":
+        require(isinstance(member["key"], str) and re.fullmatch(r"[a-z0-9_./-]{1,180}", member["key"]),
+                "Provide a game item key")
+        require(all(member["template"] not in items.values() and member["key"] not in items
+                    for items in ITEMS.values()), "Use the dedicated safety checks for this item")
+    else:
+        require(isinstance(member["key"], str) and member["key"] in ITEMS[case] and
+                ITEMS[case][member["key"]] == member["template"], "Item key or shared template differs")
     if case == BANNER:
         require(type(member["city_id"]) is int and member["city_id"] == 0 and
                 member["buildable"] is True and member["unplaced"] is True,
@@ -256,10 +257,11 @@ def eligible(queue, path, permit, profiles):
         key = job["id"]
         try:
             require(not blocked.intersection(job["depends_on"]), "Prerequisite is blocked")
+            fixture = capabilities.verified_fixture(job, fixtures.get(key), profiles)
             if "action" in job:
                 require(permit.get("authorized_actions", {}).get(key) == job["suite"]["id"],
                         "No action-specific operator approval")
-                plan = actions.bind(job, fixtures.get(key), permit, profiles, claims)
+                plan = actions.bind(job, fixture, permit, profiles, claims)
                 proofs = {member["consent_sha256"]: plan["roles"][role]
                           for role, member in fixtures[key]["members"].items()}
                 require(all(consents.get(proof,actor) == actor for proof,actor in proofs.items()),
@@ -267,7 +269,7 @@ def eligible(queue, path, permit, profiles):
                 consents.update(proofs)
                 tasks[key] = plan
             else:
-                members = bind_job(job, fixtures.get(key), permit, profiles, claims)
+                members = bind_job(job, fixture, permit, profiles, claims)
                 require(all(prepared.clients[s]["kind"] == "protocol" for s in job["bindings"].values()),
                         "A graphical actor cannot be assigned to a protocol session")
                 tasks[key] = members

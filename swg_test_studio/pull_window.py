@@ -3,6 +3,7 @@
 The worker performs the approved procedure. The queue checks authority,
 observations and transitions. No launch commands or game messages are produced.
 """
+from .legacy import OUTPOST_REQUEST as CASE, THEED_REQUEST as THEED
 from . import pull_realm as service
 from .fixture738 import CASE as ITEM_CASE
 from . import banner636
@@ -10,9 +11,7 @@ from .model import exact
 from .pull_board import fingerprint, hex_digest, require, verify
 from .store import read_json
 
-CASE = "W5-1185-outpost"
 STEPS = ("stage", "reload", "restore")
-THEED = "W4-426-theed-strafe"
 THEED_APPROVAL = "ed49fba2bcd8bda732aceb62a6c0441f3a70f3765f6097671e51678cef8d0333"
 THEED_SCENES = "590c091e6e85d287e0dbebc7f77a2227b1ea22c44ae55711f09657fe7e71c516"
 ITEMS = (ITEM_CASE, banner636.CASE)

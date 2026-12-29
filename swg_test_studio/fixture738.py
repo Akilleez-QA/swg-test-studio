@@ -5,10 +5,10 @@ Only the authenticated, active tester can operate the private workflow.
 """
 from pathlib import Path
 
+from .legacy import BANDOLIER_REQUEST as CASE
 from . import parity
 from .pull_board import fingerprint, require
 
-CASE = "W3-738-bandolier"
 ITEM = "item_event_lifeday_bandolier"
 
 

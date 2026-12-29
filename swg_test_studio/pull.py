@@ -122,7 +122,7 @@ def accepted(state, plan):
 
 
 def validate_plan(root, state, job, data):
-    extras = {"interaction", "necessity", "sequence", "generation", "scenes", "target", "designated", "fixtures", "rollback", "approval", "admission", "window", "fixture738"}
+    extras = {"ship_templates", "inspection", "interaction", "necessity", "sequence", "generation", "scenes", "target", "designated", "fixtures", "rollback", "approval", "admission", "window", "fixture738"}
     exact(data, ("procedure", "setup", "kind", "roles", "requires", "resources", "surface",
                  "world", "depends", "expires", "node", *(extras & set(data))), "procedure plan")
     conf = state["setup"]
@@ -148,6 +148,11 @@ def validate_plan(root, state, job, data):
     if data["kind"] == "maintenance":
         verify(root, data["rollback"], {"procedures"})
         verify(root, data["approval"], {"approvals"})
+    if "ship_templates" in data:
+        require(data.get("inspection") == "ship", "Ship templates require a ship inspection")
+    if "inspection" in data:
+        from .protocol_read import validate_inspection
+        validate_inspection(job["id"], data)
     if "designated" in data:
         require(identity(data["designated"]) in state["members"], "Unknown designated tester")
     if len(roles) == 2:
@@ -166,7 +171,7 @@ def validate_plan(root, state, job, data):
                 and len(roles) == 1 and list(roles.values()) == [sequence[:1]]
                 and all(slot in conf["slots"] and next(iter(roles)) in conf["slots"][slot]["roles"]
                         for slot in sequence), "Sequential roles use one playing slot at a time")
-    if job["id"] == "W5-1185-outpost" and data["kind"] in service.PLAY:
+    if job["id"] == pull_window.CASE and data["kind"] in service.PLAY:
         require("sequence" in data and data["world"], "Outpost requires sequential protected actors")
     for role, choices in roles.items():
         require(name(role) and names(choices) and all(slot in conf["slots"] and

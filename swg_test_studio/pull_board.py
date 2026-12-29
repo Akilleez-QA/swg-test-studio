@@ -10,14 +10,17 @@ import sqlite3
 import stat
 import time
 
+from .legacy import ARCHIVED as LEGACY
 from .model import exact
 
 
 MANAGER = "W1"
+# Eligibility and the existing authorization route are separate.
+TESTING_ROLES = tuple(f"W{i}" for i in range(2, 12))
+# Preserve the narrower grants of historical operators and disposable tools.
 TESTERS = ("W2", "W3", "W7", "W8")
 HELD = {"parked", "assigned", "claimed", "running", "quarantined", "recovering", "reconciled"}
 DIRECTORY = ".studio-pull"
-LEGACY = ("W1-1160-10A", "W1-870-872", "W1-1163", "W1-488-1162")
 
 
 def require(condition, message):
@@ -31,8 +34,13 @@ def name(value):
     return value
 
 
+def tester(value):
+    """Known testing roles. Membership and per-operation permits are checked separately."""
+    return isinstance(value, str) and value in TESTING_ROLES
+
+
 def identity(value):
-    require(isinstance(value, str) and re.fullmatch(r"W(?:[1-9]|10|11)|Controller", value),
+    require(tester(value) or value in (MANAGER, "Controller"),
             "Unknown board identity")
     return value
 
@@ -69,7 +77,7 @@ def verify(root, ref, allowed=None):
 
 
 def case_name(key):
-    return re.sub(r"^(w(?:[1-9]|10)|controller)-", "", name(key).lower()).replace("_", "-")
+    return re.sub(r"^(w(?:[1-9]|10|11)|controller)-", "", name(key).lower()).replace("_", "-")
 
 
 def snapshot(board):
@@ -118,7 +126,7 @@ def snapshot(board):
                      "status": ("archived" if state in {"historical", "validated", "measured"}
                                 else "blocked"), "reason": "Changed indexed request" if mismatch
                      else "Imported " + state + " — review evidence and remaining scope",
-                     "priority": 0 if key == "W5-1185-outpost" else 1,
+                     "priority": 1,
                      "version": 1, "history": []})
         require(not mismatch, "Indexed request hash mismatch: " + key)
     return {"manifest": fingerprint(refs), "files": refs, "jobs": jobs}

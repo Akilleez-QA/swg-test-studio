@@ -11,7 +11,7 @@ from swg_test_studio import recording
 class RecordingStartTests(unittest.TestCase):
     def setUp(self):
         self.temporary=tempfile.TemporaryDirectory();self.addCleanup(self.temporary.cleanup)
-        self.folder=Path(self.temporary.name)/'fixture';self.folder.mkdir()
+        self.folder=Path(self.temporary.name).resolve()/'fixture';self.folder.mkdir()
         (self.folder/'fixture/teststudio').mkdir(parents=True)
         (self.folder/'runtime/config').mkdir(parents=True)
         (self.folder/'runtime/config/game.cfg').write_text('[GameServer]\ntestStudioRecorder=true\n')

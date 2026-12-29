@@ -1,4 +1,4 @@
-"""SWG-941: classify one isolated nonlethal server receipt. No I/O or live verdict.
+"""Classify one isolated nonlethal server receipt. No I/O or live verdict.
 
 The caller authenticates the worker receipt and scopes every event to one build and
 attempt. Strings are opaque aliases. Missing observations must never be filled

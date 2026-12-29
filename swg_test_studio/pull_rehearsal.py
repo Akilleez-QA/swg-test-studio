@@ -3,6 +3,7 @@ from pathlib import Path
 import tempfile
 import time
 
+from .legacy import OUTPOST_REQUEST
 from .pull import RELEASE, operate
 from .pull_board import fingerprint, initialize, make_key, pinned, snapshot, require
 from .store import write_json
@@ -29,8 +30,8 @@ class Sandbox:
         self.keys = Path(folder).resolve() / "private"
         self.keys.mkdir(mode=0o700)
         if legacy:
-            src = self.file("inbox/W5-1185-outpost.md", "Existing case")
-            self.file("INDEX.md", "| [W5-1185-outpost](inbox/W5-1185-outpost.md) | "
+            src = self.file(f"inbox/{OUTPOST_REQUEST}.md", "Existing case")
+            self.file("INDEX.md", f"| [{OUTPOST_REQUEST}](inbox/{OUTPOST_REQUEST}.md) | "
                       + src["sha256"][:12] + " | running | old | held | return |")
         make_key(self.keys / "W1")
         self.manifest = snapshot(self.root)["manifest"]

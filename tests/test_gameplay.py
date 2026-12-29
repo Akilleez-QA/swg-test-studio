@@ -162,22 +162,22 @@ class GameplayTests(unittest.TestCase):
         f.issue()
         with self.assertRaises(ValueError):
             parity.operator(f.queue, f.permit)
-        self.approve(["swg_738"])
+        self.approve(["bandolier"])
         write_json(f.root / "fixtures.json", {}, replace=True)
         with self.assertRaisesRegex(ValueError, "digest differs"):
             parity.roster(f.queue, f.permit, read_json(f.permit), parity.profile_set(f.root))
 
     def test_build_scene_actor_and_duplicate_item_gates(self):
         for change in ({"scene":"endor"}, {"server_sha256":"0"*64}, {"source":"other"}):
-            old = self.controls["swg_738"]
-            self.controls["swg_738"] = dict(old, **change)
+            old = self.controls["bandolier"]
+            self.controls["bandolier"] = dict(old, **change)
             self.assert_blocked()
-            self.controls["swg_738"] = old
-        member = self.controls["swg_738"]["members"]["partner"]
+            self.controls["bandolier"] = old
+        member = self.controls["bandolier"]["members"]["partner"]
         member["characterId"] = "3"
         self.assert_blocked()
         member.update(characterId="2")
-        saved = self.controls["swg_738"]["members"]["owner"]["controls"]["saved"]
+        saved = self.controls["bandolier"]["members"]["owner"]["controls"]["saved"]
         for field, value in (("itemId", "901"), ("empty", False), ("key", "wrong_item"),
                              ("template", "object/tangible/shared_other.iff")):
             old = saved[field]
@@ -187,7 +187,7 @@ class GameplayTests(unittest.TestCase):
 
     def assert_blocked(self):
         f = self.f
-        self.approve(["swg_738"])
+        self.approve(["bandolier"])
         permit = dict(read_json(f.permit), visible_pairs=[["alpha","beta"]])
         queue, tasks = parity.roster(f.queue, f.permit, permit, parity.profile_set(f.root))
         self.assertFalse(tasks)
@@ -197,16 +197,16 @@ class GameplayTests(unittest.TestCase):
         self.validate()
         f = self.f
         data = two_pair_fixture()
-        data["runs"] = [{"id":"swg_738","suite":"bandolier_pair"},
-                        {"id":"dependent","suite":"bandolier_saved","depends_on":["swg_738"]},
+        data["runs"] = [{"id":"bandolier","suite":"bandolier_pair"},
+                        {"id":"dependent","suite":"bandolier_saved","depends_on":["bandolier"]},
                         {"id":"recheck","suite":"bandolier_saved"}]
         self.queue(data)
         for key in ("dependent","recheck"):
-            self.controls[key] = dict(self.controls["swg_738"], suite="bandolier_saved",
+            self.controls[key] = dict(self.controls["bandolier"], suite="bandolier_saved",
                                       members={"saved":dict(slot="alpha", characterId="1",
-                                          controls={"saved":self.controls["swg_738"]["members"]["owner"]
+                                          controls={"saved":self.controls["bandolier"]["members"]["owner"]
                                                     ["controls"]["saved"]})})
-        self.approve(self.controls.keys() & {"swg_738","dependent","recheck"})
+        self.approve(self.controls.keys() & {"bandolier","dependent","recheck"})
         f.execute()
         pair, dependent, later = f.rows
         self.assertEqual(pair["members"]["owner"]["interaction"]["controls"]["fresh"]["examine"], "mismatch")
@@ -263,7 +263,7 @@ class GameplayTests(unittest.TestCase):
 
     def test_banner_needs_explicit_unplaced_city_binding(self):
         f = self.f
-        fixture = self.controls["swg_636"]
+        fixture = self.controls["city_banner"]
         item = fixture["members"]["mayor"]["controls"]["mayor"]
         key = "item_pgc_jedi_banner"
         item.update(key=key, template=gameplay.ITEMS[gameplay.BANNER][key], itemId="903",
@@ -271,9 +271,9 @@ class GameplayTests(unittest.TestCase):
         for update in ({}, {"city_id":1}, {"city_id":False}, {"unplaced":False}, {"buildable":None}):
             orig = item.copy()
             item.update(update)
-            self.approve(["swg_636"])
+            self.approve(["city_banner"])
             _, tasks = parity.roster(f.queue, f.permit, read_json(f.permit), parity.profile_set(f.root))
-            self.assertEqual("swg_636" in tasks, not update)
+            self.assertEqual("city_banner" in tasks, not update)
             item.update(orig)
 
     def test_disjoint_owner_control_comparisons_keep_separate_outcomes(self):
@@ -282,12 +282,12 @@ class GameplayTests(unittest.TestCase):
         data = two_pair_fixture()
         data["runs"] = data["runs"][2:4]
         self.queue(data)
-        deed = self.controls["swg_185"]["members"]
+        deed = self.controls["ship_deed"]["members"]
         deed["owner"].update(slot="gamma", characterId="3")
         deed["partner"].update(slot="delta", characterId="4")
         for role, item in deed["owner"]["controls"].items():
             item.update(itemId="903" if role == "fresh" else "904")
-        self.approve(["swg_738", "swg_185"])
+        self.approve(["bandolier", "ship_deed"])
         f.execute()
         bandolier, deed = f.rows
         self.assertFalse(bandolier["passed"])

@@ -15,7 +15,8 @@ import sys
 from threading import Barrier, BrokenBarrierError, Event, Lock
 import time
 
-from . import actions, gameplay, driver_claim
+from . import actions, capabilities, gameplay, driver_claim
+from .pull_board import tester
 from .backend import studio_lock
 from .batch import write_report
 from .coordinator import DEFAULT_CLIENTS, MAX_CLIENTS, Queue, cancellation, client_pool, dispatch, queue_jobs
@@ -61,9 +62,14 @@ def template(*, visibility=False):
 
 
 def prepare_node(path):
-    data = read_json(path)
+    return prepare_data(read_json(path))
+
+
+def prepare_data(data):
+    """Use one validation path for drafts and saved queues."""
     if not isinstance(data, dict):
         raise ValueError("Expected a local Node queue")
+    data = data.copy()
     slots = pool_slots(data.pop("clients", DEFAULT_CLIENTS))
     observation = data.pop("observation", None) if data.get("mode") == "view738" else None
     exact(data, ("schema_version", "backend", "mode", "runs"), "local Node queue")
@@ -94,13 +100,19 @@ def prepare_node(path):
            "mode": data["mode"]}
     clients = client_pool(env, len(slots))
     playing = data["mode"] in ("gameplay", "actions")
-    jobs = queue_jobs(data["runs"], clients, gameplay.lookup if playing else lookup)
+    runs = data["runs"]
+    if playing:
+        if not isinstance(runs, list) or not all(isinstance(row, dict) for row in runs):
+            raise ValueError("Expected queue entries")
+        runs = [{k: v for k, v in row.items() if k not in ("characters", "inspection")} for row in runs]
+    jobs = queue_jobs(runs, clients, gameplay.lookup if playing else lookup)
     if mode == "view738":
         jobs[0].update(case=gameplay.BANDOLIER, observation=observation)
     if mode == "admit":
         jobs[0]["case"] = "admit"
     if playing:
         gameplay.describe(jobs)
+        capabilities.attach(jobs, data["runs"])
         if any("action" in job for job in jobs) != (data["mode"] == "actions"):
             raise ValueError("Typed actions require an explicit actions queue")
         for job in jobs:
@@ -218,7 +230,7 @@ def operator(queue, path):
                 any(k not in expected or expected[k] != v for k, v in permitted.items())):
             raise ValueError("Bind each approved action ID to its exact operation")
     exact(permit, fields, "tester permit")
-    if (permit["operator"] not in ("W2", "W3", "W4", "W5", "W6", "W7", "W8", "W9", "W10") or permit["exclusive"] is not True or permit["dedicated"] is not True
+    if (not tester(permit["operator"]) or permit["exclusive"] is not True or permit["dedicated"] is not True
             or type(permit["expires"]) is not int or not 0 < permit["expires"] - time.time() <= 3600
             or permit["queue_sha256"] != preview(queue)["queue_sha256"]
             or not isinstance(permit["server_sha256"], str) or not SHA.fullmatch(permit["server_sha256"])):

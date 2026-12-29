@@ -12,7 +12,8 @@ import stat
 
 from . import driver_claim, parity
 from .model import loads
-from .protocol_read import CASES
+from .legacy import RADAR
+from .protocol_read import CASES, bound_slot, inspection
 from .pull_board import fingerprint, require, verify
 
 EVENTS = ("started connecting authorizing selecting loading ready objects round_start "
@@ -71,21 +72,21 @@ def private_proof(root, job, directory):
                     operation=owner["operation"], generation=job["realm"]["generation"],
                     observations=observed, ordinary_logout_and_exit=True, measured=True)
     require(fingerprint(summary) == fingerprint(expected) and observed["actor_ready"] is True
-            and observed["mode"] == CASES[job["id"]] and observed["event"] == "interaction",
+            and observed["mode"] == inspection(job) and observed["event"] == "interaction",
             "Missing measured read-only observation or ordinary logout")
     timeline_proof(events, owner)
     return dict(summary=fingerprint(summary), timeline=fingerprint(events), client_pid=events[0]["pid"])
 
 
 def retained(root, job, attempt):
-    require(job["id"] in CASES and job["status"] == "quarantined" and job["attempt"] == attempt
+    require(job["status"] == "quarantined" and job["attempt"] == attempt
             and job.get("protocol_driver") and job["driver_active"] and job["node_started"]
             and not job.get("tester_detached") and job["plan"]["kind"] == "protocol"
             and not job["world"] and not job["plan"].get("sequence") and not job["plan"]["surface"],
             "Need an undetached held ordinary observation")
     verify(root, job["checked"], {"evidence"})
     owner = job["driver_owner"]
-    slot = {"city": "beta", "ship": "gamma"}[CASES[job["id"]]]
+    slot = bound_slot(job)
     op = owner["operation"]
     require(list(job["bindings"].values()) == owner["pool"] == [slot]
             and owner["server_sha256"] == job["baseline"]["build"] and re.fullmatch("[0-9a-f]{32}", op)
@@ -150,7 +151,8 @@ def close_ticket(root, state, job, attempt, expected, reason):
     report = job["report"]
     require(job["report_sha256"] == fingerprint(report), "Changed partial report")
     validate_result(root, state, job, report, job["tester"])
-    if job["id"] in CASES:
+    if "inspection" in plan or job["id"] in CASES:
+        bound_slot(job)
         proof = job.get("exit_proof", {})
         detached = job.get("tester_detached", {})
         require(job.get("protocol_driver") and job["driver_active"] and plan["kind"] == "protocol"
@@ -164,10 +166,10 @@ def close_ticket(root, state, job, attempt, expected, reason):
         driver_claim.finish_observation(parity.LEASE, owner, job, proof["lease"])
         job["driver_active"] = False
     else:
-        require(job["id"] == "W4-1017-radar-pair" and job["tester"] == "W7"
+        require((job["id"], job["tester"], plan["procedure"]["path"]) == RADAR
                 and plan["kind"] in ("gui", "manual") and plan["surface"]
                 and not job.get("driver_active") and not job.get("node_started")
-                and job["reason"] == "Uncertain release" and plan["procedure"]["path"] == "procedures/radar-pilot.md",
+                and job["reason"] == "Uncertain release",
                 "Only the already landed and repacked radar observation is eligible")
     change(job, "collected", ticket_close=dict(attempt=attempt, former_reason=job["reason"],
            time=state["now"], manager="W1", original_version=job["version"]), reason="", review=review)

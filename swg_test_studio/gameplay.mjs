@@ -128,7 +128,7 @@ export function interaction(task, actor, EntityIndex) {
           event.sequence === lastSequence) {
         const action = radial(event.entries, task.menu[0])
         if (radial(event.entries, 7) !== 'enabled') return end('invalid')
-        if (task.menu[0] === 111 && !event.entries.some(e => e.type === 111 && e.parent === 0)) {
+        if (task.menu[0] === 111 && action !== 'absent' && !event.entries.some(e => e.type === 111 && e.parent === 0)) {
           return end('invalid')
         }
         end(action)

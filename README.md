@@ -4,6 +4,59 @@ A standalone local desktop application and CLI for SWG test authoring, existing
 ELF64 protocol-driver execution and opt-in server-side gameplay observations.
 The Windows game client is unchanged.
 
+## Build a queue from capabilities
+
+Every tester can author a draft offline. No ticket key, preset, prior run or
+board is needed. The tester supplies the roles, setup, observations and any
+expected values. These commands only print JSON.
+
+```sh
+python3 -m swg_test_studio capabilities
+python3 -m swg_test_studio compose --slots beta delta < runs.json > queue.json
+python3 -m swg_test_studio character-setup --file queue.json
+python3 -m swg_test_studio gameplay-fixtures --file queue.json
+```
+
+Supply an array of runs in `runs.json`. Choose aliases for your approved
+profiles. Each run has its own local ID. Here is one example of the format.
+
+```json
+[{
+  "id": "handoff",
+  "suite": "trade_gift",
+  "bindings": {"first": "beta", "second": "delta"},
+  "characters": {"first": {"level": 12}, "second": {"level": 71}}
+}]
+```
+
+Use `--clients N` for the first N aliases instead. Typed actions require
+explicit bindings. `trade_gift` includes a return step. Its private fixture
+selects the item and requires consent, eligibility, visibility and return
+capacity. Existing action and server approvals still apply.
+
+Optional `characters` covers every role. Each accepts an integer combat
+`level` from 1 to 90 and/or game keys for `species` and `profession`.
+Use `character-setup` only for queues with these requirements and explicit
+bindings. It exports requests for your approved setup provider. It cannot
+change server levels. Record actual profile IDs, observed values and evidence
+digests in the private fixture's `observations`. Studio checks their consistency
+before admission. The tester verifies the underlying evidence in game.
+Keep filled fixtures private and regenerate approvals for changed drafts.
+
+For a read-only `inventory_menu` run bind `holder` and add an `inspection`
+object with numeric `menu` (1–65534), `expected` (`enabled`, `disabled` or
+`absent`) and `source_sha256`. Examine must be enabled. Supply the item key,
+shared template, numeric template map, item ID and attribute checks in the
+private fixture. Use the dedicated suites below for items with extra guards.
+
+On the shared board, single-client protocol plans may specify
+`"inspection": "city"` or `"inspection": "ship"` with a supported scene
+and approved slot. Terminal inspection also needs the `ship_terminal`
+resource and retains the verified terminal model. For passive ship observation
+you can provide `ship_templates` mapping `device`, `hull`, `packed` or `reward`
+to distinct shared ship templates. This produces `ship_templates` observations
+without granting terminal interaction. Existing scoped procedures retain their original limits.
+
 For the coordinated local QA queue, see [Automatic test characters](DISPOSABLE.md).
 W1 assigns the original request. The named tester provisions a new ordinary
 character and runs the focused test on the one accepted server. This route
@@ -411,11 +464,12 @@ of the measured intervals. It cannot establish simultaneous responses.
 
 | Suite | Allowed observation | Tester prerequisite |
 | --- | --- | --- |
+| `inventory_menu` | Read the selected radial and Examine attributes | Approved inventory object, source digest and positive attribute anchor |
 | `peer_menu` | One reciprocal type 7 Examine offer per direction | Same verified visible pair, dedicated disposable identities |
-| `bandolier_pair`, `bandolier_fresh`, `bandolier_saved` | SWG-738 type 157 and restriction flags | Two distinct empty Life Day bandoliers, fresh and retained controls, approved item table and removal script |
-| `deed_pair`, `deed_fresh`, `deed_saved` | SWG-185 type 157 and restriction flags | Matching compiled YT-2400 deed and a separate saved restricted control |
-| `scout_inventory` | SWG-1002 pending bio-link and No Trade on one reward | Approved table and eligible Imperial quest recipient |
-| `banner_place_menu` | SWG-636 type 111 and specified item attributes | Approved banner in the eligible mayor's inventory and reserved city |
+| `bandolier_pair`, `bandolier_fresh`, `bandolier_saved` | type 157 and restriction flags | Two distinct empty Life Day bandoliers, fresh and retained controls, approved item table and removal script |
+| `deed_pair`, `deed_fresh`, `deed_saved` | type 157 and restriction flags | Matching compiled YT-2400 deed and a separate saved restricted control |
+| `scout_inventory` | pending bio-link and No Trade on one reward | Approved table and eligible Imperial quest recipient |
+| `banner_place_menu` | type 111 and specified item attributes | Approved banner in the eligible mayor's inventory and reserved city |
 
 Use the single-owner fresh and saved controls independently. The older
 paired comparison templates are available for offline planning. A passive
@@ -477,7 +531,7 @@ and `data`. Never supply inferred bindings, timestamps or missing values.
 Node 24 is needed for the last three readers. Synthetic input examples are
 included in the named tests.
 
-* `SWG-941-idle` or `SWG-941-active` uses `tests/test_capture.py::sample`.
+* `contact-idle` or `contact-active` uses `tests/test_capture.py::sample`.
   `data` contains separate one-event `pilot` and `target` arrays, one
   authoritative `impact`, `server` callback/queue/first-drain evidence,
   and `cleanup` with five ordered records for each role. Use the same
@@ -491,17 +545,17 @@ included in the named tests.
   pilot's authority. Never infer a token from a numeric PID. Server handoffs, ambiguous joins or incomplete releases
   preclude a match. A proven forwarded drain is recorded separately. A relay,
   close timing or a later HP snapshot cannot establish application.
-* `SWG-726` uses `{recipient, holocron, messages}` as in `tests/comm.test.mjs`.
+* `communication` uses `{recipient, holocron, messages}` as in `tests/comm.test.mjs`.
   Both IDs are decimal strings. Feed ordered reassembled Comm game messages
   as lowercase hex in memory from the single addressed activation. Require
   the recipient session independently. Check the exact source and participants,
   two Chronicles flags, ordered Veers and Ghost appearance CRCs and authored
   literals. UI portraits and chat require separate Windows observations.
-* `SWG-1185` uses an authoritative Endor snapshot, header then all relevant
+* `outpost` uses an authoritative Endor snapshot, header then all relevant
   mobile records per `tests/outpost.test.mjs`. Compare registry-specific
   marker, owner, profile, template, level and life state for the exact trio.
   Preserve provenance of the visitor-first test layout separately.
-* `SWG-965` takes `{gate, samples}` per `tests/motion.test.mjs`. Bind one
+* `crossing` takes `{gate, samples}` per `tests/motion.test.mjs`. Bind one
   actor, lifetime, session and common frame. Only an uninterrupted horizontal
   corridor crossing is measured. A change of parent is invalid. Room-to-hall
   portal passage still requires independent transforms or continuous visuals.

@@ -1,0 +1,149 @@
+{
+  "actions": [
+    [
+      {
+        "id": "equip_test",
+        "suite": "equip_return",
+        "bindings": {
+          "wearer": "alpha"
+        }
+      }
+    ],
+    [
+      {
+        "id": "trade_test",
+        "suite": "trade_gift",
+        "bindings": {
+          "first": "alpha",
+          "second": "beta"
+        }
+      },
+      {
+        "id": "duel_test",
+        "suite": "duel_clear",
+        "bindings": {
+          "attacker": "alpha",
+          "target": "beta"
+        },
+        "depends_on": [
+          "trade_test"
+        ]
+      }
+    ],
+    [
+      {
+        "id": "trade_test",
+        "suite": "trade_gift",
+        "bindings": {
+          "first": "alpha",
+          "second": "beta"
+        }
+      },
+      {
+        "id": "duel_test",
+        "suite": "duel_clear",
+        "bindings": {
+          "attacker": "alpha",
+          "target": "beta"
+        },
+        "depends_on": [
+          "trade_test"
+        ]
+      },
+      {
+        "id": "equip_test",
+        "suite": "equip_return",
+        "bindings": {
+          "wearer": "gamma"
+        }
+      }
+    ],
+    [
+      {
+        "id": "trade_test",
+        "suite": "trade_gift",
+        "bindings": {
+          "first": "alpha",
+          "second": "beta"
+        }
+      },
+      {
+        "id": "duel_test",
+        "suite": "duel_clear",
+        "bindings": {
+          "attacker": "alpha",
+          "target": "beta"
+        },
+        "depends_on": [
+          "trade_test"
+        ]
+      },
+      {
+        "id": "equip_test",
+        "suite": "equip_return",
+        "bindings": {
+          "wearer": "delta"
+        }
+      },
+      {
+        "id": "examine_view",
+        "suite": "render_panel",
+        "bindings": {
+          "viewer": "gamma"
+        }
+      }
+    ]
+  ],
+  "gameplay": [
+    [
+      {
+        "id": "scout_armor",
+        "suite": "scout_inventory",
+        "resources": [
+          "master_item"
+        ]
+      },
+      {
+        "id": "city_banner",
+        "suite": "banner_place_menu",
+        "resources": [
+          "master_item",
+          "city"
+        ]
+      }
+    ],
+    [
+      {
+        "id": "first_pair",
+        "suite": "peer_menu",
+        "bindings": {
+          "first": "alpha",
+          "second": "beta"
+        }
+      },
+      {
+        "id": "bandolier",
+        "suite": "bandolier_pair"
+      },
+      {
+        "id": "ship_deed",
+        "suite": "deed_pair"
+      },
+      {
+        "id": "scout_armor",
+        "suite": "scout_inventory",
+        "resources": [
+          "master_item"
+        ]
+      },
+      {
+        "id": "city_banner",
+        "suite": "banner_place_menu",
+        "resources": [
+          "master_item",
+          "city"
+        ]
+      }
+    ]
+  ]
+}

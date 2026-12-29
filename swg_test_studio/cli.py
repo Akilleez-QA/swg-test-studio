@@ -121,13 +121,20 @@ def main(argv=None):
     child = commands.add_parser("review-frame", help="Review a private window-only capture offline")
     child.add_argument("--file", required=True, type=Path)
     child.add_argument("--approved-sha256", required=True, help="worker-approved digest of the exact receipt bytes")
+    commands.add_parser("capabilities", help="List available operations and character roles offline")
+    child = commands.add_parser("compose", help="Build a queue from tester-supplied JSON runs on stdin")
+    pool = child.add_mutually_exclusive_group(required=True)
+    pool.add_argument("--clients", type=int, choices=range(1, MAX_CLIENTS + 1))
+    pool.add_argument("--slots", nargs="+", help="Select exact local client aliases")
+    child = commands.add_parser("character-setup", help="Export role requirements for approved setup, offline only")
+    child.add_argument("--file", type=Path, required=True)
     child = commands.add_parser("actions-template", help="Preview an opt-in queue of typed reversible operations")
     child.add_argument("--clients", type=int, choices=range(1, MAX_CLIENTS + 1), default=DEFAULT_CLIENTS)
     child = commands.add_parser("surface-once", help="Execute one approved local Win32 surface assignment")
     child.add_argument("--attempt", type=Path, required=True)
     child.add_argument("--approved-sha256", required=True)
     commands.add_parser("review-capture", help="Review one bounded tester capture on stdin, offline only")
-    child = commands.add_parser("gameplay-template", help="Print a gameplay queue with case IDs")
+    child = commands.add_parser("gameplay-template", help="Print a gameplay queue with editable run IDs")
     child.add_argument("--clients", type=int, choices=range(1, MAX_CLIENTS + 1), default=DEFAULT_CLIENTS)
     child = commands.add_parser("gameplay-fixtures", help="Print a blank private control manifest")
     child.add_argument("--file", type=Path, required=True)
@@ -278,6 +285,15 @@ def main(argv=None):
             result = offline(args.file, args.approved_sha256)
             emit(result)
             return int(not result["passed"])
+        elif args.command in ("capabilities", "compose"):
+            from . import capabilities
+            if args.command == "capabilities":
+                emit(capabilities.catalog())
+            else:
+                emit(capabilities.compose(loads(sys.stdin.read(262145)), args.slots or args.clients))
+        elif args.command == "character-setup":
+            from . import capabilities, parity
+            emit(capabilities.setup_requests(parity.prepare_node(args.file)))
         elif args.command == "actions-template":
             from . import actions, parity
             emit(parity.sized(actions.template(args.clients), args.clients))

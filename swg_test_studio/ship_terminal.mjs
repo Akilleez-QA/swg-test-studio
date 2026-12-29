@@ -1,4 +1,4 @@
-// SWG-185 only. A held ship or deed is never used. The last chassis page
+// A held ship or deed is never used. The last chassis page
 // can only be cancelled. Actor IDs and page text stay inside the peer.
 import {radial} from './radial.mjs'
 

@@ -1,4 +1,4 @@
-"""One in-session read of the authenticated SWG-738 issuance. No item action."""
+"""One in-session read of the authenticated bandolier issuance. No item action."""
 import json
 from pathlib import Path
 import re
@@ -29,7 +29,7 @@ def validate_queue(data, slots, settings):
             and anchor["value"].isprintable(), "Pin a positive attribute independent of the trade checks")
     require(isinstance(templates, dict) and len(templates) <= 3 and all(
         re.fullmatch("[1-9][0-9]{0,9}", key) and int(key) < 2**32 and isinstance(value, str)
-        and (value in (gameplay.ITEMS[fixture738.CASE][fixture738.ITEM],
+        and (value in (gameplay.ITEMS[gameplay.BANDOLIER][fixture738.ITEM],
                        "object/tangible/inventory/shared_character_inventory.iff")
              or re.fullmatch(r"object/creature/player/[a-z0-9_-]+\.iff", value))
         for key, value in templates.items()), "Only verified actor, inventory and bandolier templates")
@@ -86,7 +86,7 @@ class Observer(parity.Team):
         self.clock = None
         settings = job["observation"]
         task = dict(kind="view738", attempt=attempt, generation=generation,
-                    template=gameplay.ITEMS[fixture738.CASE][fixture738.ITEM],
+                    template=gameplay.ITEMS[gameplay.BANDOLIER][fixture738.ITEM],
                     menu=gameplay.CONTROL["fresh"], templates=settings["templates"],
                     checks=gameplay.fixture_template_for_role("fresh") + [settings["anchor"]])
         window.expires = min(window.expires, int(expiry)//1000)

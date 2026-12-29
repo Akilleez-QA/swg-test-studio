@@ -103,3 +103,25 @@ test('the one new Jedi banner must stay in the watched bag and use the same fres
     await assert.rejects(client.banner636('3'))
   }
 })
+
+test('passive inspection recognizes a caller-selected ship without terminal access', async () => {
+  class Index extends Map {
+    constructor(resolve) { super(); this.resolve = resolve }
+    children(parent) { return [...this.values()].filter(row => row.parent === parent) }
+    apply(e) { this.set(e.id, {...e, ready:true, template:this.resolve(e.template)}) }
+  }
+  const shipTemplates = {device:'object/intangible/ship/shared_custom.iff'}
+  const task = {mode:'ship', shipTemplates, attempt:'sample', expires:Date.now()/1000+5}
+  const create = t => ordinary(t, '1', Index, {opcode:x=>x})
+  assert.throws(() => create({...task, terminal:true}))
+  assert.throws(() => create({...task, shipTemplates:{device:'object/player/shared_player.iff'}}))
+  const client = create(task)
+  const spawn = (id, parent, template) => client.receive({type:'object',present:true,id,parent,template})
+  spawn('1','0','player')
+  spawn('2','1','object/tangible/datapad/shared_character_datapad.iff')
+  spawn('3','2',shipTemplates.device)
+  client.bind({menu:() => assert.fail('unexpected menu')})
+  const result = await client.run()
+  assert.deepEqual(result.ship_templates.map(row => row.kind), ['device'])
+  assert.equal(result.yt_templates, undefined)
+})

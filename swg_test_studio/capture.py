@@ -12,7 +12,8 @@ from .release_trace import released
 
 
 _LIMIT = 1024 * 1024
-_CASES = {"SWG-941-idle", "SWG-941-active", "SWG-726", "SWG-965", "SWG-1185"}
+_ALIASES = json.loads(Path(__file__).with_name("capture_aliases.json").read_text(encoding="utf8"))
+_CASES = {"contact-idle", "contact-active", "communication", "crossing", "outpost"}
 _COMMON = ("build", "attempt", "impact", "source", "defender", "weapon_index", "projectile_index")
 
 
@@ -71,16 +72,16 @@ def review_stream(stream):
         raw = stream.read(_LIMIT + 1)
         receipt = loads(raw.decode("utf8"), max_bytes=_LIMIT)
         exact(receipt, ("family", "build", "attempt", "evidence_sha256", "complete", "data"), "review")
-        family = receipt["family"]
+        family = _ALIASES.get(receipt["family"], receipt["family"])
         if (family not in _CASES or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,63}", receipt["attempt"])
                 or not all(re.fullmatch(r"[0-9a-f]{64}", receipt[k]) and int(receipt[k], 16)
                            for k in ("build", "evidence_sha256"))):
             return result
-        result["family"] = family
+        result["family"] = receipt["family"]
         if receipt["complete"] is not True:
             return dict(result, verdict="incomplete")
-        if family.startswith("SWG-941-"):
-            result.update(_contact(receipt))
+        if family.startswith("contact-"):
+            result.update(_contact(dict(receipt, family=family)))
         else:
             result.update(_classify(family, receipt["data"]))
     except (ValueError, TypeError, OverflowError, RecursionError, OSError, subprocess.SubprocessError):

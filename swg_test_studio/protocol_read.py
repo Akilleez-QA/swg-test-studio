@@ -11,7 +11,54 @@ from . import parity, driver_claim, banner636, pull_realm
 from .pull_board import fingerprint, require, verify
 from .store import read_json, write_json
 
-CASES = {"W7-636-city-banners": "city", "W3-185-redeed": "ship"}
+# Old approved procedures cannot be repurposed by adding a new field.
+from .legacy import OBSERVATIONS
+
+CASES = {key: value["mode"] for key, value in OBSERVATIONS.items()}
+
+
+SHIP_DIRECTORIES = {"device": "intangible/ship", "hull": "ship/player",
+                    "packed": "tangible/ship/crafted/chassis", "reward": "tangible/ship/crafted/chassis"}
+
+
+def validate_inspection(key, plan):
+    require(key not in OBSERVATIONS and plan["inspection"] in ("city", "ship")
+            and plan["kind"] == "protocol" and plan["node"] is None
+            and not plan["world"] and not plan["surface"] and len(plan["roles"]) == 1
+            and not {"window", "sequence", "fixture738"} & plan.keys()
+            and isinstance(plan.get("scenes"), list) and len(plan["scenes"]) == 1, "Need a single approved ordinary inspection")
+    if "ship_templates" in plan:
+        paths = plan["ship_templates"]
+        require(plan["inspection"] == "ship" and "ship_terminal" not in plan["resources"]
+                and isinstance(paths, dict) and paths and paths.keys() <= SHIP_DIRECTORIES.keys()
+                and all(isinstance(v, str) and re.fullmatch(
+                    "object/" + SHIP_DIRECTORIES[k] + r"/shared_[a-z0-9_-]{1,128}\.iff", v)
+                        for k, v in paths.items()) and len(set(paths.values())) == len(paths),
+                "Expected distinct ship templates for a passive observation")
+
+
+def inspection(job):
+    plan = job["plan"]
+    if "inspection" in plan:
+        validate_inspection(job["id"], plan)
+        return plan["inspection"]
+    require(job["id"] in CASES, "No approved inspection")
+    return CASES[job["id"]]
+
+
+def bound_slot(job):
+    inspection(job)
+    plan = job["plan"]
+    require(len(job["bindings"]) == 1, "One ordinary profile required")
+    role, slot = next(iter(job["bindings"].items()))
+    if job["id"] in OBSERVATIONS:
+        original = OBSERVATIONS[job["id"]]
+        require(slot == original["slot"] and plan["scenes"] == [original["scene"]],
+                "Changed historical profile or scene")
+    else:
+        require(slot in plan["roles"].get(role, []), "Not an approved slot")
+    require(slot in parity.POOL, "Unknown profile")
+    return slot
 
 
 def eligible(state, job, actor, attempt):
@@ -20,17 +67,15 @@ def eligible(state, job, actor, attempt):
         banner636.scope(state,job,plan)
         require(job.get("phase")=="restore" and not job.get("pending") and job.get("arm636")
                 and actor=="W3" and job["arm636"]["expires"]>state["now"], "Unarmed banner assignment")
-    require(job["id"] in CASES and plan["kind"] == "protocol" and plan["node"] is None
+    require(plan["kind"] == "protocol" and plan["node"] is None
             and not plan.get("sequence") and not plan["surface"] and (not plan["world"] or "window" in plan)
             and job["status"] == "running" and job["tester"] == actor and job["attempt"] == attempt
             and len(job["bindings"]) == 1 and not state["paused"] and job.get("checked")
             and pull_realm.healthy(state)
             and 0 <= state["now"]-job["checked_at"] < pull_realm.HEALTH_AGE,
             "Need the named, refreshed single protocol reservation")
-    slot = next(iter(job["bindings"].values()))
-    require(slot in parity.POOL and (job["id"] != "W7-636-city-banners" or slot == "beta")
-            and (job["id"] != "W3-185-redeed" or slot == "gamma")
-            and plan["scenes"] == ["tatooine"] and "profile" in state["setup"]["slots"][slot],
+    slot = bound_slot(job)
+    require("profile" in state["setup"]["slots"][slot],
             "Not the exact registered ordinary slot and scene")
     return slot
 
@@ -46,8 +91,11 @@ def operate(root, state, job, actor, attempt, data, action):
         return {"current": True}
     require(not job.get("node_started") and not job.get("driver_active"), "Single connection already spent")
     spec = dict(slot=slot, banner=job.get("arm636"), build=job["realm"]["build"], profile=state["setup"]["slots"][slot]["profile"],
-                terminal=job["id"]=="W3-185-redeed" and "shipTerminal185" in job["plan"]["resources"],
-                mode=CASES[job["id"]], generation=job["realm"]["generation"], expires=job["plan"]["expires"])
+                terminal=inspection(job) == "ship" and ("ship_terminal" if "inspection" in job["plan"]
+                         else "shipTerminal185") in job["plan"]["resources"],
+                scene=job["plan"]["scenes"][0], mode=inspection(job), generation=job["realm"]["generation"], expires=job["plan"]["expires"])
+    if "ship_templates" in job["plan"]:
+        spec["ship_templates"] = job["plan"]["ship_templates"]
     if action == "protocol-spec":
         return spec
     owner = data["owner"]
@@ -86,13 +134,13 @@ def run(board, actor, key_file, key, attempt, directory, library, *, terminal=Fa
         return call(board,actor,key_file,action,key=key,attempt=attempt,data=data)
 
     spec = board_call("protocol-spec")
-    require(not terminal or spec["terminal"], "Need the designated gamma procedure with shipTerminal185")
+    require(not terminal or spec["terminal"], "Need an approved ship terminal reservation")
     require(bool(spec["banner"])==(exchange is not None),"Use the exact approved banner procedure")
     slot = spec["slot"]
     p = Path(directory).absolute()
     require(p.resolve() == p and board not in p.parents and p != board, "Private profile directory needed")
     profiles = parity.profile_set(p,(slot,))
-    require(fingerprint(profiles[slot]) == spec["profile"] and profiles[slot]["scene"] == "tatooine",
+    require(fingerprint(profiles[slot]) == spec["profile"] and profiles[slot]["scene"] == spec["scene"],
             "Wrong registered profile")
     allowed = permission_file(p,attempt,key,spec)
     banner=None
@@ -126,6 +174,8 @@ def run(board, actor, key_file, key, attempt, directory, library, *, terminal=Fa
             peer = parity.Peer(node,folder,slot,window)
             task = dict(kind="ordinary",mode=spec["mode"],attempt=attempt,banners=allowed,terminal=terminal,fixture636=bool(banner),
                         expires=window.expires)
+            if "ship_templates" in spec:
+                task["shipTemplates"] = spec["ship_templates"]
             peer.observe(dict(root=str(client),hashes=parity.HASHES,profile=profiles[slot],task=task))
             window.guard()
             board_call("protocol-check",owner)

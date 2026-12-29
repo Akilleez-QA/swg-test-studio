@@ -1,4 +1,4 @@
-// SWG-726, GU-19.5-058. Only normalized, addressed Comm events from
+// Only normalized, addressed Comm events from
 // one already-correlated recipient and activation, in actual arrival order.
 const expected = [
   { appearance: 0x20b8d2b1, text: 'Amber one' },

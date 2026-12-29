@@ -4,7 +4,7 @@ import re
 from .fixture738 import PLAYER_SHA, private_profile, read_private, write_private
 from .pull_board import fingerprint, require, sha, verify
 
-CASE = "W7-636-city-banners"
+from .legacy import BANNER_REQUEST as CASE
 APPROVAL = dict(path="approvals/W3-636-beta-A1851.md",
                 sha256="b18b8b476d39c2071e5640a887db088368d47ccd9d4ba5396b81d3dc33a8f03f")
 

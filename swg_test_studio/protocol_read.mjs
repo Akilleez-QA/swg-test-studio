@@ -51,6 +51,8 @@ const paths = {
   jedi:'object/tangible/furniture/decorative/shared_banner_jedi.iff',
   sith:'object/tangible/furniture/decorative/shared_banner_sith.iff',
   terminal:'object/tangible/terminal/shared_terminal_character_builder.iff',
+}
+const defaultShip = {
   device:'object/intangible/ship/shared_yt2400_pcd.iff',
   hull:'object/ship/player/shared_player_yt2400.iff',
   packed:'object/tangible/ship/crafted/chassis/shared_yt2400_deed.iff',
@@ -61,7 +63,17 @@ const validPosition=o=>Array.isArray(o?.position) && o.position.length===3 && o.
 const indexed=new Set(['object','parent','baselines','transform','motion','details'])
 export function ordinary(task, actor, Index, {Reader,opcode}, sui) {
   const kinds=new Map()
-  for (const [name,path] of Object.entries(paths)) {
+  const ship = task.shipTemplates ?? defaultShip
+  if (task.shipTemplates !== undefined) {
+    need(task.mode === 'ship' && !task.terminal && ship && Object.keys(ship).length > 0)
+    for (const [kind, value] of Object.entries(ship)) {
+      need(Object.hasOwn(defaultShip,kind) && typeof value === 'string' &&
+        value.startsWith(defaultShip[kind].slice(0, defaultShip[kind].lastIndexOf('/')+1)) &&
+        /^shared_[a-z0-9_-]{1,128}\.iff$/.test(value.slice(defaultShip[kind].lastIndexOf('/')+1)))
+    }
+  }
+  for (const [name,path] of Object.entries({...paths,...ship})) {
+    if (task.shipTemplates !== undefined) need(!kinds.has(opcode(path)))
     kinds.set(path,name)
     kinds.set(opcode(path),name)
   }
@@ -227,7 +239,7 @@ export function ordinary(task, actor, Index, {Reader,opcode}, sui) {
         }
         const held=[...visible,...devices]
         for (const d of devices.filter(o=>o.template==='device')) held.push(...children(d.id))
-        result.yt_templates=held.filter(o=>['device','hull','packed','reward'].includes(o.template))
+        result[task.shipTemplates ? 'ship_templates' : 'yt_templates']=held.filter(o=>['device','hull','packed','reward'].includes(o.template))
           .slice(0,8).map(o=>({kind:o.template,tag:mark(o.id)}))
         const visibleTerminals=[...entities.values()].filter(o=>o.template==='terminal' && exact(o.id))
         const terminals=visibleTerminals.filter(near)

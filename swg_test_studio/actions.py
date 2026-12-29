@@ -10,15 +10,15 @@ BOUQUET = "object/tangible/holiday/love_day/rewards_11/shared_love_day_prop_2011
 TRADE = ("first", "second")
 DUEL = ("attacker", "target")
 CATALOG = {
-    "trade_gift": ("trade", "gift", TRADE, "SWG-738/185 single item and return"),
-    "trade_roundtrip": ("trade", "exchange", TRADE, "SWG-738/185 transfer control"),
-    "trade_cancel": ("trade", "cancel_pre_accept", TRADE, "SWG-738/185 cancellation control"),
-    "equip_return": ("equip", "equip", ("wearer",), "SWG-1087 right-hand control"),
-    "equip_occupied": ("equip", "occupied_preflight", ("wearer",), "SWG-1087 no displacement"),
-    "duel_clear": ("combat", "duel", DUEL, "SWG-859 eligibility control"),
-    "duel_strike": ("combat", "strike", DUEL, "SWG-941 ground control"),
-    "render_panel": ("graphical", "capture", ("viewer",), "SWG-726 rendered panel"),
-    "close_panel": ("graphical", "escape", ("viewer",), "SWG-784 Examine overlay"),
+    "trade_gift": ("trade", "gift", TRADE, "single item and return"),
+    "trade_roundtrip": ("trade", "exchange", TRADE, "transfer control"),
+    "trade_cancel": ("trade", "cancel_pre_accept", TRADE, "cancellation control"),
+    "equip_return": ("equip", "equip", ("wearer",), "right-hand control"),
+    "equip_occupied": ("equip", "occupied_preflight", ("wearer",), "no displacement"),
+    "duel_clear": ("combat", "duel", DUEL, "eligibility control"),
+    "duel_strike": ("combat", "strike", DUEL, "ground control"),
+    "render_panel": ("graphical", "capture", ("viewer",), "rendered panel"),
+    "close_panel": ("graphical", "escape", ("viewer",), "Examine overlay"),
 }
 SHA = re.compile("[0-9a-f]{64}")
 
@@ -38,19 +38,8 @@ def identifier(value):
 
 
 def template(clients=4):
-    example = {"schema_version": 1, "backend": "local-parity-node", "mode": "actions", "runs": [
-        {"id": "trade_test", "suite": "trade_gift", "bindings": {"first":"alpha", "second":"beta"}},
-        {"id": "duel_test", "suite": "duel_clear", "bindings": {"attacker":"alpha", "target":"beta"},
-         "depends_on": ["trade_test"]},
-        {"id": "equip_test", "suite": "equip_return", "bindings": {"wearer":"delta"}},
-        {"id": "examine_view", "suite": "render_panel", "bindings": {"viewer":"gamma"}},
-    ]}
-    if clients < 4:
-        example["runs"] = example["runs"][:2] if clients > 1 else []
-        if clients != 2:
-            slot = "gamma" if clients == 3 else "alpha"
-            example["runs"].append({"id":"equip_test", "suite":"equip_return", "bindings":{"wearer":slot}})
-    return example
+    from .capabilities import example
+    return example("actions", clients)
 
 
 def annotate(job):

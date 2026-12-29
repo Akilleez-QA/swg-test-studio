@@ -1,4 +1,4 @@
-// SWG-1185. Source registry SHA-256 -> converted buildout NetworkId.
+// Source registry SHA-256 -> converted buildout NetworkId.
 // The second layout includes the already-staged visitor and is test-only.
 const layouts = new Map([
   ['29e43bf1a7234742b968c23537eaf3ea9fb3fe49def60d1ce3f903da7aa6fe1a', '-458804213223369281'],
