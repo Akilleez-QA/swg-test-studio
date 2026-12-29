@@ -3888,15 +3888,35 @@
             && Math.abs(y-g.y)<=.25,"dearic-footing");
         return q;
     }
+    // Only for the standing birth pose, never a transfer destination.
+    private static location d1369Standing(location a,float body) throws Exception {
+        float x=a.x,z=a.z,y=getHeightAtLocation(x,z);
+        location q=new location(x,y,z,a.area);
+        d1335XYZ(q);
+        jedi501Require(y!=0 && !isBelowWater(q) && !isWaterInRect(x-1,z-1,x+1,z+1)
+            && b825Distance(q,a)<=.12,"dearic-ground");
+        location fixed=getValidLocation(q,body,q,body);
+        jedi501Require(fixed!=null && !isIdValid(fixed.cell) && q.area.equals(fixed.area)
+            && fixed.x==x && fixed.z==z && Math.abs(fixed.y-y)<=.12,"dearic-footing");
+        for(float h:new float[]{.7f,1.3f})
+            jedi501Require(!getCollidesWithObject(new location(x,y+h,z,q.area),Math.max(.65f,body)),"dearic-solid");
+        return q;
+    }
     private static void d1335Sweep(obj_id s,float radius,location a,location b,boolean before,boolean sight) throws Exception {
+        d1335Sweep(s,radius,a,b,before,sight,false);
+    }
+    private static void d1335Sweep(obj_id s,float radius,location a,location b,boolean before,boolean sight,boolean departure) throws Exception {
+        if(departure)jedi501Require(!before && !sight && s!=null && a==b && "tatooine".equals(a.area)
+            && "tatooine".equals(getCurrentSceneName()),"dearic-scope");
         d1335XYZ(a);d1335XYZ(b);
         double dx=(double)b.x-a.x,dz=(double)b.z-a.z,sq=dx*dx+dz*dz;
         jedi501Require(sq<=2.25 && Float.isFinite(radius) && radius>=0,"dearic-length");
         int count=Math.max(1,(int)Math.ceil(Math.sqrt(sq)*4));
         float body=Math.max(.6f,radius);
+        location standing=departure?d1369Standing(a,body):null;
         location prev=null;
         for(int k=0;k<=count;k++){
-            location q=d1335Ground((float)(a.x+dx*k/count),(float)(a.z+dz*k/count));
+            location q=departure?standing:d1335Ground((float)(a.x+dx*k/count),(float)(a.z+dz*k/count));
             if(k==0 || k==count)jedi501Require(b825Distance(q,k==0?a:b)<=.12,"dearic-height");
             if(prev!=null)jedi501Require(Math.abs(prev.y-q.y)<=.25,"dearic-slope");
             if(before)for(float h:new float[]{.7f,1.3f})
@@ -4012,7 +4032,7 @@
         String id=s.toString();
         java.nio.file.Path d=a766Dir(id);
         location q=d1335Pose(s,back?d1335Point(106):getLocation(s),true);
-        d1335Sweep(s,getObjectCollisionRadius(s),q,q,false,false);
+        d1335Sweep(s,getObjectCollisionRadius(s),q,q,false,false,!back);
         String raw=back?jedi501Seal(d1335Origin(d))+"|"+jedi501Seal(j745Read(d,"dearic.land"))+"|"
             +jedi501Seal(c838Record(r,"read.106.json"))+"|"+jedi501Seal(c838Record(r,"read.107.used")):
             d1335Pack(q)+"|"+getObjectCollisionRadius(s)+"|"+r.get("sha");
@@ -4097,7 +4117,7 @@
             }
             location q=d1335Receipt(dir,back,2000);
             location origin=d1335Pose(s,back?d1335Point(106):d1335Parse(d1335Origin(dir),scene),true);
-            d1335Sweep(s,getObjectCollisionRadius(s),origin,origin,false,false);
+            d1335Sweep(s,getObjectCollisionRadius(s),origin,origin,false,false,!back);
             jedi501Require(Float.compare(getObjectCollisionRadius(s),Float.parseFloat(d1335Origin(dir).split("[|]")[3]))==0,"dearic-body");
             a766Bound(s,r);
             jedi501Require(d1335Pack(q).equals(d1335Pack(d1335Receipt(dir,back,2000))),"dearic-drift");
