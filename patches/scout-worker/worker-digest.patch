@@ -1,0 +1,5 @@
+--- a/disposable/fresh826.py
++++ b/disposable/fresh826.py
+@@ -14 +14 @@
+-WORKER = "2087b5d63a6f07b7e6c60320a87588eabb6e97d2bfed7da132f8f5470b3c63b6"
++WORKER = "f27b350f2f9d777154840374365060c12849086bb9edda2ab797a7b84d0fc276"
