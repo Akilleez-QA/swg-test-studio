@@ -28,3 +28,22 @@ verified ordinary trade settlement on both sides, a durable reservation
 and original-receipt port, and the server pair and receiver checkpoints.
 Keep a missing settlement, exit or refusal unknown. This component cannot
 admit a tester, supply items, create Worlds or sign a result on its own.
+
+### Paired C766 host integration
+
+Stage bind1628.mjs, container1619.mjs, lifetime1622.mjs and resolver1627.mjs
+alongside the thirteen staged worker modules, the verified shared sync1596
+and matching fresh_input modules. Apply world1619 once to the pinned World
+source. Invoke bind1628 with the authenticated joint grant, slots and
+births, both independently scoped owners, trusted receipt port, trade
+wire and the verified raw server/client CSTB buffers and opcode function.
+The binder installs the same checked resolver for numeric and literal
+names. Missing owner data never qualifies as a valid binding.
+
+starter1617 validates the two existing signed ordinary role tickets.
+channel1617 is an embedded helper for the matching checked exchange child,
+which supplies the filesystem, hashing, validation and JSON functions.
+The two actor directories and permit lifetimes must already be bound.
+exit1619 needs the host exchange1508 and fresh_capacity modules. Use both
+independent original close sequences and the parent process status.
+Never treat process exit alone as two ordinary logouts.

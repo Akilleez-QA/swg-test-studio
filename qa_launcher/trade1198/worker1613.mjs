@@ -107,7 +107,7 @@ export function attach1613(worker,grant,lane,host){
  }
  return Object.freeze({
    ready:available,valid:available,
-   template1613:value=>typeof value==='string'?value:host.resolve(value),
+   template1613:value=>host.resolve(value),
    raw(packet){if(!stopped&&!ended&&!first){lastPacket=stamp();worker.raw(packet)}},
    receive,applied1613,
    ready1613(actor,where,source){
