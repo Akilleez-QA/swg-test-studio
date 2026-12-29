@@ -89,3 +89,22 @@ item lifetime, recipe and generation. The compatible setup must include
 context.after.combat.weapon with type, weaponValid and atmospheric.
 Neither an equipped item nor a requested command proves selection.
 Keep action responses and effects separate from this projection.
+
+### Bind an approved ordinary starter
+
+Run python3 -IB check_plan1607.py "$SHARED" "$COMPILED" "$OUT/characters.json".
+Use plan1607.resolve(shared, compiled, progression, starter_file,
+characters_file, requested, player_template) with authenticated recipe inputs.
+Only its setup fields belong in the ordinary creation plan. Road and training
+arguments require separate matching server support.
+
+starter1607.patch is a cumulative adapter for the compatible C766 operator
+with fresh_create.py, fresh_create.mjs and fresh_operator.py. Check with
+patch --dry-run -p1 at that host root before applying to an inactive copy.
+Install professions1583 there with both generated ordinary1591.json and
+characters.json. Bind the same setup in the signed requirements before
+scheduling. Provide verified owner feature bits for restricted templates.
+Include the modules and local input hashes in the host release seal.
+Use capture1607.recover on the anchored original directory and check
+verify_character against authenticated before and after measurements.
+Do not authorize play on an inventory entry or creation receipt alone.

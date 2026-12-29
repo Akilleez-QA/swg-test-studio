@@ -1,0 +1,194 @@
+--- a/fresh_create.mjs
++++ b/fresh_create.mjs
+@@ -156,13 +156,34 @@
+
+ // ClientCentralMessages.cpp (d0cd99e) uses registration order, not the
+ // constructor argument order. All are regular, non-tutorial starters.
+-function request(ticket,name,opcode) {
+-  const [template,profession,skill]=starter(ticket)
++import {starter1583} from './professions1583/packet.mjs'
++import {character1597,packet1597,confirm1597,players1607,starts1607} from './professions1583/character1597.mjs'
++function request(ticket,name,opcode,capture) {
++  const old=starter(ticket)
++  const explicit=Object.hasOwn(ticket,'starter1591')
++  let selected=old
++  if(explicit){
++    need(old===undefined && Object.keys(ticket).sort().join(',')==='expires,id,profession,recipe,starter1591,tester')
++    const players=players1607(), table1591=starts1607()
++    const {starter:v,template:file,features}=ticket.starter1591
++    need(Object.keys(ticket.starter1591).sort().join(',')==='features,starter,template')
++    need(Array.isArray(v)&&v.length===3&&v[0]===ticket.profession&&Object.hasOwn(table1591.rows,v[0]))
++    const [strClassName,firstSkill]=table1591.rows[v[0]]
++    need(v[2]===firstSkill)
++    selected=starter1583({templateName:v[0],creation:v[1],firstSkill,skills:[firstSkill],
++      selectable:true,strClassName,creationKeys:table1591.keys})
++    const row=character1597(players,file,features,selected)
++    const bytes=packet1597(players,file,features,selected,name,opcode)
++    capture({starter:selected,template:row.template,features})
++    return bytes
++  }
++  const [template,profession,skill]=selected
+   need(template===ticket.profession && /^[A-Z][a-z]{9}$/.test(name))
+   const scale=Buffer.alloc(4);scale.writeFloatLE(1)
+-  return Buffer.concat([le(14,2),le(opcode('ClientCreateCharacter')),text(''),wide(name),
++  const encoded=Buffer.concat([le(14,2),le(opcode('ClientCreateCharacter')),text(''),wide(name),
+     text(human),text(stockBirth1545(ticket)),text(''),text(''),text(profession),Buffer.of(0),
+     scale,wide(''),Buffer.of(0),text(template??'commando_1a'),text(skill)])
++  return encoded
+ }
+
+ const blocked=reason=>({status:'blocked',reason})
+@@ -195,7 +216,7 @@
+
+ // Exactly one submission per authorized owner. Never select a character.
+ export async function enroll({username,name,ticket},{exchange,GamePeer,authenticate,opcode,Reader}) {
+-  let packet,login,birth
++  let packet,login,birth,submitted1591
+   if (!valid(ticket))return blocked('expired')
+   try {
+     need(/^qa[0-9a-z]{13}$/.test(username))
+@@ -203,8 +224,9 @@
+        ['entertainer367','chronicles219'].includes(ticket.recipe)){
+       // The P13 adapter consumes the actual empty roster and permissions
+       // together. Only the case selects the Human or Sullustan preset.
++      need(!Object.hasOwn(ticket,"starter1591"))
+       birth=birth1198(ticket,name,opcode)
+-    }else packet=request(ticket,name,opcode)
++    }else packet=request(ticket,name,opcode,v=>{submitted1591=v})
+   } catch {return blocked('unsupported')}
+   try {
+     login=await exchange(target,{username},{selection:'empty'})
+@@ -296,10 +318,10 @@
+     const actor=next.characters[0]
+     if(!valid(ticket)||next.station!==login.station||next.galaxy!==login.galaxy||
+         next.characters.length!==1||actor.id!==ack.id||actor.galaxyId!==next.galaxy||
+-        actor.name!==name||actor.type!=='Normal'||actor.species!=='Human'||
+-        ![opcode(human),opcode(human.replace('/human_', '/shared_human_'))].includes(actor.template))
++        actor.name!==name||actor.type!=='Normal'||(submitted1591 ? !confirm1597(players1607()[submitted1591.template],actor,opcode) :
++          actor.species!=='Human'||![opcode(human),opcode(human.replace('/human_', '/shared_human_'))].includes(actor.template)))
+       return uncertain('roster')
+-    return {status:'created',verified:true,characterId:actor.id,created_ms:ack.at}
++    return {status:'created',verified:true,characterId:actor.id,created_ms:ack.at,...(submitted1591?{submitted1591}:{})}
+   } catch {return fail('roster')}
+   finally {login.token.fill(0)}
+ }
+--- a/fresh_create.py
++++ b/fresh_create.py
+@@ -146,7 +146,7 @@
+     require(out.stdout==b"ready","local-udp-unavailable")
+
+
+-def _invoke(library,data):
++def _invoke(library,data,*,chosen=None):
+     try:
+         lib = Path(library).resolve(strict=True)
+         require(all(hashlib.sha256((lib/name).read_bytes()).hexdigest()==h
+@@ -160,22 +160,36 @@
+         fields += ("role","tester","recipe")
+     elif t["id"] in P13 or t["id"] in ("Controller-P05-687","P20-79-HUNT","Controller-P12-617","Controller-P10-404","Controller-P06-403","Controller-P07-407", "Controller-P14-769","Controller-P16-1194","Controller-P16-1202","W1-1163"):
+         fields += ("tester","recipe")
++    if chosen is not None:fields=("profession","expires","id","recipe","tester")
+     payload = dict(username=data["username"], name=data["name"], library=str(lib),
+                    ticket={k:t[k] for k in fields})
++    if chosen is not None:payload["ticket"]["starter1591"]=chosen
+     out = subprocess.run([node,str(WORKER)],input=json.dumps(payload).encode("ascii"),
+                          stdout=subprocess.PIPE,stderr=subprocess.DEVNULL,timeout=49,
+                          env={},cwd=WORKER.parent,check=True)
+     require(0 < len(out.stdout) <= 1024, ERR)
+-    return json.loads(out.stdout.decode("ascii"))
+-
+-
+-def create(ticket, private_dir, library, *, renew=None, collisions=None):
++    response=json.loads(out.stdout.decode("ascii"))
++    if chosen is not None and response.get("status")=="created":
++        require(response.pop("submitted1591",None)==chosen,ERR)
++        data["submitted1591"]=chosen
++    return response
++
++
++def create(ticket, private_dir, library, *, renew=None, collisions=None, retain1591=None, features1597=None):
+     """One admitted attempt. Only public commitments leave the private owner directory."""
+     _ticket(ticket)
+-    return _create(ticket, private_dir, library, renew=renew, collisions=collisions)
+-
+-
+-def _create(ticket, private_dir, library, *, anchor=None, seen=(), renew=None, collisions=None):
++    chosen=None
++    plan=requirements(ticket["id"],dict(tester=ticket["tester"]))
++    if "starter1591" in plan["setup"] or "playerTemplate1597" in plan["setup"]:
++        from professions1583.bind1597 import character_binding
++        require("starter1591" in plan["setup"],ERR)
++        from professions1583.selector1591 import bound
++        require(ticket["id"] not in P13 and callable(retain1591),ERR)
++        chosen=character_binding(ticket,plan,bound(ticket,plan),features1597)
++    return _create(ticket, private_dir, library, renew=renew, collisions=collisions, chosen=chosen, retain1591=retain1591)
++
++
++def _create(ticket, private_dir, library, *, anchor=None, seen=(), renew=None, collisions=None, chosen=None, retain1591=None):
+     directory = Path(private_dir).absolute()
+     require(directory.resolve(strict=True)==directory,ERR)
+     parity.private(directory,directory=True)
+@@ -209,7 +223,7 @@
+         verify()
+         try:
+             started = int(time.time()*1000)
+-            response = _invoke(library,private)
++            response = _invoke(library,private) if chosen is None else _invoke(library,private,chosen=chosen)
+             verify()
+             if (ticket["id"]=="Controller-P13-367" and ticket.get("recipe")=="entertainer367"
+                     and ticket["tester"]=="W3" and callable(renew) and collisions==[]):
+@@ -239,6 +253,12 @@
+                         and type(response["created_ms"]) is int and response["created_ms"]<ticket["expires"]*1000
+                         and type(actor) is str and re.fullmatch("[1-9][0-9]{0,18}",actor)
+                         and 1<int(actor)<2**63,ERR)
++                if chosen is not None:
++                    require(private.get("submitted1591")==chosen,ERR)
++                    try:
++                        require(callable(retain1591) and retain1591(ticket["attempt"],actor,private["submitted1591"]["starter"],private["submitted1591"]["template"]) is True,ERR)
++                    except (OSError,ValueError):
++                        return dict(output,status="uncertain",reason="storage")
+                 profile=dict(username=username,characterId=actor,scene="tatooine")
+                 require(all("actor_"+fingerprint(["object",actor]) != row["actor"] for row in seen),ERR)
+                 _exclusive(fd,slot+".json",profile)
+--- a/fresh_operator.py
++++ b/fresh_operator.py
+@@ -281,7 +281,23 @@
+     try:
+         folder.mkdir(mode=0o700)
+         q.check(*args)
+-        if (j.get("phase1443") or j.get("phase1478")) and case=="Controller-P13-367":
++        selected1607=None
++        if {"starter1591","playerTemplate1597"}.intersection(j["spec"]["setup"]):
++            from professions1583 import capture1607
++            stage="starter-binding"
++            spec=fresh_create.requirements(case,dict(tester=j["tester"]))
++            selected1607=capture1607.binding(task_ticket,j,spec,getattr(adapter,"features1597",None))
++            stage="starter-create"
++            fd=os.open(folder,os.O_DIRECTORY|os.O_NOFOLLOW|os.O_RDONLY)
++            try:
++                require(os.path.samestat(os.fstat(fd),parity.private(folder,directory=True).lstat()),"starter-root")
++                q.check(*args)
++                birth=fresh_create.create(task_ticket,folder,lib,
++                    retain1591=capture1607.retain(fd,task_ticket,selected1607,fresh_create._exclusive),
++                    features1597=lambda *_:selected1607["features"])
++            finally:
++                os.close(fd)
++        elif (j.get("phase1443") or j.get("phase1478")) and case=="Controller-P13-367":
+             result["name_refusals"]=[]
+             birth=fresh_create.create(task_ticket,folder,lib,renew=lambda:q.check(*args),
+                 collisions=result["name_refusals"])
+@@ -296,6 +312,14 @@
+             stage="created-roster"
+             profile=parity.profile_set(folder,(slot,))[slot]
+             j=q.birth(*args,birth,profile)
++            if selected1607 is not None:
++                stage="starter-receipt"
++                fd=os.open(folder,os.O_DIRECTORY|os.O_NOFOLLOW|os.O_RDONLY)
++                try:
++                    require(os.path.samestat(os.fstat(fd),parity.private(folder,directory=True).lstat()),"starter-root")
++                    capture1607.recover(fd,task_ticket,j,profile["characterId"],fingerprint)
++                finally:
++                    os.close(fd)
+             task=_task(j)
+             stage="reserve-actor"
+             owner,guard=_admit(ctx,j,profile)
