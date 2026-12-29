@@ -121,6 +121,18 @@ def main(argv=None):
     child = commands.add_parser("review-frame", help="Review a private window-only capture offline")
     child.add_argument("--file", required=True, type=Path)
     child.add_argument("--approved-sha256", required=True, help="worker-approved digest of the exact receipt bytes")
+    child = commands.add_parser("character-options", help="List creation options from a local game source tree")
+    child.add_argument("--source", required=True, type=Path)
+    child = commands.add_parser("create-characters", help="Create and verify dedicated Stage 5 characters")
+    child.add_argument("--environment", type=Path, required=True)
+    target = child.add_mutually_exclusive_group(required=True)
+    target.add_argument("--role")
+    target.add_argument("--file", type=Path)
+    child.add_argument("--run")
+    child.add_argument("--level", type=int)
+    child.add_argument("--profession")
+    child.add_argument("--species")
+    child.add_argument("--sex", choices=("male", "female"))
     commands.add_parser("capabilities", help="List available operations and character roles offline")
     child = commands.add_parser("compose", help="Build a queue from tester-supplied JSON runs on stdin")
     pool = child.add_mutually_exclusive_group(required=True)
@@ -185,7 +197,7 @@ def main(argv=None):
     if getenv("SWG_PULL_BOARD"):
         # The board uses one already running service. The independent desktop
         # and Stage 5 lifecycle commands are outside that operational scope.
-        restricted = {None, "gui", "run", "run-selected", "run-batch", "run-queue", "record-start",
+        restricted = {None, "create-characters", "gui", "run", "run-selected", "run-batch", "run-queue", "record-start",
                       "record-stop", "docker-check", "test-servers", "register-test-server", "select-source"}
         independent_fleet = (args.command == "web-fleet" and
                              args.fleet_action in {"run", "recover", "rehearse"})
@@ -201,7 +213,7 @@ def main(argv=None):
         from .gui import launch
         launch(args.workspace, args.collection)
         return 0
-    linux_commands = ("run", "run-selected", "run-queue", "plan-batch", "run-batch", "select-source", "test-servers",
+    linux_commands = ("create-characters", "run", "run-selected", "run-queue", "plan-batch", "run-batch", "select-source", "test-servers",
                       "register-test-server", "docker-check")
     if os.name == "nt" and (args.command in linux_commands or args.command.startswith("record-") or
                             args.command == "plan" and not args.environment):
@@ -285,6 +297,12 @@ def main(argv=None):
             result = offline(args.file, args.approved_sha256)
             emit(result)
             return int(not result["passed"])
+        elif args.command == "character-options":
+            from . import characters
+            emit(characters.catalog(args.source))
+        elif args.command == "create-characters":
+            from . import characters
+            characters.provision(environment(args.environment), args.workspace, characters.requests(args), emit)
         elif args.command in ("capabilities", "compose"):
             from . import capabilities
             if args.command == "capabilities":

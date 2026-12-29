@@ -25,7 +25,10 @@ profiles. Each run has its own local ID. Here is one example of the format.
   "id": "handoff",
   "suite": "trade_gift",
   "bindings": {"first": "beta", "second": "delta"},
-  "characters": {"first": {"level": 12}, "second": {"level": 71}}
+  "characters": {
+    "first": {"level": 12, "species": "bothan", "profession": "officer", "sex": "female"},
+    "second": {"level": 71, "species": "human", "profession": "medic", "sex": "male"}
+  }
 }]
 ```
 
@@ -34,14 +37,65 @@ explicit bindings. `trade_gift` includes a return step. Its private fixture
 selects the item and requires consent, eligibility, visibility and return
 capacity. Existing action and server approvals still apply.
 
-Optional `characters` covers every role. Each accepts an integer combat
+Optional `characters` covers every role. Each accepts an integer
 `level` from 1 to 90 and/or game keys for `species` and `profession`.
 Use `character-setup` only for queues with these requirements and explicit
-bindings. It exports requests for your approved setup provider. It cannot
-change server levels. Record actual profile IDs, observed values and evidence
+bindings. It exports a preview. For actual setup use `create-characters` below. Record actual profile IDs, observed values and evidence
 digests in the private fixture's `observations`. Studio checks their consistency
 before admission. The tester verifies the underlying evidence in game.
 Keep filled fixtures private and regenerate approvals for changed drafts.
+
+## Create dedicated characters
+
+Use an isolated, prepared **Linux/WSL Stage 5** fixture. Set `server_checkout`
+in the environment JSON to the matching source tree with both `src` and
+`dsrc`. Choose an unused lower-case registry name (3–16 letters) per role
+in `bindings`, for example `{"first":"left","second":"right"}`. Inspect
+available options without connecting to the game.
+
+```sh
+python3 -m swg_test_studio character-options --source "$SERVER_CHECKOUT"
+```
+
+To create one character, choose its role and settings directly.
+
+```sh
+python3 -m swg_test_studio create-characters --environment fixture.json \
+  --role first --species twilek --sex female --profession medic --level 36
+```
+
+Alternatively, create every role from one queue entry. This command reads
+only the character requirements and role names. It never runs the suite.
+
+```sh
+python3 -m swg_test_studio create-characters --environment fixture.json \
+  --file queue.json --run handoff
+```
+
+Each role needs level, species and profession. Sex defaults to male. Use the
+listed game keys, including `force_sensitive` (alias `jedi`) and the specific
+trader specializations. Account expansion restrictions still apply. Studio
+checks the entire requested roster and the eight-registry fixture limit
+before starting. It creates one ordinary dedicated character at a time,
+checks the creation receipt, applies the profession's progression on the
+server without bonus items, logs out and verifies the saved character in a
+second session. Only a verified role emits `character_saved`. Its registry
+can be used by later Stage 5 suites. If a step fails, preserve any registries
+already created and inspect the private `protocol-driver` results. There is
+no automatic retry, deletion or overwrite.
+
+**Fixture build requirements.** Rebuild the ELF64 peer from
+`devtools/zones/protocol_driver64.cpp` and regenerate its matching
+`.build.json` with the server's driver builder. Build the fixture console
+from `devtools/zones/build_protocol_bot_console.py`. Compile
+`devtools/zones/fixtures/studio_character.java` against the matching game
+scripts and include `script/fixture/studio_character.class` in the fixture's
+`classes` overlay. Use the normal fixture startup to load the helper. The
+driver checks the console version and running helper bytes before creation.
+This command makes no deployment changes. Shared-board sessions and the Mac
+Node backend use separate identities and cannot import Stage 5 characters.
+
+## Inspect inventory and ships
 
 For a read-only `inventory_menu` run bind `holder` and add an `inspection`
 object with numeric `menu` (1–65534), `expected` (`enabled`, `disabled` or

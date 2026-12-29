@@ -376,6 +376,27 @@ def validate_binary(binary):
     return binary, build
 
 
+def character_state(project, bot, spec, apply=False):
+    """Only a confirmed new identity may be leveled, once. Poll reads only."""
+    deadline = time.monotonic() + 30
+    while True:
+        worker = settled(project, bot, timeout=30)['worker']
+        method = 'botCharacterSetup' if apply else 'botCharacterRead'
+        reply = run(['docker', 'exec', project+'-central-1', '/fixture/protocol-bot-console',
+                     '127.0.0.1', method, str(worker), bot['player'], str(bot['station']),
+                     bot['character'], spec['body'], spec['roadmap'], str(spec['level'])], timeout=15)
+        apply = False
+        fields = dict(pair.split('=', 1) for pair in reply.split())
+        if (fields.get('protocol_bot') != 'character' or fields.get('body') !=
+                'object/creature/player/'+spec['body']+'.iff' or fields.get('roadmap') != spec['roadmap']):
+            raise RuntimeError('Dedicated character setup refused or species/profession differs')
+        if fields.get('level') == str(spec['level']):
+            return fields
+        if time.monotonic() >= deadline:
+            raise RuntimeError('Requested character level did not settle')
+        time.sleep(1)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--folder', type=Path, required=True)
@@ -395,7 +416,20 @@ def main():
     parser.add_argument('--expect-family', choices=('npe_space_station', 'npe_space_dungeon'), help='assert settled public-content destination (Gamma is npe_space_dungeon)')
     parser.add_argument('--require-hosted-public-instance', action='store_true', help='require explicit complete positive-host fixture and independently current native world evidence for this saved login')
     parser.add_argument('--studio-locks', nargs=2, type=int, help=argparse.SUPPRESS)
+    parser.add_argument('--verify-registry', help=argparse.SUPPRESS)
+    parser.add_argument('--character-options', nargs=4, metavar=('LEVEL','PROFESSION','SPECIES','SEX'))
     args = parser.parse_args()
+    spec = None
+    if args.verify_registry and (args.create or not args.character_options):
+        parser.error('Registry verification is reserved for character readback')
+    if args.character_options:
+        from character_options import catalog, resolve
+        level, profession, species, sex = args.character_options
+        if (not re.fullmatch('[1-9][0-9]?',level) or args.studio_locks or args.disconnect
+                or args.clone_scene or args.stage_station or args.prepare_terminal or args.terminal
+                or args.position_terminal_only or args.require_hosted_public_instance):
+            parser.error('Character provisioning requires a separate, normal logout session')
+        spec = resolve(catalog(REPO), int(level), profession, species, sex)
     if args.studio_locks and (args.create or args.clone_scene or args.terminal or
                               args.position_terminal_only or args.require_hosted_public_instance):
         parser.error('Unsupported coordinated session')
@@ -430,6 +464,24 @@ def main():
         base = args.folder.resolve() / 'protocol-driver'
         base.mkdir(mode=0o700, exist_ok=True)
         registry = base / (args.bot + '.json')
+        if spec:
+            if not args.create and (registry.is_symlink() or not registry.is_file() or
+                    hashlib.sha256(registry.read_bytes()).hexdigest() != args.verify_registry):
+                parser.error('Character registry changed before readback')
+            if args.create and os.path.lexists(registry):
+                parser.error('Character creation requires an unused registry')
+            # Refuse incompatible overlays before allocating a permanent registry.
+            script = 'script/fixture/studio_character.class'
+            local = args.folder / 'fixture/classes' / script
+            if not local.is_file():
+                parser.error('Missing character fixture helper')
+            actual = run(['docker','exec',project+'-game-1','sha256sum',
+                          '/opt/whitengold/data/sku.0/sys.server/compiled/game/'+script], timeout=10)
+            if actual.split()[0] != hashlib.sha256(local.read_bytes()).hexdigest():
+                parser.error('Running character fixture differs from the staged helper')
+            if run(['docker','exec',project+'-central-1','/fixture/protocol-bot-console',
+                    '127.0.0.1','botCharacterVersion'], timeout=10).strip() != 'character-v1':
+                parser.error('Rebuild the isolated character fixture console')
         if registry.exists():
             bot = identity(json.loads(registry.read_text()))
         elif args.create:
@@ -442,6 +494,8 @@ def main():
             parser.error('Unknown bot; first run requires --create')
         if args.studio_locks and not (bot.get('player') and bot.get('station')):
             parser.error('Coordinated sessions require an existing registered character')
+        if spec and not args.create and (not bot.get('player') or not bot.get('station')):
+            parser.error('Readback requires a saved identity')
         if bot.get('player') and bot.get('station'):
             unloaded(project, bot)
         operation = datetime.now(timezone.utc).strftime('%Y%m%dT%H%M%S') + '-' + secrets.token_hex(3)
@@ -449,6 +503,11 @@ def main():
         folder.mkdir(mode=0o700)
         config = folder / 'driver.cfg'
         config.write_text(f"[ProtocolDriver64]\nproject={project}\naccount={bot['account']}\ncharacter={bot['character']}\nship={bot.get('ship', '')}\ncreate={'true' if args.create else 'false'}\ntimeoutSeconds=300\n")
+        if spec and args.create:
+            with config.open('a') as stream:
+                stream.write('custom=true\n')
+                for key in ('body','starter','roadmap','skill'):
+                    stream.write(key+'='+spec[key]+'\n')
         destination = '/tmp/protocol-driver-' + operation
         container = project + '-game-1'
         run(['docker', 'exec', container, 'mkdir', '-m', '700', destination])
@@ -465,9 +524,14 @@ def main():
             session = Session(project, destination + '/driver', destination + '/driver.cfg', folder / 'peer.log')
             scene = session.wait('scene_ready')
             player = scene['character']
+            if spec and args.create and [e.get('character') for e in session.events
+                    if e['event']=='created'] != [player]:
+                raise RuntimeError('No matching fresh creation receipt')
             if bot.get('player') and bot['player'] != player:
                 raise RuntimeError('Retained character identity changed')
             station = next(e['station_id'] for e in session.events if e['event'] == 'authenticated')
+            if spec and not args.create and str(bot['station']) != str(station):
+                raise RuntimeError('Retained station identity changed')
             if args.studio_locks:
                 if bot.get('player') != player or bot.get('station') != str(station):
                     raise RuntimeError('Coordinated login identity changed')
@@ -484,6 +548,14 @@ def main():
             # CmdStartScene precedes login scripts. Let their ordinary
             # initialization finish before deliberately staging a new bot.
             time.sleep(3)
+            if spec:
+                try:
+                    report['character_state'] = character_state(project, bot, spec, apply=args.create)
+                except Exception:
+                    report['peer_exit_code'] = finish_peer(session, False)
+                    unloaded(project, bot)
+                    report['fully_unloaded'] = True
+                    raise
             if args.clone_scene:
                 from protocol_clone import execute
                 report['clone_recovery'] = execute(project, bot, session, args.clone_scene)

@@ -99,7 +99,7 @@ struct Driver {
     Driver():login(0),game(0),token(0),cluster(0),listed(false),status(false),enumerated(false),creating(false),selected(false),ready(false),done(false),failed(false),ownBaselines(false),refreshLoading(false),holdArrival(false),sequence(0),expires(0),finishAt(0),loadingAt(0),actionReadyAt(0),shipStamp(0),shipStampAt(0) {}
     ~Driver() {delete game;delete login;delete token;}
     Peer *login,*game;LoginClientToken *token;uint32 cluster;NetworkId character;
-    std::string project,account,name;bool listed,status,enumerated,creating,selected,ready,done,failed,ownBaselines,refreshLoading,holdArrival;unsigned int sequence;
+    std::string project,account,name,body,starter,roadmap,skill;bool custom;bool listed,status,enumerated,creating,selected,ready,done,failed,ownBaselines,refreshLoading,holdArrival;unsigned int sequence;
     double expires,finishAt,loadingAt,actionReadyAt;std::string input,sceneFields;
     Transform shipTransform;uint32 shipStamp;double shipStampAt;
     std::map<int,SuiPageData> pages;std::map<NetworkId,std::set<unsigned int> > menus;
@@ -172,6 +172,7 @@ void Driver::receive(Peer &p,Archive::ByteStream const &bytes) {
                 if(c.m_clusterId!=cluster||Unicode::wideToNarrow(c.m_name)!=name){fail("account contains an unexpected character");return;}
                 character=c.m_networkId;++matches;
             }
+            if(custom && matches){fail("fresh character requires empty account");return;}
             if(matches>1){fail("duplicate character identity");return;}enumerated=true;event("characters","\"count\":"+quote(matches?"1":"0")+",\"character\":"+quote(character.getValueString()));
         }
         connectGame();return;
@@ -182,7 +183,8 @@ void Driver::receive(Peer &p,Archive::ByteStream const &bytes) {
         if(character.isValid()){SelectCharacter select(character);p.message(select);event("character_selected","\"character\":"+quote(character.getValueString()));}
         else {
             if(!creating||!msg.getCanCreateRegularCharacter()){fail("character creation denied");return;}
-            ClientCreateCharacter create(Unicode::narrowToWide(name),"object/creature/player/human_male.iff",1.0f,"mos_eisley","","","","combat_brawler",false,Unicode::String(),true,"smuggler_1a","combat_brawler_novice");
+            ClientCreateCharacter create(Unicode::narrowToWide(name),"object/creature/player/"+body+".iff",
+                1.0f,"mos_eisley","","","",starter,false,Unicode::String(),!custom,roadmap,skill);
             p.message(create);event("creation_requested");
         }
     } else if(envelope.isType("ClientCreateCharacterFailed")){ClientCreateCharacterFailed msg(reader);fail("creation rejected: "+msg.getErrorMessage().getCanonicalRepresentation());}
@@ -358,6 +360,13 @@ int runDriver() {
     std::string ship=ConfigFile::getKeyString("ProtocolDriver64","ship","");
     if(!ship.empty()){if(!number(ship)||ship[0]=='-')return 2;d.ship=NetworkId(ship);}
     int timeout=ConfigFile::getKeyInt("ProtocolDriver64","timeoutSeconds",300);d.creating=ConfigFile::getKeyBool("ProtocolDriver64","create",false);
+    d.custom=ConfigFile::getKeyBool("ProtocolDriver64","custom",false);
+    d.body=ConfigFile::getKeyString("ProtocolDriver64","body","human_male");
+    d.starter=ConfigFile::getKeyString("ProtocolDriver64","starter","combat_brawler");
+    d.roadmap=ConfigFile::getKeyString("ProtocolDriver64","roadmap","smuggler_1a");
+    d.skill=ConfigFile::getKeyString("ProtocolDriver64","skill","combat_brawler_novice");
+    if((d.custom && !d.creating) || !identifier(d.body) || !identifier(d.starter) ||
+       !identifier(d.roadmap) || !identifier(d.skill)) return 2;
     if(d.project.size()!=22||d.project.substr(0,14)!="swg-cold-test-"||d.project.substr(14).find_first_not_of("abcdef0123456789")!=std::string::npos || !identifier(d.account)||d.account.size()!=14||d.account.substr(0,7)!="capbot_"||d.account.substr(7).find_first_not_of("abcdef0123456789")!=std::string::npos||d.name.substr(0,3)!="Cap"||d.name.size()!=15||d.name.substr(3).find_first_not_of("abcdefghijklmnopqrstuvwxyz")!=std::string::npos||timeout<10||timeout>900){event("failure","\"reason\":\"invalid fixture identity or limits\"");return 2;}
     d.expires=seconds()+timeout;fcntl(STDIN_FILENO,F_SETFL,fcntl(STDIN_FILENO,F_GETFL)|O_NONBLOCK);
     event("started","\"project\":"+quote(d.project)+",\"account\":"+quote(d.account));d.login=new Peer(d,true,"login",45053);

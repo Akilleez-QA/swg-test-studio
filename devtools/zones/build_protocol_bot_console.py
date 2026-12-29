@@ -8,6 +8,17 @@ from test_login_recovery import main, REPO
 if __name__ == '__main__':
     source = Path(__file__).with_name('capacity_console.cpp').read_text()
     commands = '''
+    if(argc==3 && command=="botCharacterVersion"){std::cout<<"character-v1";return 0;}
+    if(argc==10 && (command=="botCharacterSetup" || command=="botCharacterRead") &&
+       number(argv[3]) && number(argv[4]) && number(argv[5]) && number(argv[9])) {
+        std::string name=argv[6],body=argv[7],road=argv[8],level=argv[9];
+        if(name.size()!=15 || name.substr(0,3)!="Cap" || name.substr(3).find_first_not_of("abcdefghijklmnopqrstuvwxyz")!=std::string::npos)return 2;
+        if(body.empty() || road.empty() || body.size()>48 || road.size()>48 || level.size()>2 ||
+           (body+road).find_first_not_of("abcdefghijklmnopqrstuvwxyz0123456789_")!=std::string::npos)return 2;
+        std::string method=command=="botCharacterSetup" ? "studioCharacterSetup" : "studioCharacterRead";
+        command="game "+std::string(argv[3])+" runScript fixture.studio_character "+method+" "+argv[4]+":"+argv[5]+":"+name+":"+body+":"+road+":"+level;
+        argc=3;valid=true;
+    }
     std::string heroicMethod;
     if(command=="botHeroicInspect")heroicMethod="inspectHeroic";
     if(command=="botHeroicEnter")heroicMethod="enter";

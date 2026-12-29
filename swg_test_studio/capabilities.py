@@ -22,7 +22,7 @@ def catalog():
     return {"suites": {name: {"roles": gameplay.lookup(name)["roles"],
                               "mode": "actions" if name in actions.CATALOG else "gameplay"}
                        for name in sorted(set(gameplay.CASES) | set(actions.CATALOG))},
-            "character_fields": ["level", "profession", "species"],
+            "character_fields": ["level", "profession", "species", "sex"],
             "protocol_inspections": ["city", "ship"]}
 
 
@@ -71,10 +71,12 @@ def attach(jobs, entries):
                     "Describe each character role separately")
             for spec in profiles.values():
                 require(isinstance(spec, dict) and spec and
-                        spec.keys() <= {"level", "profession", "species"}, "Unknown character requirement")
+                        spec.keys() <= {"level", "profession", "species", "sex"}, "Unknown character requirement")
                 if "level" in spec:
                     require(type(spec["level"]) is int and 1 <= spec["level"] <= 90,
-                            "Combat level must be an integer from 1 to 90")
+                            "Level must be an integer from 1 to 90")
+                if "sex" in spec:
+                    require(spec["sex"] in ("male", "female"), "Invalid character sex")
                 for field in ("profession", "species"):
                     if field in spec:
                         require(isinstance(spec[field], str) and re.fullmatch("[a-z][a-z0-9_]{0,63}", spec[field]),
