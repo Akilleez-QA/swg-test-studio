@@ -130,3 +130,13 @@ W8 submits the new offer prefix at the line prompt. At the separate raw
 Enter World prompt send one carriage return (0x0D) only. LF, CRLF,
 unrelated input and stale authorization stop the operation. Preserve
 all outcomes and use the same copy for managed result and collection.
+
+Apply file1267.patch to the corrected copy for the specific retired
+L1265 vendor hold. W1 can verify the full observation digest from the
+signed result with no mutation, then file that partial result once.
+
+    python3 -IB qa_launcher/file1267.py "$BOARD" check "$HASH"
+    python3 -IB qa_launcher/file1267.py "$BOARD" collect "$HASH"
+
+Stop if the check fails. Only the exact retired, logged-out, unmeasured
+vendor clearance stop qualifies. Neither command enters the game.
