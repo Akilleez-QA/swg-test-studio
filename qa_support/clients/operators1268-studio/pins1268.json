@@ -1,0 +1,12 @@
+{
+  "enabled": [
+    "Controller-P13-367",
+    "Controller-P13-219"
+  ],
+  "entertainer": "W3",
+  "maintenance": "Controller-iter28-maintenance",
+  "player_utility": "deca5b79d055e0ef1212c68b23b3a2afbd35d1d46eeb3301e586551b626ede66",
+  "auto766": "e6e9804ceec451620d6834539878d169950f86ead196c60ceb652506246b60ab",
+  "manifest": "74d0f57780be1269feb07e0605b59ea909884145920a6b3292dc7f87bc38b097",
+  "bindings": "df9f3c6eb33db1f0c907f96e555608a9f4e0efc2fb0551816a879a7240699c33"
+}
