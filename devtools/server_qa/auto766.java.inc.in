@@ -3509,18 +3509,10 @@
         obj_id[] list=getObjectsInRange(point,15f);
         jedi501Require(list!=null,why+"residency");
         for(obj_id o:list)jedi501Require(jedi501Local(o) && o.isInitialized(),why+"residency");
-        t1192Resident(list,-1182075085,"object/tangible/furniture/decorative/community_painting_2009_imp.iff",1435.23f+2048f,8.28091f,1357.68f-6144f,why);
-        t1192Resident(list,-222118713,"object/tangible/ground_spawning/area_spawner.iff",1435.87f+2048f,5f,1357.06f-6144f,why);
-        t1192Resident(list,-179272032,"object/tangible/furniture/decorative/community_painting_2009_reb.iff",1433.92f+2048f,5.52761f,1355.75f-6144f,why);
-        t1192Resident(list,1274894,"object/building/tatooine/filler_building_tatt_style01_03.iff",1433.1f+2048f,5f,1371.38f-6144f,why);
-        t1192Resident(list,1293030,"object/static/structure/tatooine/debris_tatt_pipe_widemouth.iff",1421.57f+2048f,5f,1360.04f-6144f,why);
-        t1192Resident(list,1293032,"object/static/structure/tatooine/debris_tatt_pipe_narrow_1.iff",1431.28f+2048f,5f,1352.37f-6144f,why);
-        t1192Resident(list,6076118,"object/tangible/terminal/terminal_mission_entertainer.iff",1425.98f+2048f,5f,1356.85f-6144f,why);
-        t1192Resident(list,6575464,"object/static/item/item_music_microphone_s2.iff",1425.46f+2048f,5f,1357.22f-6144f,why);
-        t1192Resident(list,9515410,"object/tangible/speaker/speaker.iff",1421.86f+2048f,5f,1358.76f-6144f,why);
-        t1192Resident(list,9515411,"object/tangible/speaker/speaker.iff",1427.68f+2048f,5f,1354.23f-6144f,why);
-        t1192Resident(list,9515412,"object/tangible/instrument/bandfill.iff",1425.38f+2048f,6.58114f,1357.34f-6144f,why);
-        t1192Resident(list,9515414,"object/static/item/item_music_microphone_s1.iff",1422.73f+2048f,5f,1353.93f-6144f,why);
+        t1192Resident(list,6076126,"object/tangible/terminal/terminal_mission_entertainer.iff",1662.5f+2048f,5f,1281.9f-6144f,why);
+        t1192Resident(list,1311844,"object/tangible/terminal/terminal_mission.iff",1659.48f+2048f,5f,1282f-6144f,why);
+        t1192Resident(list,6076128,"object/tangible/terminal/terminal_mission_artisan.iff",1657.02f+2048f,5f,1280.58f-6144f,why);
+        t1192Resident(list,-1121000001,"object/tangible/ground_spawning/patrol_spawner.iff",1662.5f+2048f,4f,1294f-6144f,why);
         return list;
     }
     // U1261. Reject only this footprint on physical failure. Authority,
@@ -3562,18 +3554,9 @@
         }
         return hit;
     }
-    // Offsets from the historical north point. Only the last five extend its disc.
-    private static float[][] u1306Lanes() {
-        return new float[][]{{0,0},{0,.375f},{.375f,0},{-.375f,0},{0,-.375f},
-            {.25f,.25f},{-.25f,.25f},{.25f,-.25f},{-.25f,-.25f},
-            {0,1},{1,1},{-1,1},{0,2},{1,2}};
-    }
+    // U1347. One Mos Eisley point. Recheck the actual landing against the plan.
     private static boolean u1306Approach(location p,location end) {
-        if(Math.hypot(p.x-end.x,p.z-end.z)<=.5)return true;
-        for(float[] d:u1306Lanes()) {
-            if(d[1]>=1 && Math.hypot(p.x-(end.x+d[0]),p.z-(end.z+d[1]))<=.5)return true;
-        }
-        return false;
+        return Math.hypot(p.x-end.x,p.z-end.z)<=.5;
     }
     private static void t367Tick(obj_id s,java.util.Map<String,String> r,String phase) throws Exception {
         if(e1162Wait(s,r,phase,jedi577Ordinary(s)))return;
@@ -3590,33 +3573,23 @@
         }
         jedi501Require("1".equals(r.get("t367.level")) && getLevel(s)==90,"terminal-level");
         String why=select?"terminal-select-":"terminal-arrive-";
-        obj_id term=obj_id.getObjId(6076118L);
-        jedi501Require(t1192Live(term) && term.getValue()==6076118L && hasObjVar(term,"buildoutObjectId")
-            && getIntObjVar(term,"buildoutObjectId")==6076118 && t367Name.equals(getTemplateName(term))
+        obj_id term=obj_id.getObjId(6076126L);
+        jedi501Require(t1192Live(term) && term.getValue()==6076126L && hasObjVar(term,"buildoutObjectId")
+            && getIntObjVar(term,"buildoutObjectId")==6076126 && t367Name.equals(getTemplateName(term))
             && "object/tangible/terminal/shared_terminal_mission_entertainer.iff".equals(getSharedObjectTemplateName(term)),why+"target");
         jedi501Require(getIntObjVar(term,"intEntertainer")==1 && !hasObjVar(term,"intBounty")
             && !hasObjVar(term,"intScout") && !hasObjVar(term,"intArtisan"),why+"specialty");
         location t=getWorldLocation(term),local=getLocation(term);
-        jedi501Require(t1192Exterior(t) && b825Distance(t,new location(3473.98f,5f,-4787.15f,"tatooine"))<.001
+        jedi501Require(t1192Exterior(t) && b825Distance(t,new location(1662.5f+2048f,5f,1281.9f-6144f,"tatooine"))<.001
             && t1192Exterior(local) && b825Distance(t,local)<.001,why+"pose");
-        location end=new location(t.x,t.y,t.z+3f,t.area);
+        location end=new location(3711.5f,t.y,1281.9f-6144f+5f,t.area);
         String[] reason=new String[1];
         if(select) {
-            String first=null;
-            for(float[] offset:u1306Lanes()) {
-                location p=new location(end.x+offset[0],end.y,end.z+offset[1],end.area);
-                jedi501Require(u1306Approach(p,end),why+"pose");
-                location q=t1192Ground(s,p,why,reason);
-                if(q!=null) {
-                    if(e1162Room(s,term,q,false,r,false)) {
-                        e1162Plan(s,r,term,q);a766Place(s,r,q);return;
-                    }
-                    reason[0]="room";
-                }
-                if(first==null)first=reason[0];
-            }
-            // Exhaustion reports only the original center's failed predicate.
-            throw new IllegalStateException(why+"center-"+first);
+            location p=end;
+            location q=t1192Ground(s,p,why,reason);
+            if(q==null)throw new IllegalStateException(why+"center-"+reason[0]);
+            jedi501Require(e1162Room(s,term,q,false,r,false),why+"center-room");
+            e1162Plan(s,r,term,q);a766Place(s,r,q);return;
         }
         jedi501Require("1".equals(r.get("move")) && actor.area.equals(t.area)
             && u1306Approach(actor,end),why+"pose");

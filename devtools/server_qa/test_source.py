@@ -36,7 +36,7 @@ class SourceTests(unittest.TestCase):
         self.assertEqual(sorted(reasons), json.loads((ROOT / "market_labels.json").read_text()))
 
     def test_terminal(self):
-        self.assertIn("getObjId(6076118L)", SOURCE)
+        self.assertIn("getObjId(6076126L)", SOURCE)
         self.assertIn("t1192Ground(s,p,why,reason)", SOURCE)
         self.assertIn("t1192Ground(s,actor,why,reason)", SOURCE)
         self.assertIn('?"W3":("chronicles219".equals(p[2])?"W8":"W7")', SOURCE)

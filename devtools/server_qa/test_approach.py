@@ -5,24 +5,22 @@ import unittest
 
 SOURCE = (Path(__file__).parent / "auto766.java.inc.in").read_text()
 class Approach(unittest.TestCase):
-    def test_disc(self):
-        body=SOURCE.split("private static float[][] u1306Lanes()",1)[1].split(";",1)[0]
-        lanes=[(float(x),3+float(z)) for x,z in re.findall(r"\{([.0-9-]+)f?,([.0-9-]+)f?\}",body)]
-        self.assertEqual(len(set(lanes)),14)
-        self.assertEqual(lanes[9:],[(0,4),(1,4),(-1,4),(0,5),(1,5)])
-        anchors=[(0,3)]+lanes[9:]
-        allowed=lambda p:any(math.dist(p,q)<=.5 for q in anchors)
-        self.assertTrue(all(map(allowed,lanes)))
-        for p in [(-1,5),(2,4),(0,5.501),(1,3),(0,0),(math.nan,4)]:
-            self.assertFalse(allowed(p))
-        for x,z in anchors:
-            self.assertLess(math.hypot(math.hypot(x,z)+.5,.5),6)
-        witnesses=re.findall(r't1192Resident\(list,[-0-9]+,"[^"]+",([\d.]+)f\+2048f,([\d.]+)f,([\d.]+)f-6144f',SOURCE)
-        self.assertEqual(len(witnesses),12)
-        for x,z in anchors:
-            for a,b,c in witnesses:
-                d=math.dist((1425.98+x,5,1356.85+z),tuple(map(float,(a,b,c))))
-                self.assertLess(d+math.hypot(.5,.5),15)
+    def test_one_board(self):
+        self.assertEqual(SOURCE.count('6076126'),4)
+        self.assertNotIn('6076118',SOURCE)
+        self.assertNotIn('u1306Lanes',SOURCE)
+        self.assertIn('new location(3711.5f,t.y,1281.9f-6144f+5f,t.area)',SOURCE)
+        self.assertLess(math.hypot(math.sqrt(26)+.5,.5),6)
+        self.assertIn('Math.hypot(p.x-end.x,p.z-end.z)<=.5',SOURCE)
+        witnesses=re.findall(r't1192Resident\(list,([-0-9]+),"[^"]+",([\d.]+)f\+2048f,([\d.]+)f,([\d.]+)f-6144f',SOURCE)
+        self.assertEqual([int(row[0]) for row in witnesses],[6076126,1311844,6076128,-1121000001])
+        for _,x,y,z in witnesses:
+            self.assertLess(math.dist((1663.5,5,1286.9),tuple(map(float,(x,y,z))))+math.hypot(.5,.5),15)
+        for key in ['getCollidesWithObject(at,radius)','hit.x==point.x && hit.z==point.z',
+                    'getCreaturesInRange(q,12f)','!aiIsAggressive(o)','getLevel(s)==90',
+                    'b825Distance(hit,p)>radius+other && b825Distance(point,p)>radius+other',
+                    'distance<(tent?4:6)','getIntObjVar(term,"intEntertainer")==1']:
+            self.assertIn(key,SOURCE)
 
     def test_guards(self):
         for key in ('else if(!canSee(target,q))return false;','jedi501Local(q.cell)','canSee(s,target) && canSee(target,s)',
