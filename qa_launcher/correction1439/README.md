@@ -1,0 +1,9 @@
+# A1439 host projection
+
+Use only in a new, independently authenticated release with the matching Nashal departure and Wayfar planet callback sources. Keep the previous host and all retired attempts unchanged. The source projection performs no admission, scheduling, setup, command or file writes.
+
+Run `python3 -B test_correction.py "$HOST_SOURCE"` here with the complete original 1423-compatible host source. The focused integration checks use synthetic evidence, a temporary directory and the original host modules. To integrate, pass `project.project` a dictionary of filename to source text for `dearic1335.py`, `exchange1176.py`, `receipts1398.py` and `wayfar1403.py`. Include all four returned sources in the new host before computing its release digest. The projector refuses repeated application or changed seams.
+
+* The W3 Nashal-only client recognizes seven additional departure failures. Its historical protocol prefix stays unchanged. The server applies the static overlap correction only at departure. Every travel, arrival and return control remains required.
+* The W2 disabled prior keeps the original case, signed admission, single request and terminal receipt. Only this channel permits three private callback records. The restricted helper validates the digest chain, signed interval, disabled sample, timer and response match before returning just the original four files. Signed static marker IDs are accepted within the server's bounds. Actor and planet IDs remain positive. A hold can predate any callback record. A hold never supplies a sample. No timer match does not establish an idle handler.
+* The actor and authoritative planet processes must share the same protected per-actor storage. The joint server input must include the matching planet callback. No actor-local fallback exists. Unknown reasons stay unknown. Neither projection establishes eligibility, a measured target, an available live marker or a successful departure.
