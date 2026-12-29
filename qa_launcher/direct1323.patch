@@ -1,0 +1,354 @@
+--- a/market946.py
++++ b/market946.py
+@@ -31,5 +31,5 @@
+     return (type(COURT_XZ) is list and len(COURT_XZ)==2 and x._numbers(COURT_XZ,range(2))
+             and _vector(center) and center[1]!=0 and center[::2]==COURT_XZ and bool(positions)
+-            and all(_vector(p) and math.dist(p,center)<=.25 for p in positions))
++            and all(_vector(p) and math.dist(p,center)<=.12 for p in positions))
+
+
+@@ -39,5 +39,5 @@
+     local,world=[row[k] for k in "xyz"],row["world_xyz"]
+     return (matches1028(row["court_xyz"],local,world,p)
+-            and all(math.dist(p,v)<=.25 for v in (local,world)))
++            and all(math.dist(p,v)<=.12 for v in (local,world)))
+
+
+@@ -72,5 +72,5 @@
+             and type(s["interval_ms"]) is int and s["interval_ms"]>=15000 and s["pending"]==0
+             and all(cov[k] is True for k in SITES|{"west"})
+-            and type(cov["simultaneous_ms"]) is int and 0<cov["simultaneous_ms"]<=s["interval_ms"]
++            and type(cov["simultaneous_ms"]) is int and 15000<=cov["simultaneous_ms"]==s["interval_ms"]
+             and len(cov["witnesses"])==len(SITES)
+             and {v["region"] for v in cov["witnesses"]}==SITES
+@@ -108,9 +108,5 @@
+                 and obs["generation"] not in x._MARKET_PAST
+                 and _position(obs["stand"],obs["arrival"])
+-                and len(obs["frames"])==9 and all(f["index"]==i and f["sent"] is True
+-                    and f["op"]==("walk" if i<9 else "stop") and x._hex(f["reply"])
+-                    and _vector(f["at"]) and math.dist(f["at"][::2],point1268(i))<=.12
+-                    for i,f in enumerate(obs["frames"],1))
+-                and obs["frames"][-1]["at"]==obs["stand"] and _vector(obs["done"])
++                and obs["frames"]==[] and _vector(obs["done"])
+                 and math.dist(obs["done"],obs["stand"])<=.12 and x._hex(obs["done_sha"])
+                 and _baseline(obs["survey"]))
+@@ -120,14 +116,14 @@
+
+ def point1268(n):
+-    return [-6131-1.375*min(n,8),1860+.25*min(n,8)]
++    return [-6142,1862]
+
+
+ def ready1268(row,n):
+-    require(type(n) is int and 0<=n<=10 and type(row["index"]) is int and row["index"]==n
++    require(type(n) is int and n in (0,1) and type(row["index"]) is int and row["index"]==n
+             and set(row)==x._ENVELOPE|set("scene parent x y z cell posture world_xyz cleared court_xyz index action next_xyz".split())
+             and row["recipe"]=="market769" and row["status"]=="ready" and row["scene"]=="tatooine"
+             and row["generation"] not in x._MARKET_PAST and row["parent"]==row["cell"]=="0"
+             and type(row["posture"]) is int and row["posture"]==0 and row["cleared"] is True
+-            and row["action"]==("walk" if n<8 else ("stop","survey","done")[n-8]),ERR)
++            and row["action"]==("survey","done")[n],ERR)
+     pos=[row[k] for k in "xyz"]
+     world=row["world_xyz"]
+@@ -135,10 +131,5 @@
+             and all(math.dist(p[::2],point1268(n))<=.12 for p in (pos,world)),ERR)
+     dest=row["next_xyz"]
+-    if n<=8:
+-        require(row["court_xyz"] is None and _vector(dest) and
+-                (dest==pos if n==8 else dest[::2]==point1268(n+1) and 0<math.dist(dest,pos)<=1.5),ERR)
+-    else:
+-        require(dest is None and matches1028(row["court_xyz"],pos,world)
+-                and math.dist(pos,row["court_xyz"])<=.12,ERR)
++    require(dest is None and matches1028(row["court_xyz"],pos,world),ERR)
+     return pos
+
+@@ -150,9 +141,7 @@
+             and row["observed_ms"]>prev["observed_ms"],ERR)
+     before=[prev[k] for k in "xyz"]
+-    if n<=9:
+-        require(math.dist(at,prev["next_xyz"])<=.12 and math.dist(at,before)<=1.5,ERR)
+-    else:
+-        require(row["court_xyz"]==prev["court_xyz"] and math.dist(at,before)<=.12
+-                and row["observed_ms"]-prev["observed_ms"]>=15000,ERR)
++    require(row["court_xyz"]==prev["court_xyz"] and math.dist(at,before)<=.12
++            and math.dist(row["world_xyz"],prev["world_xyz"])<=.12
++            and row["observed_ms"]-prev["observed_ms"]>=15000,ERR)
+     return at
+
+@@ -199,5 +188,5 @@
+                 and all(setup[k]==task[k] for k in ("attempt","generation"))
+                 and fingerprint(["object",setup["actor"]])==task["actor_binding"],ERR)
+-        out.update(setup_sha=exchange.setup_sha,issue="market-approach",frames=[])
++        out.update(setup_sha=exchange.setup_sha,issue="market-arrival",frames=[])
+         current=setup
+         at=ready1268(current,0)
+@@ -210,18 +199,11 @@
+         require(set(status)=={"ready","position"} and _vector(status["position"])
+                 and math.dist(status["position"],at)<=.12,ERR)
+-        for n in range(1,10):
+-            op=current["action"]
+-            ack=step(op,index=n,position=at,target=current["next_xyz"])
+-            require(ack==dict(sent=True,index=n),ERR)
+-            out["frames"].append(dict(index=n,op=op,sent=True))
+-            row=exchange.feedback1268(n)
+-            at=transition1268(current,row)
+-            out["frames"][-1].update(at=at,reply=exchange._last[-1])
+-            current=row
+         out.update(stand=at,issue="market-report",arrival={k:current[k] for k in ("court_xyz","x","y","z","world_xyz")})
+         require(step("stand",position=at)==dict(stopped=True),ERR)
+         survey=_project(step)
+         out["survey"]=survey
+-        final=exchange.feedback1268(10)
++        require(survey["stand"]==at and _baseline(survey),ERR)
++        guard()
++        final=exchange.feedback1268(1)
+         out["done"]=transition1268(current,final)
+         out["done_sha"]=exchange._last[-1]
+--- a/approach1268.py
++++ b/approach1268.py
+@@ -1,3 +1,3 @@
+-"""W7 only. One real position feedback after each sent frame or final survey."""
++"""W7 only. One real position feedback after the complete stationary survey."""
+ def channel1268(inner,stamp,identity,op,permit,proof,prior,arm,serial,last,read,incoming,publish):
+     import os,hashlib
+@@ -8,5 +8,5 @@
+     fields=permit.split("|")
+     need(fields[:3]==["A766","W7","market769"] and len(fields)==12 and op in ("arm","poll")
+-         and type(serial) is int and 1<=serial<=10 and type(last) is list and len(last)==serial-1)
++         and type(serial) is int and serial==1 and type(last) is list and len(last)==serial-1)
+     fixed={"creation.proof":proof,"request.permit":permit,"setup.used":permit,"setup.json":prior}
+     def make(n,digest):
+--- a/fresh_exchange.py
++++ b/fresh_exchange.py
+@@ -120,6 +120,5 @@
+ # m946Market reuses the C838 exterior, stationary and occupancy checks.
+ _MARKET_HOLDS = frozenset("""
+-market-apron market-index market-residency market-geometry market-bind market-cold market-collision market-court market-height market-order market-position market-query market-segment market-sight market-slope market-start market-stop market-survey market-unresolved
+-market-scope market-footing market-arrival cache-busy cache-ground cache-spent
++market-arrival-cold market-bind market-collision market-early market-footing market-height market-motion market-order market-position market-query market-radius market-residency market-scope market-site-cold market-sphere market-start market-survey market-unresolved cache-busy cache-ground cache-spent
+ cache-unknown cache-occupied cache-unresolved cache-blocked cache-dry pose
+ """.split()) | frozenset(
+@@ -315,5 +314,5 @@
+               and ((phase=="setup" and op in ("begin","poll") and serial==0
+               and prior is None and arm is None and last is None) or
+-              (phase=="approach" and op in ("arm","poll") and binding and 1<=serial<=10)))
++              (phase=="approach" and op in ("arm","poll") and binding and serial==1)))
+     else:
+         _need(phase in ("setup","cast","bonus","read"))
+@@ -900,5 +899,5 @@
+                 if self._phase == "read":
+                     self._end = min(self._ticket["expires"] * 1000, r["observed_ms"] + 900000)
+-                if r["recipe"]=="market769" and r["action"]=="walk":
++                if r["recipe"]=="market769" and r["action"]=="survey":
+                     self._phase="approach"
+                     self._last=[]
+@@ -920,5 +919,5 @@
+         with self._lock:
+             _check(self._phase=="approach" and self._ticket["recipe"]=="market769"
+-                   and type(n) is int and n==self._serial+1<=10)
++                   and type(n) is int and n==self._serial+1==1)
+             self._serial=n
+             self._phase=None
+--- a/market769.mjs
++++ b/market769.mjs
+@@ -96,5 +96,5 @@
+   const witnesses=[],coverage=Object.fromEntries(sites.map(k=>[k,false]))
+   let scene,owner,stand,wirePose,start,ended=false,issue=null,ms=0,overlap=null,pointCount=0
+-  let together=0,open=0,unresolved=false
++  let gap=false,together=0,open=0,unresolved=false
+   function elapsed(){
+     const t=now()-start
+@@ -127,5 +127,5 @@
+       const [region,,anchors]=o.template??[]
+       if(anchors){
+-        if(!live(o)||!samples.has(o)||!near(o.position,anchors)||region==='east'&&side(o.position)!=='east')continue
++        if(!live(o)||!samples.has(o)||!near(o.position,anchors)||side(o.position)!==(region==='east'?'east':'west'))continue
+         sitesNow.add(region)
+         if(!coverage[region])witnesses.push({region,at_ms:ms,xyz:[...o.position]})
+@@ -177,5 +177,5 @@
+       peaks[k]={at_ms:ms,aliases:[...present[k]]}
+     if(sitesNow.size===sites.length)overlap??=ms
+-    else if(overlap!==null){together+=ms-overlap;overlap=null}
++    else {gap=true;if(overlap!==null){together+=ms-overlap;overlap=null}}
+   }
+   function receive(_packet,e){
+@@ -209,5 +209,18 @@
+     if(was||relevant.has(id))update(e.position?id:null)
+   }
+-  function begin(view,xyz,landing){
++  function covered(){
++    if(ended||issue||start!==undefined||scene!=='terrain/tatooine.trn')return false
++    const found=new Set()
++    for(const id of relevant){
++      const o=index.get(id)
++      if(!o||!live(o)||!samples.has(o)||!o.template)continue
++      const [region,,anchors]=o.template
++      if(anchors){
++        if(near(o.position,anchors)&&side(o.position)===(region==='east'?'east':'west'))found.add(region)
++      }else if(within(o.position)&&side(o.position)==='east'&&identity(o)==='candidate')found.add('east')
++    }
++    return sites.every(k=>found.has(k))
++  }
++  function begin(view,xyz){
+     if(ended||start!==undefined)return false
+     start=now()
+@@ -219,5 +232,5 @@
+     const pose=index.get(actor)?.position
+     const matches=q=>vector(q)&&vector(pose)&&Math.hypot(...pose.map((v,i)=>v-q[i]))<=.12
+-    if(!matches(xyz)&&!(vector(landing)&&Math.hypot(landing[0]+6131,landing[2]-1860)<=.12&&matches(landing))){
++    if(!matches(xyz)){
+       stop('market-observer');return false
+     }
+@@ -233,5 +246,5 @@
+     const missing=sites.find(k=>!coverage[k])
+     const reason=issue??(!ended?'market-open':ms<=0?'market-interval':temporary?'market-temporary':
+-      missing?'market-missing-'+missing:!together?'market-overlap':open?'market-loading':
++      missing?'market-missing-'+missing:gap||!together?'market-overlap':open?'market-loading':
+       unknown?'market-identity':null)
+     const out={measured:!reason,issue:reason,interval_ms:start===undefined?null:ms,stand:stand??null,
+@@ -252,8 +265,8 @@
+     if(!ended){
+       if(start===undefined)stop('market-no-stand')
+-      else{elapsed();stop(null)}
++      else{elapsed();if(!stationary())stop('market-observer');else{update(null);if(!ended)stop(null)}}
+     }
+     return report()
+   }
+-  return Object.freeze({receive,begin,end,report})
+-}
++  return Object.freeze({receive,begin,end,report,covered})
++}
+--- a/market_peer946.mjs
++++ b/market_peer946.mjs
+@@ -1,6 +1,7 @@
+ // C946. The ordinary worker owns the peer, clocks and normal leave. Only
+ // the authenticated host may start the interval, after matching the local
+-// ready point against the one W4 receipt. Only the eight approved walk frames and stop precede the interval.
+-import {site,near,approach} from './walk1268.mjs'
++// ready point against the one W4 receipt. No motion commands.
++const near=(p,q)=>vector(p)&&vector(q)&&Math.hypot(...p.map((v,i)=>v-q[i]))<=.12
++const site=p=>vector(p)&&Math.hypot(p[0]+6142,p[2]-1862)<=.12
+ import {createHash} from 'node:crypto'
+ import {market769,court946 as court} from './market769.mjs'
+@@ -37,9 +38,9 @@
+   const sui=['SuiCreatePageMessage','SuiUpdatePageMessage'].map(k=>reader.opcode(k))
+   let owner=observe541(actor,false,edition,true)
+-  let walk,landing,wirePose
++  let landing,wirePose
+   let loads=0,first,placed,center,present=false,retired=false,bound=false,phase
+   let fault,closed=false,approved,started=false,wake,encoded,hash,index=0
+   const current=()=>!closed&&Date.now()<expires
+-  const initial=()=>current()&&loads===1&&!started&&!approved&&!walk?.index&&vector(first)&&!site(first,0)
++  const initial=()=>current()&&loads===1&&!started&&!approved&&vector(first)&&!site(first,0)
+   function block(reason){
+     fault??=reason
+@@ -59,5 +60,5 @@
+        s.exterior&&s.parent==='0'&&s.combat===false&&s.piloting===false&&
+        s.posture===0&&vector(s.position)){
+-      if(walk?.index){
++      if(approved){
+         if(approved&&!same(s.position,wirePose))return
+         return approved??s.position
+@@ -104,8 +105,6 @@
+       if(e?.type==='page'||e?.type==='pageClose')pages.receive(e,true)
+       if(e?.type?.startsWith('npc'))return block('market-conversation')
+-      if(e?.id===actor&&walk?.index&&['transform','motion'].includes(e.type)){
++      if(e?.id===actor&&approved&&['transform','motion'].includes(e.type)){
+         if(!vector(e.position)||e.parent!==undefined&&e.parent!=='0'||approved&&!same(e.position,approved))return block('market-correction')
+-        walk.correction(e.position)
+-        if(!walk.valid())return block('market-correction')
+       }
+       owner.receive(packet)
+@@ -128,7 +127,7 @@
+   }
+   function bind(bus){
+-    need(!bound&&!placed&&phase==='ready'&&loads>0&&!walk?.index)
++    need(!bound&&!placed&&phase==='ready'&&loads>0)
+     bound=true
+-    walk=approach(bus,()=>!!position()&&!approved&&!started)
++
+   }
+   const boarding=()=>retired&&initial()
+@@ -141,5 +140,5 @@
+   async function advance(data){
+     const op=data.op
+-    if(!['walk','stop','stand'].includes(op))need(Object.keys(data).length===1)
++    if(op!=='stand')need(Object.keys(data).length===1)
+     need(arguments.length===1&&current())
+     if(op==='part'){need(encoded);return part()}
+@@ -148,16 +147,11 @@
+     const p=position()
+     if(op==='status'){
+-      if(!p)return {ready:false}
+-      need(!landing&&!walk.index);landing=p
++      if(!p||!project.covered())return {ready:false}
++      need(!landing);landing=p
+       return {ready:true,position:[...p]}
+     }
+-    if(op==='walk'||op==='stop'){
+-      need(landing&&p&&(walk.index||near(data.position,landing)&&near(p,landing)))
+-      return walk.frame(data)
+-    }
+     if(op==='stand'){
+-      need(Object.keys(data).sort().join(',')==='op,position'&&!approved&&p&&walk.stopped&&
+-        site(data.position,8)&&court(data.position)&&walk.accepts(data.position))
+-      need(near(p,data.position)||near(p,landing))
++      need(Object.keys(data).sort().join(',')==='op,position'&&!approved&&p&&landing&&
++        site(data.position)&&court(data.position)&&near(p,data.position)&&same(p,landing))
+       wirePose=[...p]
+       approved=[...data.position]
+@@ -166,5 +160,5 @@
+     need(op==='survey'&&approved&&same(p,approved))
+     started=true
+-    if(!project.begin('court',p,landing))block('market-observer')
++    if(!project.begin('court',p))block('market-observer')
+     const from=performance.now()
+     // Never poll or issue a clock or movement command here. The socket
+--- a/ordinary_worker727.mjs
++++ b/ordinary_worker727.mjs
+@@ -118,5 +118,5 @@
+   }
+   if(game.market){
+-    check(samples===2&&data&&['status','walk','stop','stand','survey','part'].includes(data.op))
++    check(samples===2&&data&&['status','stand','survey','part'].includes(data.op))
+     return game.advance(data)
+   }
+--- a/tests/test_market769.mjs
++++ b/tests/test_market769.mjs
+@@ -127,5 +127,5 @@
+ test('stand, same observer lifetime, epoch and capacity are bounded, with no controls',()=>{
+   const g=survey();assert.equal(g.obs.begin('court',[-6111,22,1855]),false)
+-  assert.deepEqual(Object.keys(g.obs),['receive','begin','end','report'])
++  assert.deepEqual(Object.keys(g.obs),['receive','begin','end','report','covered'])
+   for(const [change,issue] of [
+     [f=>f.motion(actor,-6144,1),'market-observer'],
+@@ -181,2 +181,10 @@
+   assert.equal(f.end().issue,'market-observer')
+ })
++test('lost west coverage blocks a 15 second result even when restored in the same millisecond',()=>{
++  const f=survey()
++  f.west();f.east();assert.equal(f.obs.covered(),false)
++  f.produce();assert.equal(f.obs.covered(),true)
++  f.begin();f.tick(10000);f.drop('-10003');f.produce();f.tick(6000)
++  const s=f.end()
++  assert.equal(s.measured,false);assert.equal(s.issue,'market-overlap')
++})
+--- /dev/null
++++ b/test_direct1323.py
+@@ -0,0 +1,16 @@
++import unittest,math
++from market946 import ready1268,transition1268
++class Direct(unittest.TestCase):
++ def test_endpoint(self):
++    p=[-6142,24,1862]
++    r=dict(index=0,x=p[0],y=p[1],z=p[2],action='survey',world_xyz=p,court_xyz=p,
++        observed_ms=5,next_xyz=None,recipe='market769',actor='12345',request_sha='a'*64,nonce='c'*32,
++        attempt='d'*32,generation='b'*64,status='ready',scene='tatooine',parent='0',cell='0',posture=0,cleared=True)
++    self.assertEqual(ready1268(r,0),p)
++    done=dict(r,index=1,observed_ms=15005,action='done')
++    self.assertEqual(transition1268(r,done),p)
++    for bad in [dict(x=-6131),dict(action='walk'),dict(next_xyz=p),dict(y=math.nan),dict(posture=1),
++                dict(parent='9'),dict(cleared=False),dict(world_xyz=[-6142,24.13,1862])]:
++        self.assertRaises(ValueError,ready1268,dict(r,**bad),0)
++    for bad in [dict(index=2),dict(observed_ms=15004),dict(actor='444'),dict(generation='c'*64),dict(action='stop')]:
++        self.assertRaises(ValueError,transition1268,r,dict(done,**bad))
