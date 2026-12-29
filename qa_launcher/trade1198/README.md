@@ -95,3 +95,18 @@ Keep the two signed ordinary role tickets in the supervisor. Publish both
 original permits before login. Confirm setup consumption and both clearances
 before pair authorization. Require the two issued server receipts after
 authorization and before any offer. These modules do not authorize a release.
+
+### Paired startup
+
+Stage the startup adapter with the existing builder. Supply the compatible
+signed operator modules and original World inputs described above. The parent
+must call Protected.begin once after both foreground approvals. Supply a
+guard.checked(current_job) using the original claim verifier inside the
+current transaction. Bind both measured roots once with Protected.bind.
+The owner must verify the original process, live approvals, stock controls
+and inventory convergence independently. Never expose these calls to an
+untrusted transport. No CLI or live permission is included here.
+
+Run node check1656.mjs in the staged operator alongside its dependencies.
+The offline selection and close checks never connect a client. A close
+message alone cannot certify process termination.

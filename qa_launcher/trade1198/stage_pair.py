@@ -10,7 +10,7 @@ def stage(directory, *, generation, build):
     source = Path(__file__).resolve().parent
     root = Path(directory)
     root.mkdir(mode=0o700)
-    for name in ("roots1650", "port1640", "host1627", "bind1628", "lifetime1622", "container1619", "resolver1627",
+    for name in ("startup1656", "roots1650", "port1640", "host1627", "bind1628", "lifetime1622", "container1619", "resolver1627",
                  "pair1574", "setup1594", "host1504", "buses1574", "joint1590", "ordinary1617",
                  "lifecycle1621", "out1615", "prefix1613", "inventory1613", "worker1613", "transcript1198", "receipt1198"):
         module = name + ".mjs"
@@ -34,3 +34,5 @@ def stage(directory, *, generation, build):
             out.write(text.replace('@GENERATION@', generation).replace('@BUILD@', build).encode())
     with (root / 'entry1647.py').open("xb") as out:
         out.write((source / 'entry1647.py').read_bytes())
+    with (root / 'protected1656.py').open("xb") as out:
+        out.write((source / 'protected1656.py').read_bytes())
