@@ -1106,9 +1106,11 @@ sample = observe_connected(peer, subject, grant, workers=enumerate_workers,
   Any uncertain outcome requires operator reconciliation.
 * `Connected` includes the actual body template, primary roadmap, level,
   stored last-login value and worker lifetime. Compare against a previous
-  trusted lifetime when continuity matters. Two matching samples cannot
-  establish uninterrupted transfer history. A requirement for continuous
-  exclusion needs an independent transfer fence or epoch.
+  trusted lifetime when continuity matters. During handoff the destination
+  can change before the old worker clears its attached client and cached
+  authority. Even two matching reads cannot exclude that interval or
+  establish prior transfer history. Reject any known transfer or conflict.
+  The sample alone cannot certify that a migration is absent.
 * Exterior samples include XYZ and yaw in radians. Speed is unknown when
   native zero could also mean a missing controller. Contained subjects
   return no ground pose. Use `movement_pose(sample, actor, scene, sequence,
