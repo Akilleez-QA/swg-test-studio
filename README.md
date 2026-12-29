@@ -993,3 +993,55 @@ their own server acceptance history; they were not all rerun for this milestone.
 Human recording, general movement, other terminal compilers and larger
 recording rosters remain open. Stage 8 acceptance remains owned by the SWG server project
 and is not changed by this application.
+
+### Configure an existing registered tester character
+
+Use `swg_test_studio.shared_character` from the protected operator host with
+`loginRegistered` in `disposable/fresh_create.mjs`. This path requires an existing
+ordinary character. It never creates, substitutes or logs in a replacement.
+The separate isolated fixture tooling keeps its own restrictions.
+
+* Use the authenticated roster and the connected World's first scene, level and
+  roadmap to construct `Registered`. Keep that original object through verification.
+  Resolve `Settings` against the matching server source root with `resolve`.
+  Omitted level preserves the original level. Higher levels include normal
+  primary progression, XP and working skill updates without roadmap rewards.
+  Sex, species and primary profession (including specific Trader paths) constrain
+  selection. Incompatible bodies, a primary switch and downward respec are
+  unsupported. A supplemental profession grants missing skills through the named
+  skill or the entire selected tree. Supply an explicit faction for GCW rank.
+  Existing opposing allegiance is rejected. Inventory templates are minimum
+  direct object counts, including repeated entries. No extra objects are removed.
+* Render `studio_shared_character.java` with `render` using RSA public SPKI DER
+  (2048–4096 bits), an immutable installation digest and a private persistent
+  directory shared by all authorities. Compile with Java 11 against the matching
+  server classes. The sole output is `script/test/studio_shared_character.class`.
+  The operator needs the stock ServerConsole executable and the same private
+  directory (0700, files 0600, no links). Keep the signing key and issuance
+  decisions outside the game. Never place private inputs in a release.
+* Use separate baseline, apply and verify permits. For each, resolve a fresh
+  `Scope` with a random 256-bit use ID and current server worker. The assignment
+  digest must commit to the authenticated operator, tester, role, slot, profile,
+  grant, attempt, instance, current generation, exact settings and allowed changes.
+  The session commitment binds the actual connected lifetime. Independently
+  check ownership, eligibility, conflicts, holds, settings and expiry at both
+  issuer and operator. Keep the protected reservation through confirmation.
+* Call `envelope`, then `challenge(console, payload, current)`. Have the external
+  operator call `sign` with the same typed inputs, prior Observation or None,
+  challenged bytes, atomic off-game `authorize_once` and a SHA256withRSA signer.
+  Call `execute(directory, console, challenged, signature, current)` in the
+  protected local peer. The current callback checks the exact authorized bytes
+  including the challenge when present. Only the opaque use ID reaches the
+  console. Require trusted console transport and trusted game processes.
+  Restrictive modes cannot isolate privileged processes sharing a UID.
+* Skip apply when baseline is satisfied. Otherwise use the original baseline
+  Observation for apply on the same connection. After ordinary logout and
+  confirmed exit, independently authorize a second login using the saved level
+  and original roadmap. Pass the satisfied Observation to verify on the new
+  session. Require both World and helper readback. A digest covers actual
+  skill membership and inventory counts. It is not an item list.
+* Cancellation must use `withdraw` with the same worker and scope. Invalidate
+  pending requests before releasing authority. A spent record alone cannot
+  confirm effects. On any ambiguous outcome retain the reservation for
+  reconciliation. Do not retry, resume or delete spent records. Game mutations
+  can partially succeed. Removing the helper cannot reverse them.
