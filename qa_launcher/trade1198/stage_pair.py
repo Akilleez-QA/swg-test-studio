@@ -1,0 +1,26 @@
+"""Stage an inert worker for the trusted release builder. No admission or signing."""
+import re
+from pathlib import Path
+
+
+def stage(directory, *, generation, build):
+    if (generation == build or not all(type(x) is str and re.fullmatch("[0-9a-f]{64}", x)
+                                       and int(x, 16) for x in (generation, build))):
+        raise ValueError("pair-release-binding")
+    source = Path(__file__).resolve().parent
+    root = Path(directory)
+    root.mkdir(mode=0o700)
+    for name in ("pair1574", "setup1594", "host1504", "buses1574", "joint1590", "ordinary1617",
+                 "prefix1613", "inventory1613", "worker1613", "transcript1198", "receipt1198"):
+        module = name + ".mjs"
+        if name in ("pair1574", "setup1594"):
+            text = (source / (module + ".in")).read_text(encoding="utf8")
+            for key, binding in (("@GENERATION@", generation), ("@BUILD@", build)):
+                if text.count(key) != 1:
+                    raise ValueError("pair-source-pin")
+                text = text.replace(key, binding)
+            data = text.encode("utf8")
+        else:
+            data = (source / module).read_bytes()
+        with (root / module).open("xb") as out:
+            out.write(data)

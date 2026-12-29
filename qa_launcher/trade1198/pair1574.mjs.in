@@ -1,0 +1,183 @@
+// Offline composition for two already admitted ordinary Worlds. No entry, signing,
+// credential handling, raw transport, file operations or authority implementation.
+import {isDeepStrictEqual as same} from 'node:util'
+import {host1504} from './host1504.mjs'
+const generation='@GENERATION@'
+const build='@BUILD@'
+const roles=['a','b'], names={a:'actor',b:'partner'}, other=r=>r==='a'?'b':'a'
+const barriers=new Map([[6,'a'],[7,'b'],[20,'a'],[21,'b'],[24,'a'],[25,'b']])
+const sends=new Map([[1,'a/request'],[3,'b/join'],[8,'a/offer'],[10,'a/offer'],[12,'a/offer'],
+ [14,'a/accept'],[16,'b/accept'],[22,'a/verify'],[26,'b/verify']])
+const live=x=>x?.present===true&&x.ready===true&&x.visible!==false&&Number.isSafeInteger(x.life)&&x.life>0
+const ground=x=>live(x)&&x.parent==='0'&&Array.isArray(x.position)&&x.position.length===3&&x.position.every(Number.isFinite)
+const clone=structuredClone
+export async function pair1574(grant,lanes,port,{tradePacket,tradeEvent,tradeFlow}){
+ const g=clone(grant),records={},roots={},off=[],queue=[],seq={a:0,b:0},ends=new Set()
+ let bad=null,pending=null,stop=false,ordinal=0,step=0,at=g.openedAt,issued,first,final,host
+ const need=(ok,tag)=>{if(!ok){bad??=tag;throw Error(bad)}}
+ const now=()=>{const t=port.now();need(Number.isSafeInteger(t)&&t>=at&&t<g.expiresAt,'clock');return at=t}
+ const guard=()=>{need(!bad&&!stop&&port.current(g.attempt)===true,'binding');now()}
+ const lane=r=>lanes[names[r]]
+ function pose(r){
+   const v=lane(r).view(), x=g[r], y=g[other(r)]
+   need(v?.attempt===g.attempt&&v.generation===generation&&v.actor===x.actor&&v.session===x.session&&
+     v.ordinary===true&&v.current===true&&v.scene==='tatooine'&&v.clear===true&&
+     typeof v.peer==='string'&&v.peer.length&&Number.isSafeInteger(v.epoch)&&v.epoch>0,'owner')
+   const a=v.index.get(x.actor),b=v.index.get(y.actor),bag=v.index.get(x.bag)
+   need(ground(a)&&ground(b)&&Math.hypot(...a.position.map((n,i)=>n-b.position[i]))<=6,'range')
+   need(live(bag)&&bag.parent===x.actor&&Number.isInteger(bag.arrangement)&&bag.arrangement>=0&&
+     bag.template==='object/tangible/inventory/shared_character_inventory.iff','inventory')
+   const root=[v.peer,v.epoch,a.life,b.life,bag.life]
+   roots[r]??=root
+   need(same(roots[r],root),'lifetime')
+   return v
+ }
+ function current(){
+   guard()
+   const v={a:pose('a'),b:pose('b')}
+   need(v.a.peer!==v.b.peer,'peer-alias')
+   return v
+ }
+ function held(v){
+   need(issued&&v.a.complete===true&&v.b.complete===true,'inventory-incomplete')
+   for(const [i,id] of issued.ids.entries()){
+     const a=v.a.index.get(id),b=v.b.index.get(id)
+     need(live(a)&&a.parent===g.a.bag&&a.arrangement===-1&&a.life===issued.life[i]&&
+       (!b||b.parent!==g.b.bag&&b.parent!==g.b.actor),'item-custody')
+   }
+   need(port.held(clone(issued.ids))===true,'stock-held')
+ }
+ function receive(role,packet){
+   if(stop||bad)return
+   try{
+     const e=tradeEvent(packet)
+     if(!e)return
+     guard()
+     need(issued&&step>=1&&step<=29&&queue.length<29&&!ends.has(role),'unexpected-trade')
+     need(!['money','remove','abort','deny','offerFailed','unaccept','busy','denied','unreachable'].includes(e.kind),'conflicting-trade')
+     if(e.actor!==undefined)need(e.actor===g[role].actor,'wrong-owner')
+     if(e.partner!==undefined)need(e.partner===g[other(role)].actor,'wrong-peer')
+     if(e.kind==='complete')ends.add(role)
+     const t=now()
+     queue.push({role,...e,at:t})
+   }catch{bad??='wire'}
+   pending?.()
+ }
+ async function inbound(){
+   if(!queue.length){
+     const remaining=g.expiresAt-now()
+     let timer
+     try{await new Promise(resolve=>{
+       pending=resolve
+       timer=setTimeout(()=>{bad??='input-deadline';resolve()},Math.min(remaining,2147483647))
+     })}finally{clearTimeout(timer);pending=null}
+   }
+   current()
+   need(queue.length,'missing-frame')
+   return queue.shift()
+ }
+ async function consumeOnce(req){
+   try{return await run(req)}
+   catch(err){bad??='unconfirmed-'+req.kind;throw err}
+ }
+ async function run(req){
+   guard()
+   const {kind,args,key}=req
+   need(same(req.grant,g)&&key===g.attempt+'/'+(++ordinal)+'/'+kind,'order')
+   const reservation=await port.reserve(clone(req)) // durable E1554, before effect
+   need(reservation?.key===key,'reservation')
+   let v=current(),evidence
+   if(kind==='dispatch'||kind==='observe'){
+     need(args.step===++step&&step<=29,'step')
+     const base={attempt:g.attempt,step}
+     if(kind==='dispatch'){
+       const {role,action,item}=args
+       need(!queue.length&&sends.get(step)===role+'/'+action&&args.actor===g[role].actor&&
+         args.target===g[other(role)].actor,'dispatch')
+       need(action==='offer'?item===issued.ids[(step-8)/2]:item===undefined,'offer-order')
+       held(v)
+       const permit=await port.arm(reservation,clone(args))
+       let spent=false
+       try{
+       v=current();held(v)
+       need(!queue.length&&permit?.key===key&&permit.stockEnabled===true&&permit.money===false,'arm')
+       let n,t,called=false
+       const local=lane(role).typed(sequence=>{
+         need(!called&&Number.isSafeInteger(sequence)&&sequence>seq[role]&&sequence<=0xffffffff,'sequence')
+         called=true
+         const packet=tradePacket(action,args.actor,args.target,item??null,sequence)
+         held(current())
+         need(!queue.length,'pending-input')
+         spent=true
+         need(port.retire(permit,true)===true,'token')
+         seq[role]=n=sequence;t=now()
+         return packet
+       })
+       need(called&&local===n,'send-uncertain')
+       evidence={event:{...base,role,kind:'sent',action,at:t,...(item?{item}:{})},sequence:n}
+       }finally{if(!spent&&permit?.key===key)port.retire(permit,false)}
+     }else{
+       need(!sends.has(step),'missing-dispatch')
+       const r=barriers.get(step)
+       if(r){
+         need(!queue.length,'pending-input');held(v)
+         evidence={event:{...base,role:r,kind:'custody',actor:g[r].actor,partner:g[other(r)].actor,
+           items:r==='a'?clone(issued.ids):[],held:true,at:now()}}
+       }else evidence={event:{...base,...await inbound()}}
+     }
+   }else if(kind==='peer'){
+     need(step===29&&!queue.length&&ends.size===2,'settlement')
+     const view=await port.settled(reservation,clone(issued.ids))
+     v=current()
+     need(view.bothOut===true&&v.a.complete===true&&v.b.complete===true,'peer-incomplete')
+     for(const id of issued.ids){
+       const a=v.a.index.get(id),b=v.b.index.get(id)
+       need((!a||a.parent!==g.a.bag&&a.parent!==g.a.actor)&&live(b)&&b.parent===g.b.bag&&b.arrangement===-1,'settled-items')
+     }
+     evidence={view}
+   }else need(['setup-used','pair-arm','seal','cast-arm','checkpoint-transfer','read-refusal','seal-outcome'].includes(kind),'operation')
+   guard()
+   const r=await port.commit(reservation,clone(req),clone(evidence))
+   need(r?.key===key&&(!evidence?.event||same(evidence.event,r.event))&&
+     (!evidence?.view||same(evidence.view,r.view)),'receipt')
+   if(kind==='pair-arm'){
+     v=current()
+     const ids=clone(r.give.units)
+     need(ids.length===3&&new Set(ids).size===3,'supply')
+     issued={ids,life:ids.map(id=>v.a.index.get(id)?.life)}
+     held(v)
+   }
+   guard()
+   return r
+ }
+ // Studio hands over both lanes together. Only verified ownership allows teardown.
+ if(g.scene!=='tatooine'||g.a?.tester!=='W8'||g.b?.tester!=='W8'||g.a.recipe!=='give1198'||g.b.recipe!=='receive1198'||
+    !lanes?.actor||!lanes.partner||lanes.actor===lanes.partner||g.generation!==generation||
+    g.build!==build||g.ticket!=='SWG-1198'||await port.boundPair(clone(g),lanes)!==true)
+   throw Error('binding-before-handoff')
+ try{
+   first=now()
+   for(const r of roles){
+     const detach=lane(r).subscribe(packet=>receive(r,packet))
+     need(typeof detach==='function','subscription')
+     off.push(detach)
+   }
+   current()
+   host=await host1504(g,{now,consumeOnce,verifyFreshPair:x=>port.verifyFreshPair(x),
+     verifyReceipt:(q,r)=>port.verifyReceipt(q,r),verifyPrefix:x=>port.verifyPrefix(x),
+     verifyTranscript:(t,b)=>port.verifyTranscript(t,b)},{tradeFlow})
+   if(host.hold)bad??='validation-'+host.stage
+ }catch{bad??='host-boundary'}
+ finally{
+   stop=true
+   try{final=port.now()}catch{bad??='end-clock'}
+   for(const detach of off){try{detach()}catch{bad??='detach'}}
+   await Promise.allSettled(roles.map(async r=>{
+     const name=names[r]
+     try{records[name]=await lane(r).leave()??null}catch{records[name]=null}
+     await port.retainExit(name,records[name])
+   }).map((p,i)=>p.catch(()=>{bad??='exit-'+roles[i]})))
+ }
+ return {host:host??{stage:'binding',hold:true,transfer:null,duplicate:null},records,
+   diagnostic:{firstIssue:bad,ordinal,step,startedAt:first,finishedAt:final}}
+}

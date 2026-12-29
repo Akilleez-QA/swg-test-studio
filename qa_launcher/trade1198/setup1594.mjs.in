@@ -1,0 +1,131 @@
+// Pure private witness for joint1590. No signing, grant, trade, dispatch or retry.
+// Only pass authenticated original M34 snapshots from U1508 and current lane views.
+import {isDeepStrictEqual as same} from 'node:util'
+import {keys} from './receipt1198.mjs'
+const inventory='object/tangible/inventory/shared_character_inventory.iff'
+const templates=[
+ 'object/tangible/event_perk/shared_halloween_bat_pheromone.iff',
+ 'object/tangible/event_perk/shared_halloween_spider_pheromone.iff',
+ 'object/tangible/veteran_reward/shared_item_trick_treat_2.iff'
+]
+const id=x=>typeof x==='string'&&/^[1-9][0-9]{0,18}$/.test(x)&&BigInt(x)>1n&&BigInt(x)<2n**63n
+const pos=x=>Number.isSafeInteger(x)&&x>0
+const roles=['a','b']
+export function setup1594(grant){
+ const g=structuredClone(grant)
+ let state='before',prior,issue=null
+ function check(ok,field,expected=true,actual=false){
+   if(ok)return
+   issue??={field,expected,actual:actual===undefined?null:actual}
+   throw Error(field)
+ }
+ function run(phase,fn){
+   try{
+     check(state===phase,'order',phase,state)
+     state='spent'
+     const result=fn()
+     if(phase==='before')state='issued'
+     return {ok:true,...result}
+   }catch{
+     return {ok:false,phase,delivery:null,transfer:null,duplicate:null,
+       ...(issue??{field:'snapshot',expected:'readable authenticated fields',actual:null})}
+   }
+ }
+ function snapshot(v,at,units){
+   check(Number.isSafeInteger(at)&&at>=g.openedAt&&at<g.expiresAt,'clock')
+   const roots=[],seen=new Set(),range={},found=[[],[]]
+   for(const [i,r] of roles.entries()){
+     const p=g[r],w=v?.[r],index=w?.index
+     check(p.ordinary===true&&p.fresh===true&&p.approved===true&&p.tester==='W8'&&
+       w?.actor===p.actor&&w?.session===p.session&&w?.generation===g.generation&&
+       w?.attempt===g.attempt&&w?.ordinary===true&&w?.current===true&&w?.clear===true&&
+       w?.scene==='tatooine'&&pos(w?.epoch)&&typeof w?.peer==='string'&&w.peer.length>0,r+'.lane')
+     check(w.complete===true,r+'.complete')
+     function live(k){
+       const o=index.get(k)
+       check(id(k)&&o?.id===k&&o.present===true&&o.ready===true&&o.visible!==false&&
+         pos(o.life)&&typeof o.template==='string'&&o.template.length>0,r+'.entity')
+       return o
+     }
+     const a=live(g.a.actor),b=live(g.b.actor),bag=live(p.bag)
+     for(const o of [a,b]){
+       check(o.parent==='0'&&Array.isArray(o.position)&&o.position.length===3&&
+         [0,1,2].every(j=>Number.isFinite(o.position[j])),r+'.worldXYZ')
+     }
+     const distance=Math.hypot(...a.position.map((n,j)=>n-b.position[j]))
+     check(distance<=6,r+'.range','<=6 m',Number.isFinite(distance)?distance:null)
+     range[r]=distance
+     check(bag.template===inventory&&bag.parent===p.actor&&Number.isInteger(bag.arrangement)&&
+       bag.arrangement>=0&&bag.arrangement<64,r+'.inventory')
+     roots.push([w.peer,w.epoch,a.life,b.life,bag.life])
+     const direct=new Map()
+     for(const o of index.children(p.bag)){
+       check(o.parent===p.bag&&live(o.id)===o&&!direct.has(o.id)&&direct.size<50000,r+'.children')
+       direct.set(o.id,o)
+       if(templates.includes(o.template))found[i].push(o)
+     }
+     let count=0,n=0
+     for(const o of index.values()){
+       check(++n<=50000,r+'.index')
+       seen.add(o.id)
+       if(o.parent===p.bag){
+         check(direct.get(o.id)===o,r+'.indexChildren')
+         count++
+       }
+       if(o.parent===p.actor&&o.template===inventory)check(o===bag,r+'.bagAlias')
+       if(i===1&&units?.includes(o.id))check(o.parent!==p.actor&&o.parent!==p.bag,r+'.premature')
+     }
+     check(count===direct.size,r+'.indexSize')
+     const wanted=i===0&&units?3:0
+     check(found[i].length===wanted,r+'.matching',wanted,found[i].length)
+   }
+   check(v.a.peer!==v.b.peer&&v.a.index!==v.b.index,'distinctViews')
+   return {roots,seen,range,items:found[0],at}
+ }
+ return Object.freeze({
+   before:(v,at)=>run('before',()=>{
+     check(g.ticket==='SWG-1198'&&g.scene==='tatooine'&&
+       g.generation==='@GENERATION@'&&
+       g.build==='@BUILD@'&&
+       g.a.recipe==='give1198'&&g.b.recipe==='receive1198'&&
+       new Set([g.a.actor,g.a.bag,g.b.actor,g.b.bag]).size===4&&
+       ['session','requestSha','birthSha'].every(k=>g.a[k]!==g.b[k]),'pair')
+     prior=snapshot(v,at)
+     return {range:{...prior.range}}
+   }),
+   issued:(v,at,data)=>run('issued',()=>{
+     const {base,give,receive}=data??{}
+     const units=give?.units
+     let last=prior.at
+     for(const [row,p,phase] of [[base,g.a,'baseline'],[give,g.a,'issued'],[receive,g.b,'issued']]){
+       const label=phase+'-'+p.recipe
+       check(row?.status==='ready'&&row.phase===phase&&row.actor===p.actor&&row.recipe===p.recipe&&
+         row.nonce===p.session&&row.attempt===g.attempt&&row.generation===g.generation&&
+         row.request_sha===p.requestSha&&row.from===g.a.bag&&row.to===g.b.bag,label+'.binding')
+       check(Number.isSafeInteger(row.observed_ms)&&row.observed_ms>=last&&row.observed_ms<=at,label+'.time')
+       last=row.observed_ms
+       if(phase==='baseline'){
+         for(const [k,n] of [['freeA',3],['freeB',4]])
+           check(Number.isSafeInteger(row[k])&&row[k]>=n,'baseline.'+k,'>='+n,row[k]??null)
+         for(const r of roles)check(same(row[r],[]),'baseline.'+r,0,row[r]?.length??null)
+       }else check(row.giver===g.a.actor&&row.receiver===g.b.actor&&same(row.units,units),label+'.pair')
+     }
+     check(Array.isArray(units)&&units.length===3&&new Set(units).size===3&&
+       [0,1,2].every(j=>id(units[j])&&!prior.seen.has(units[j])),'freshUnits')
+     const after=snapshot(v,at,units)
+     check(same(prior.roots,after.roots),'lifetimes')
+     // M34 ready1447 rechecks scan1447 after ordinary static grant. The two
+     // getCount values and unique/temporary predicates are server invariants.
+     const rows=units.map((k,j)=>{
+       const o=after.items.find(x=>x.id===k)
+       check(o?.arrangement===-1&&o.template===templates[j],'item.'+j+'.directTemplate')
+       if(j<2&&o.count!==undefined)check(o.count===1,'item.'+j+'.count',1,o.count)
+       return {id:k,key:keys[j],parent:o.parent,ready:o.ready,present:o.present,arrangement:o.arrangement,
+         ...(j<2?{charges:1}:{unique:true,temporary:true})}
+     })
+     const common={attempt:g.attempt,sender:base.from,recipient:base.to,complete:true}
+     return {range:after.range,baseline:{...common,at:base.observed_ms,freeA:base.freeA,freeB:base.freeB,a:base.a,b:base.b},
+       inventory:{...common,at,normalStatic:true,a:rows,b:[]}}
+   })
+ })
+}

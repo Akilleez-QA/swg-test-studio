@@ -13,3 +13,18 @@ already authenticated paired supervisor. Borrow its trusted, isolated
 Only the board commitment authenticates a recovered original. Keep an
 incomplete reservation consumed even when persistence fails. This module
 does not authorize a job, issue a transfer or determine the outcome.
+
+### Offline paired worker
+
+The trusted release builder calls stage_pair.stage(new_directory,
+generation=accepted_generation, build=accepted_build) only with the
+independently verified matching two-lane server and client contract.
+Include all eleven resulting modules in the release seal. Never take
+these pins from the candidate grant. A failed stage must be discarded.
+
+Use ordinary1617 once in the authenticated two-World supervisor. It needs
+two distinct fresh peers, current live indexes, the checked trade wire,
+verified ordinary trade settlement on both sides, a durable reservation
+and original-receipt port, and the server pair and receiver checkpoints.
+Keep a missing settlement, exit or refusal unknown. This component cannot
+admit a tester, supply items, create Worlds or sign a result on its own.
