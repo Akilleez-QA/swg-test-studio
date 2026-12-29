@@ -1,0 +1,207 @@
+--- a/enter616.py
++++ b/enter616.py
+@@ -42,4 +42,7 @@
+     return bool(readable)
+
++
++FINAL_STAGES=frozenset(("final-queue","final-authority","final-lease","final-task","final-expiry",
++    "final-deadline","final-terminal","final-signal","final-input","terminal-restore","mask-restore"))
+
+ def enter(source, guard):
+@@ -90,14 +93,35 @@
+                         _need(not _ready())
+                         stage="final-guard"
+-                        _need(guard() is not False)
+-                        current()
++                        try:
++                            _need(guard() is not False)
++                        except Exception as failure:
++                            why=getattr(failure,"entry_check",None)
++                            if why in ("queue","authority","lease","task","expiry"):
++                                stage="final-"+why
++                            raise
++                        stage="final-deadline"
++                        _need(time.monotonic()<deadline)
++                        stage="final-terminal"
++                        _need(_terminal()==identity)
++                        stage="final-signal"
++                        _need(not signal.sigpending().intersection(_SIGNALS))
++                        stage="final-input"
+                         _need(not _ready())
+                         break
+                     stage="guard"
+-                    _need(guard() is not False)
++                    poll=getattr(guard,"__dict__",{}).get("poll1302",guard)
++                    _need(poll() is not False)
+             finally:
+-                termios.tcsetattr(0, termios.TCSANOW, original)
++                try:
++                    termios.tcsetattr(0, termios.TCSANOW, original)
++                except Exception:
++                    stage="terminal-restore"
++                    raise
+         finally:
+-            signal.pthread_sigmask(signal.SIG_SETMASK, prior)
++            try:
++                signal.pthread_sigmask(signal.SIG_SETMASK, prior)
++            except Exception:
++                stage="mask-restore"
++                raise
+     except Exception:
+         error=ValueError(_ERROR)
+--- a/fresh_operator.py
++++ b/fresh_operator.py
+@@ -86,4 +86,16 @@
+     require("phase825" not in j,"expected a single standard actor")
+     return admit_profiles(ctx,j,{j["bindings"]["actor"]:profile})
++
++
++def poll1302(ctx,case,attempt):
++    """Read-only waiting poll. Precheck, CR and postcheck retain q.check transactions."""
++    import beta264,time
++    require(case=="Controller-P14-769" and ctx[1]=="W7","market poll")
++    state=beta264.snapshot(*ctx)
++    now=int(time.time())
++    require(now>=state["now"] and all(
++        job["status"] not in ("assigned","claimed","running","recovering") or now<job["deadline"]
++        for job in state["jobs"].values()),"require current board")
++    return q._current(ctx,dict(state,now=now),case,attempt)
+
+
+@@ -114,16 +126,32 @@
+         raise
+
++    def verify_active(read):
++        category="queue"
++        try:
++            now=read()
++            category="authority"
++            require(now.get("birth")==j.get("birth") and now.get("births")==j.get("births")
++                    and matched(now) and now.get("driver_owner")==owner and now["driver_active"]
++                    and now["locks"]==grant["locks"]
++                    and now["stage"]!="observed","changed active operation")
++            category="lease"
++            with driver_claim.gate(parity.LEASE):
++                book=driver_claim.manifest(parity.LEASE)
++                require(book["shared_v1"]==grant["group"] and book["members"][owner["operation"]]==dict(
++                    owner=owner,attempt=j["attempt"],private=resources,world=False,locks=j["locks"]),
++                    "lost disposable lease")
++            return True
++        except Exception:
++            error=ValueError("Active operation check failed")
++            error.entry_check=category
++            raise error from None
++
+     def guard():
+-        now=q.check(*args)
+-        require(now.get("birth")==j.get("birth") and now.get("births")==j.get("births")
+-                and matched(now) and now.get("driver_owner")==owner and now["driver_active"]
+-                and now["locks"]==grant["locks"]
+-                and now["stage"]!="observed","changed active operation")
+-        with driver_claim.gate(parity.LEASE):
+-            book=driver_claim.manifest(parity.LEASE)
+-            require(book["shared_v1"]==grant["group"] and book["members"][owner["operation"]]==dict(
+-                owner=owner,attempt=j["attempt"],private=resources,world=False,locks=j["locks"]),
+-                "lost disposable lease")
+-        return True
++        return verify_active(lambda:q.check(*args))
++
++    if j.get("phase1268") is True and j["recipe"]=="market769" and ctx[1]=="W7":
++        def poll():
++            return verify_active(lambda:poll1302(*args))
++        guard.poll1302=poll
+     return owner,guard
+
+@@ -285,5 +313,6 @@
+         spot=next((f for f in reversed(frames) if f.name not in ("require","_check")),frames[-1])
+         result.update(issue=stage+"-"+type(exc).__name__,site=Path(spot.filename).name+":"+str(spot.lineno))
+-        if stage=="enter-world" and getattr(exc,"entry_stage",None) in (
++        import enter616
++        if stage=="enter-world" and getattr(exc,"entry_stage",None) in (*enter616.FINAL_STAGES,
+             "terminal","precheck","prompt","waiting","newline","not-return","extra-input","final-guard","guard"):
+             result["issue"]="enter-world-"+exc.entry_stage
+--- a/fresh_input.py
++++ b/fresh_input.py
+@@ -65,9 +65,19 @@
+     pin = fingerprint(task)
+
+-    def current():
+-        authorized=guard()
+-        require((authorized is True if p13 else authorized is not False)
+-                and task["expires"] > time.time() and fingerprint(task) == pin, ERR)
++    def current(check=guard):
++        authorized=check()
++        require(authorized is True if p13 else authorized is not False,ERR)
++        if not task["expires"]>time.time():
++            error=ValueError(ERR)
++            error.entry_check="expiry"
++            raise error
++        if fingerprint(task)!=pin:
++            error=ValueError(ERR)
++            error.entry_check="task"
++            raise error
+         return True
++
++    if market and "poll1302" in getattr(guard,"__dict__",{}):
++        current.poll1302=lambda:current(guard.poll1302)
+
+     # Retain the verified foreground and signal controls. Replace only the
+--- /dev/null
++++ b/test_guard1302.py
+@@ -0,0 +1,56 @@
++import signal
++from unittest import TestCase
++from unittest.mock import patch
++from tests import test_enter616 as fixture
++import enter616 as e
++import fresh_operator as op
++import beta264
++
++
++class Waiting(TestCase):
++    def test_snapshot_guards(self):
++        ctx=(None,'W7',None)
++        args=ctx,'Controller-P14-769','synthetic'
++        state=dict(now=4,jobs={'a':dict(status='running',deadline=6)})
++        with patch.object(beta264,'snapshot',return_value=state),patch('time.time',return_value=5), \
++             patch.object(op.q,'_current',return_value=77) as check,patch.object(op.q,'transaction') as write:
++            self.assertEqual(op.poll1302(*args),77)
++            check.assert_called_once_with(ctx,dict(state,now=5),*args[1:])
++            self.assertEqual(state['now'],4)
++            self.assertRaises(ValueError,op.poll1302,ctx,'other','synthetic')
++            state['now']=7
++            self.assertRaises(ValueError,op.poll1302,*args)
++            state['now']=4
++            state['jobs']['a']['deadline']=5
++            self.assertRaises(ValueError,op.poll1302,*args)
++            write.assert_not_called()
++
++    def test_classify(self):
++        for reason in ('queue','authority','lease','expiry','task','deadline','terminal','signal','input','guard','accepted'):
++            with self.subTest(reason=reason):
++                f=fixture.Enter616()
++                f.setUp()
++                try:
++                    calls=[]
++                    def guard():
++                        calls.append('check')
++                        if len(calls)==1:return True
++                        if reason=='deadline':f.now=20
++                        elif reason=='terminal':f.os.tcgetpgrp.return_value=12
++                        elif reason=='signal':f.sig.sigpending.return_value={signal.SIGTERM}
++                        elif reason=='input':f.pending=True
++                        elif reason!='accepted':
++                            exc=ValueError('sensitive context')
++                            exc.entry_check=reason if reason!='guard' else 'arbitrary'
++                            raise exc
++                        return True
++                    guard.poll1302=lambda:calls.append('poll')
++                    if reason=='accepted':
++                        e.enter('tester',guard)
++                    else:
++                        with self.assertRaises(ValueError) as result:e.enter('tester',guard)
++                        self.assertEqual(result.exception.entry_stage,'final-'+reason)
++                        self.assertNotIn('sensitive',str(result.exception))
++                    self.assertEqual(calls,['check','poll','check'])
++                    f.restored()
++                finally:f.doCleanups()

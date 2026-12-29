@@ -166,3 +166,15 @@ operator copy use python3 -B -m unittest test_host1268 test_jobs1268
 test_seal1268 test_cr1256 test_continuity1277 qa_launcher.test_recovery
 and node test_walk1268.mjs. The local appointment and sealed inputs are
 required for seal verification. These checks do not demonstrate gameplay.
+
+### Market guard diagnostics
+
+Apply guard1302.patch to an idle operator copy after jobs1268.patch.
+The W7 market waiting loop uses authenticated read-only snapshots. The
+full precheck, Return and post-input transactions remain required. The
+20-second deadline, same foreground device, single raw Return and
+pending signal checks remain in effect. Earlier final-guard stops cannot
+be classified retroactively. This change creates no successor offer.
+
+Run python3 -B -m unittest test_guard1302 tests.test_enter616 test_cr1256
+test_host1268 test_jobs1268 from that copy.
