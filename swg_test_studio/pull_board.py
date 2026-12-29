@@ -32,7 +32,7 @@ def name(value):
 
 
 def identity(value):
-    require(isinstance(value, str) and re.fullmatch(r"W(?:[1-9]|10)|Controller", value),
+    require(isinstance(value, str) and re.fullmatch(r"W(?:[1-9]|10|11)|Controller", value),
             "Unknown board identity")
     return value
 

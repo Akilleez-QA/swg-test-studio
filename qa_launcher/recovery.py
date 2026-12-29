@@ -41,7 +41,7 @@ def original(root):
 
 
 def store(root, role, revision, create=False):
-    require(role in ROLES and board.hex_digest(revision), "role")
+    require(role in (*ROLES,"W4","W5","W6","W9","W10","W11") and board.hex_digest(revision), "role")
     own = Path(pwd.getpwuid(os.getuid()).pw_dir).resolve(strict=True)
     directory = own / ".swg-test-studio"
     for name in (None, pin(str(root)), role, revision):
