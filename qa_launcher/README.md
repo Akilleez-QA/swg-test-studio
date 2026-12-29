@@ -81,3 +81,25 @@ and run python3 -B -m unittest test_after1233 there. Use synthetic routes for
 the test distribution. The rehearsal uses the original temporary board
 constructors, the updated reader after rotation, both independent assignments,
 and the original parked checkpoint comparison. It never launches a game.
+
+## Existing M27 paired offers after owner recovery
+
+Use the measured driver entry for the two retained L1247 offers. The
+engine generation includes the entire driver source directory. Adding a
+new authentication reader there also changes the computed group. Keep
+the original common1198-studio sibling intact. Run check1250.py in a
+separate process in the staged distribution to verify the engine and
+synthetic conflict rejections. Do not run from the repository alone.
+
+    python3 -IB qa_launcher/check1250.py
+    python3 -IB qa_launcher/driver1250.py "$BOARD" match
+    python3 -IB qa_launcher/driver1250.py "$BOARD" launch
+
+W1 uses match only. Each named tester uses launch only on dispatch. The
+measured engine is loaded from the original distribution after checking
+both complete source sets. Authentication and transactions always use the
+current reader. The two public attempt prefixes constrain selection and
+never confer authority. The operator still verifies assignment, full
+attempt, signed release, current health, foreground input, lease group,
+resource isolation and actual account and actor admission. A changed or
+started offer is ineligible. No membership or lease is rewritten by match.
