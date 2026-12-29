@@ -140,3 +140,29 @@ signed result with no mutation, then file that partial result once.
 
 Stop if the check fails. Only the exact retired, logged-out, unmeasured
 vendor clearance stop qualifies. Neither command enters the game.
+
+### W7 continuity and the M28 QA distribution
+
+Apply to a separate copy of the previously verified entry1256 distribution
+including file1267. Keep entry1256-studio, registered1230-studio and the
+original driver in common1198-studio as unchanged siblings. The patches
+depend on the existing local distribution and sealed W4 package.
+
+1. Apply continuity1277.patch. The public template omits the site-specific
+   W7 routing label. Site maintainers must pin the original approved public
+   label in continuity1277.py before verifying the installation. No private
+   selection belongs in source. Existing W7 continuity must not be repeated.
+2. Apply maintenance1268.patch. Follow OPERATIONS1268.md only on the
+   appointed board. The signed plan must depend exclusively on
+   Controller-iter27-maintenance. The operator checks both server binaries,
+   all 281 forward changes, 264 originals and 17 inverse absences.
+3. Make a separate copy for jobs1268.patch. Follow JOBS1268.md only after
+   measured forward acceptance. Each fresh operation retains the complete
+   preceding history. W3 and W8 have independent P13 sites. W7 uses one
+   measured approach to one survey point. No automatic dispatch or replay.
+
+Use git apply --check before each patch. Focused synthetic checks in the
+operator copy use python3 -B -m unittest test_host1268 test_jobs1268
+test_seal1268 test_cr1256 test_continuity1277 qa_launcher.test_recovery
+and node test_walk1268.mjs. The local appointment and sealed inputs are
+required for seal verification. These checks do not demonstrate gameplay.

@@ -1,0 +1,222 @@
+--- /dev/null
++++ b/qa_launcher/continuity1277.py
+@@ -0,0 +1,73 @@
++"""Only W1 and the local owner together can restore the registered W7 workflow."""
++from contextlib import closing
++import json,os,pwd,sqlite3,subprocess,sys,time
++from pathlib import Path
++sys.path.insert(0,str(Path(__file__).resolve().parent))
++import recovery as r
++from recovery import require,board,pin,identities,FIELD,pull
++
++def w7route():
++    return "<approved-public-W7-routing-label>"
++
++def routehash(role):
++    current=board.sha((r.HERE/"routes.json").read_bytes())
++    return pin([current,"W7",w7route()]) if role=="W7" else current
++
++def approve(tag):
++    require(sys.platform=="darwin" and os.stat("/dev/console").st_uid==os.getuid()
++            and not any(os.getenv(k) for k in ("SSH_TTY","SSH_CONNECTION","SSH_CLIENT")),"local owner")
++    print("Waiting for one macOS owner authorization, W7 only",flush=True)
++    result=subprocess.run(["/usr/bin/swift",str(Path(__file__).resolve().with_name("owner1277.swift")),tag,"W7"],
++         env={"PATH":"/usr/bin:/bin","HOME":pwd.getpwuid(os.getuid()).pw_dir},cwd="/",
++         stdin=subprocess.DEVNULL,timeout=180,check=False)
++    require(result.returncode==0,"denied")
++
++def restore(root,tag=None):
++    import managed
++    who,key=managed.select(root)
++    require(who=="W1","manager only")
++    info=r.original(root)
++    def checked(con):
++        state=json.loads(con.execute("SELECT body FROM board WHERE id=1").fetchone()[0])
++        require(state["format"]==2 and state[FIELD] and not any("W7" in x["roles"] for x in state[FIELD])
++                and identities(state)["W1"]==board.key_hash(root,key),"prior scope")
++        r.eligible(root,state,info,("W7",))
++        member=pull.member_ok(root,state,"W7")
++        require("protocol" in member["capabilities"],"protocol")
++        return state
++    with closing(sqlite3.connect(info[0].as_uri()+"?mode=ro",uri=True)) as con:
++        before=checked(con)
++    commitment=pin(before)
++    if tag is None:return commitment[:16]
++    require(tag==commitment[:16],"stale preview")
++    approve(tag)
++    require(managed.select(root)==(who,key),"manager changed")
++    with board.closing_database(info[0]) as con:
++        con.execute("BEGIN IMMEDIATE")
++        state=checked(con)
++        require(pin(state)==commitment,"changed board")
++        prior=identities(state)
++        rev=board.secrets.token_hex(32)
++        path=r.store(root,"W7",rev,True)
++        value=board.make_key(path)["fingerprint"]
++        with path.open("rb") as f:os.fsync(f.fileno())
++        require(value==board.key_hash(root,path),"storage")
++        row=dict(roles=["W7"],root=str(root),inode=info[2],revision=rev,prior={"W7":prior["W7"]},
++                 current={"W7":value},prior_member={"W7":pin(state["members"]["W7"])},manager=prior["W1"],
++                 before=commitment,routes=routehash("W7"),at=int(time.time()),uid=os.getuid(),scope="POOL-ACCESS-I1/W7")
++        state[FIELD].append(row)
++        require(identities(state)==dict(prior,W7=value) and r.old_view(state)==r.old_view(before)
++                and r.original(root)==info,"unexpected change")
++        board.audit(con,"W1","mac-owner-recovery","",dict(roles=["W7"],link=pin(row)))
++        con.execute("UPDATE board SET body=? WHERE id=1",(json.dumps(state,allow_nan=False),))
++        con.commit()
++    return "W7 continuity committed"
++
++if __name__=="__main__":
++    try:
++        _,root,mode,*args=sys.argv
++        require(root=="/private/tmp/swg-parity-01a27885/studio" and
++                ((mode=="preview" and not args) or (mode=="confirm" and len(args)==1)),"invocation")
++        print(restore(Path(root),*args))
++    except Exception as exc:
++        sys.exit("Stopped. Preserve board and check status before any further operation. "+type(exc).__name__)
+--- /dev/null
++++ b/qa_launcher/owner1277.swift
+@@ -0,0 +1,19 @@
++import Foundation
++import LocalAuthentication
++import Darwin
++
++// A new system authorization for this operation only. No password handling.
++guard CommandLine.arguments.count == 3,
++      CommandLine.arguments[2].range(of: "^W7$", options: .regularExpression) != nil,
++      CommandLine.arguments[1].range(of: "^[a-f0-9]{16}$", options: .regularExpression) != nil
++else { exit(2) }
++let context = LAContext()
++context.localizedCancelTitle = "Cancel recovery"
++var failure: NSError?
++guard context.canEvaluatePolicy(.deviceOwnerAuthentication, error: &failure) else { exit(3) }
++let reason = "Recover Studio board " + CommandLine.arguments[1] +
++    " on this Mac. Replace " + CommandLine.arguments[2] + " workflow selections only. Old access will stop."
++context.evaluatePolicy(.deviceOwnerAuthentication, localizedReason: reason) { ok, _ in
++    exit(ok ? 0 : 4)
++}
++dispatchMain()
+--- a/qa_launcher/recovery.py
++++ b/qa_launcher/recovery.py
+@@ -42,5 +42,5 @@
+
+ def store(root, role, revision, create=False):
+-    require(role in ROLES and board.hex_digest(revision), "role")
++    require(role in (*ROLES,"W7") and board.hex_digest(revision), "role")
+     own = Path(pwd.getpwuid(os.getuid()).pw_dir).resolve(strict=True)
+     directory = own / ".swg-test-studio"
+--- a/qa_launcher/managed.py
++++ b/qa_launcher/managed.py
+@@ -9,7 +9,11 @@
+ from recovery import original, store, identities, FIELD, require, board, ROLES, HERE
+
++from continuity1277 import w7route, routehash
++
+ def route():
+     routes=json.loads((HERE/"routes.json").read_text())
+     require(set(routes)==set(ROLES) and len(set(routes.values()))==len(ROLES),"routes")
++    routes["W7"]=w7route()
++    require(len(set(routes.values()))==5,"ambiguous role")
+     role,=[r for r,t in routes.items() if os.environ.get("CODEX_THREAD_ID")==t]
+     require(os.environ.get("SWG_PULL_ACTOR", role)==role, "mixed role")
+@@ -26,5 +30,5 @@
+     link=next(x for x in reversed(state[FIELD]) if role in x["roles"])
+     require(link["uid"]==os.getuid() and state["inode"]==inode==link["inode"] and
+-            state["root"]==str(root)==link["root"] and link["routes"]==board.sha((HERE/"routes.json").read_bytes()),
++            state["root"]==str(root)==link["root"] and link["routes"]==routehash(role),
+             "different recovery")
+     key=store(root,role,link["revision"])
+--- a/qa_launcher/driver1250.py
++++ b/qa_launcher/driver1250.py
+@@ -10,5 +10,5 @@
+ HOST=HERE.parent
+ ENGINE="e9028fec515234133e30521e819538b77905b5d7f4794f7e24d77105e5bd49b5"
+-DEPLOYED="f819225855031e4a373930a776e2005c5fb67ce995cea8bd8121eb9dbb9ae74d"
++DEPLOYED="87571e3626519fdeca8e1221dc08514910f6943f4988452364f59bcff86ed61d"
+ CASES={"W3":("Controller-P13-367",14,"fa31c02811"),"W8":("Controller-P13-219",17,"433e9896d4")}
+
+--- a/swg_test_studio/authority.py
++++ b/swg_test_studio/authority.py
+@@ -15,5 +15,7 @@
+     for link in state[FIELD]:
+         roles=link["roles"]
+-        require(roles and roles[0]=="W1" and len(roles)==len(set(roles)) and set(roles)<=set(ROLES)
++        require((roles==["W7"] and link.get("scope")=="POOL-ACCESS-I1/W7" and link.get("manager")==current["W1"]
++                and set(link["prior_member"])=={"W7"} or
++                roles and roles[0]=="W1" and len(roles)==len(set(roles)) and set(roles)<=set(ROLES))
+                 and link["root"]==state["root"] and link["inode"]==state["inode"]
+                 and link["prior"]=={r:current[r] for r in roles}
+--- /dev/null
++++ b/test_continuity1277.py
+@@ -0,0 +1,71 @@
++from qa_launcher import test_recovery as base
++from unittest.mock import patch
++from pathlib import Path
++import sys,os,unittest
++sys.path.insert(0,str(Path(__file__).resolve().parent/"qa_launcher"))
++import continuity1277 as c,managed
++
++class W7(unittest.TestCase):
++    def setUp(self):
++        h=base.Recovery()
++        self.addCleanup(h.doCleanups)
++        h.setUp()
++        self.h=h
++        self.enterContext(patch.object(c.r,"HERE",h.home))
++        self.enterContext(patch.object(managed,"HERE",h.home))
++        self.enterContext(patch.dict(os.environ,{"CODEX_THREAD_ID":h.routes["W1"]},clear=True))
++        with patch.object(base.r,"authorize"):base.r.recover(h.root)
++        self.before=h.state()
++    def test_restore(self):
++        h=self.h
++        with patch.object(c,"approve") as sheet:
++            tag=c.restore(h.root)
++            sheet.assert_not_called()
++            self.assertRaises(ValueError,c.restore,h.root,"wrong")
++            sheet.assert_not_called()
++            c.restore(h.root,tag)
++            sheet.assert_called_once_with(tag)
++            self.assertRaises(ValueError,c.restore,h.root,tag)
++        self.assertEqual(c.r.old_view(self.before),c.r.old_view(h.state()))
++        for role,route in dict(h.routes,W7=c.w7route()).items():
++            with patch.dict(os.environ,CODEX_THREAD_ID=route):
++                who,key=managed.select(h.root)
++                self.assertEqual(role,who)
++                self.assertEqual(c.identities(h.state())[who],c.board.key_hash(h.root,key))
++        with self.assertRaises(ValueError):
++            with c.board.transaction(h.root,"W7",h.keys["W7"]):pass
++    def test_denied(self):
++        with patch.object(c,"approve",side_effect=PermissionError):
++            self.assertRaises(PermissionError,c.restore,self.h.root,c.restore(self.h.root))
++        with patch.dict(os.environ,CODEX_THREAD_ID=self.h.routes["W3"]):
++            self.assertRaises(ValueError,c.restore,self.h.root)
++        self.assertEqual(self.before,self.h.state())
++    def test_active(self):
++        with patch.object(c.pull,"occupied",return_value=[dict(tester="W7",recipe="events1081")]):
++            self.assertRaises(ValueError,c.restore,self.h.root)
++    def test_five_processes(self):
++        import subprocess
++        with patch.object(c,"approve"):
++            c.restore(self.h.root,c.restore(self.h.root))
++        code="""
++from pathlib import Path
++from types import SimpleNamespace
++import pwd,sys
++sys.path.insert(0,sys.argv[1])
++import managed,recovery
++recovery.HERE=managed.HERE=Path(sys.argv[2])
++pwd.getpwuid=lambda uid,home=sys.argv[2]:SimpleNamespace(pw_dir=home)
++sys.argv=['managed.py',sys.argv[3],'check']
++raise SystemExit(managed.main())
++"""
++        for who,route in dict(self.h.routes,W7=c.w7route()).items():
++            proc=subprocess.run([sys.executable,'-IB','-c',code,str(Path(c.__file__).parent),
++                str(self.h.home),str(self.h.root)],capture_output=True,text=True,env={'PATH':'/usr/bin:/bin','CODEX_THREAD_ID':route})
++            self.assertEqual(proc.returncode,0,proc.stderr)
++            self.assertIn(who+' current selection verified',proc.stdout)
++    def test_history(self):
++        with patch.object(c,"approve"):
++            c.restore(self.h.root,c.restore(self.h.root))
++        state=self.h.state()
++        state["members"]["W7"]["capabilities"].append("gui")
++        self.assertRaises(ValueError,c.identities,state)

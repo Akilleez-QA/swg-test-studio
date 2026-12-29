@@ -1,0 +1,906 @@
+--- /dev/null
++++ b/bridge1268.py
+@@ -0,0 +1,66 @@
++"""Preserve M27 including both unspent gameplay paths and the earlier court attempt."""
++from legacy1268 import m27
++from swg_test_studio.pull_board import fingerprint as pin,require,verify
++from swg_test_studio.store import read_json
++with m27():
++    import transition1198 as tx,common1198 as c,phase1210 as phases
++    import bridge1198 as prior
++THETA,BETA,SCOUT=prior.THETA,prior.BETA,prior.SCOUT
++ENT,SHOP=prior.CASES
++MARKET="Controller-P14-769"
++CASES=(ENT,SHOP,MARKET)
++_ledger=prior._ledger
++EXPECTED={ENT:("W3",18,"fa31c02811","terminal-select-terrain"),
++          SHOP:("W8",27,"9b0089ae57","e1162-clearance"),
++          MARKET:("W7",28,None,"market-residency")}
++ERR="Preserve M27 holds and spent attempts"
++
++def stop(root,state,key):
++    j=state["fresh766"][key]
++    tester,version,prefix,reason=EXPECTED[key]
++    require(j["id"]==key and j["tester"]==tester and j["version"]==version
++        and j["status"]=="submitted" and j["stage"]=="retired" and j["action"] is j["driver_active"] is False
++        and j["events"]==[] and not j.get("pending") and not j.get("peer_uncertain")
++        and j["outcome"]==j["review"]["outcome"]=="partial" and j["review"]["reviewer"]=="W1"
++        and j["exit"]==dict(process_ended=True,ordinary_logout=True,frame="loggedOut",world_entered=True)
++        and j["birth"]==state["fresh_actors"][j["attempt"]] and j["authorization_sha"]==phases.q._authorize(state,j),ERR)
++    ref=verify(root,j["report"],{"evidence"})
++    require(ref["path"]=="evidence/"+j["attempt"]+"/fresh.json",ERR)
++    row=read_json(root/ref["path"])
++    require(pin(row)==j["review"]["expected"]==j["expected"] and row["attempt"]==j["attempt"]
++        and row["result"]["measured"] is False and row["result"]["issue"]==j["issue"]=="setup-hold-"+reason,ERR)
++    if prefix is not None:
++        require(j["attempt"].startswith(prefix) and j["generation"]==phases.a.GEN,ERR)
++    else:
++        require(j["expected"]=="adc969008302ba8a03d0962d7863d379b1641a55eb759ec51d8072bfb6379bf8"
++                and ref["sha256"]=="2f07f7a36182aa4d15f038ca32d3b8dfdca6a4d7009248eee1cffc6f8f9bef42",ERR)
++    phases.previous.intake.outcome(j,row,"partial")
++    return pin(j)
++
++def checkpoint(root,state):
++    return {k:stop(root,state,k) for k in CASES}
++
++def projection(root,state):
++    with m27():
++        checkpoint(root,state)
++        return phases.project(root,state)[1]
++
++def snapshot(root,state,book):
++    original=projection(root,state)
++    m=state["jobs"][c.MAINTENANCE]
++    carry=m["carry1198"]
++    held=carry["retained"]["held"]
++    with m27():
++        require(tx._pair(state,book)==carry["members"] and tx._preserved(state)==carry["protected"]
++             and all(state["fresh766"][k]["driver_owner"]["operation"] not in book["members"] for k in CASES)
++             and all(held[k]==carry["checkpoint"][case]["original"]==pin(state["jobs"][case])
++                  for k,case in (("theta",THETA),("beta",BETA)))
++             and tx.origin_after(root,original,book)==held["beta"]==carry["evidence"],ERR)
++        earlier=phases.previous.rewind(root,original)
++        oldbook=dict(book,shared_v1=carry["group"],digest=pin([carry["group"],book["members"]]))
++        require(_ledger(earlier)==carry["queued"]==held["requests"]
++                and prior.snapshot(root,earlier,oldbook)==carry["retained"],ERR)
++        marker=c.accepted(root,state,c.MAINTENANCE)
++    checks=checkpoint(root,state)
++    return dict(held=dict(held,requests=_ledger(state),successors={**held["successors"],**checks}),
++                epoch=state["epoch"],source=marker,p13=checks)
+--- /dev/null
++++ b/build1268.py
+@@ -0,0 +1,78 @@
++"""Offline, exact C1268 package and M27 inverse. No inferred activation."""
++import json,hashlib
++from pathlib import Path
++import build1198 as old
++from swg_test_studio.pull_board import require
++ROOT=old.ROOT.parent/'C1268COMMON'
++GENERATION="4ff222d1d73e764d12056e0b6fb5462a36fe70e3545760a9267f2d9dd86bce7e"
++SEAL="74d0f57780be1269feb07e0605b59ea909884145920a6b3292dc7f87bc38b097"
++MEMBERS="cdff9710b3a11795ab406521ab6fedce3b208973e0153061e53ea10ebb0886f9"
++BINDINGS="df9f3c6eb33db1f0c907f96e555608a9f4e0efc2fb0551816a879a7240699c33"
++INVERSE="51175fd4f7f196708768edc14a0d4fb4c7e0039b5757cb6eddc8a3738292a771"
++ROLLBACK_SHA="50c7b36cdcee3681cb45db3ebcb21ad8e1b166c0987c53e89e685d6d35d7e2a0"
++def read(name,digest=None):
++    path=ROOT/name
++    require(path.resolve(strict=True)==path and path.is_file(),"package path")
++    data=path.read_bytes()
++    require(not digest or hashlib.sha256(data).hexdigest()==digest,name)
++    return data
++def obj(name,digest):
++    return json.loads(read(name+'.json',digest))
++MAN=obj("manifest",SEAL)
++FILES=obj("members",MEMBERS)
++CHANGES=FILES['changed_members']
++STATIC=obj("bindings",BINDINGS)["expected_static"]
++OLD_STATIC=obj("inverse-bindings",INVERSE)["expected_static"]
++PLAYER_PATH=old.PLAYER_PATH
++PLAYER,MEMBER=STATIC["player_utility"],STATIC["auto766"]
++PROCEDURE=MAN["local_evidence"]["PROCEDURE.md"]
++BEFORE,BEFORE_I5=old.AFTER,old.AFTER_I5
++AFTER,AFTER_I5,SUPPLEMENT=[FILES['indexes'][k] for k in ('after.sha256','after-i5-index.sha256','after-supplement.sha256')]
++TARGET=MAN['local_evidence']['target.json']
++RETAINED=obj('retained1268',MAN['local_evidence']['retained1268.json'])
++ADDITIONAL=MAN['additional_output_checks']
++def index(name):
++    rows=[line.split("  ",1) for line in read(name).decode().splitlines()]
++    out={p:h for h,p in rows}
++    require(len(out)==len(rows),"duplicate member")
++    return out
++def validate():
++    require(obj('manifest',SEAL)==MAN and not MAN['installed'] and not MAN['activated']
++            and MAN['baseline_generation']==FILES['predecessor']==GENERATION
++            and MAN['changed_members']==CHANGES and len(CHANGES)==281,"M27 scope")
++    for name,d in MAN["local_evidence"].items():read(name,d)
++    rb=obj("rollback",ROLLBACK_SHA)
++    require(rb["before_indexes"]=={'before.sha256':BEFORE,'before-i5-index.sha256':BEFORE_I5,
++            'before-supplement.sha256':old.SUPPLEMENT} and OLD_STATIC==old.STATIC
++            and obj('target',TARGET)==dict(obj('inverse-target',old.TARGET),build=STATIC['build'])
++            and set(STATIC)==set(OLD_STATIC) and len(STATIC)==23
++            and {k for k in STATIC if STATIC[k]!=OLD_STATIC[k]}=={'auto766','base_player','build','combat_base','player_utility'},"inverse")
++    for name,d in (('bindings',BINDINGS),('inverse-bindings',INVERSE)):
++        fields=obj(name,d)['required_fields']
++        require(len(fields)==24 and set(fields)==set(STATIC)|{'generation'},"binding fields")
++    before=index('before.sha256')
++    after=index('after.sha256')
++    extra=index('additional-originals.sha256')
++    missing={k for k,v in CHANGES.items() if v['prior_absent']}
++    require(len(missing)==17 and missing==set(FILES['prior_absence']) and len(extra)==229
++            and extra==FILES['additional_originals'] and not before.keys()&extra.keys()
++            and not (before|extra).keys()&missing,"preimages")
++    prev=before|extra
++    require(after==prev|{k:v['forward'] for k,v in CHANGES.items()} and len(after)==6145,"full")
++    for suffix in ('-i5-index','-supplement'):
++        a,b=(index(direction+suffix+'.sha256') for direction in ('before','after'))
++        require(a.keys()==b.keys() and all(prev[k]==a[k] and after[k]==b[k] for k in a),suffix)
++    require(len(RETAINED)==84 and all(after[k]==prev[k]==v["sha256"] for k,v in RETAINED.items()),"retained")
++    for side,values in [('forward',after),('inverse',prev)]:
++        require(all(values[k]==v for k,v in ADDITIONAL[side].items()),"additional outputs")
++        expected={k for k,v in CHANGES.items() if v[side] is not None}
++        folder=ROOT/'private/package'/side
++        require({str(p.relative_to(folder)) for p in folder.rglob('*') if p.is_file()}==expected,"payload membership")
++        for k in expected:
++            row=CHANGES[k]
++            data=read('private/package/'+side+'/'+k,values[k])
++            require(row[side]==values[k]==MAN["payload_hashes"][side+'/'+k]
++                    and len(data)==row["bytes_after" if side=="forward" else "bytes_before"],"payload")
++    require(len(MAN["payload_hashes"])==545 and CHANGES[PLAYER_PATH]["forward"]==PLAYER,"payload count")
++    return True
++if __name__=="__main__":print(validate())
+--- /dev/null
++++ b/common1268.py
+@@ -0,0 +1,155 @@
++"""C1268SHARED disabled predecessor and forward comparisons. No service operations."""
++import argparse
++from copy import deepcopy
++import json
++from pathlib import Path
++
++import bridge1268
++from legacy1268 import m27
++import build1268 as build
++from swg_test_studio import pull_realm as service
++from swg_test_studio.pull_board import fingerprint, hex_digest, require, sha
++from swg_test_studio.store import read_json
++
++prior=bridge1268.c
++
++# Only the designated W2 maintenance appointment can select this package.
++AUTH=dict(path="inbox/Controller-iter28-maintenance.md",sha256="2ba531835ba1d094211786b305fbdb5031a504342dc260efa15a34247913635f")
++MAINTENANCE="Controller-iter28-maintenance"
++SOURCE=prior.MAINTENANCE
++GENERATION=build.GENERATION
++OFF,ON,HIT=prior.OFF,prior.ON,build.STATIC["combat_base"]
++BUILD,SCENES,GUARD=build.STATIC["build"],prior.SCENES,build.MAN["unchanged_guard"]
++BEFORE,BEFORE_I5=prior.AFTER,prior.AFTER_I5
++OLD=prior.STATIC.copy()
++SEALED,MEMBERS,PROCEDURE=build.SEAL,build.MEMBERS,build.PROCEDURE
++BINDINGS,INVERSE,TARGET=build.BINDINGS,build.INVERSE,build.TARGET
++PLAYER,MEMBER=build.PLAYER,build.MEMBER
++STATIC=build.STATIC
++CHANGES=build.CHANGES
++PATH=build.PLAYER_PATH
++AFTER,AFTER_I5=build.AFTER,build.AFTER_I5
++ERR="Need the measured C1268 forward or verified direct M27 inverse"
++from functools import lru_cache
++@lru_cache(maxsize=1)
++def _sealed():
++    with m27():
++        prior._sealed()
++    require(build.validate() and OLD==build.OLD_STATIC and STATIC["setup"]==OFF,ERR)
++
++def appointment():
++    require(type(AUTH) is dict and set(AUTH)=={"path","sha256"}
++            and AUTH["path"]=="inbox/"+MAINTENANCE+".md"
++            and hex_digest(AUTH["sha256"])!="0"*64,"No matching maintenance appointment")
++
++
++def effective(inverse,enabled=False,*,owners=None):
++    """Schema for the measured side. Never a substitute for the operator's actual readings."""
++    _sealed()
++    require(type(inverse) is bool and enabled is False,ERR)
++    direction="inverse" if inverse else "forward"
++    installed={k:v["sha256"] for k,v in build.RETAINED.items()}
++    metadata={k:{f:v[f] for f in ("uid","gid","mode","bytes")} for k,v in build.RETAINED.items()}
++    for path,row in CHANGES.items():
++        if inverse and row["prior_absent"]:continue
++        installed[path]=row[direction]
++        origin=dict(uid=0,gid=0) if row["prior_absent"] else row if "uid" in row else (owners or {}).get(path,{})
++        require(not row["prior_absent"] or row["install_mode"]=="0644","addition mode")
++        uid,gid=origin.get("uid"),origin.get("gid")
++        require(all(type(n) is int and 0<=n<2**32 for n in (uid,gid)),"Need original measured ownership")
++        metadata[path]=dict(uid=uid,gid=gid,mode=row["install_mode"],
++            bytes=row["bytes_before" if inverse else "bytes_after"])
++    return dict(manifest=SEALED,members=MEMBERS,bindings=INVERSE if inverse else BINDINGS,
++        target=prior.TARGET if inverse else TARGET,setup=OFF,before=BEFORE,before_i5=BEFORE_I5,
++        before_supplement=prior.build.SUPPLEMENT,before_absent=build.FILES["prior_absence_digest"],
++        effective=BEFORE if inverse else AFTER,effective_i5=BEFORE_I5 if inverse else AFTER_I5,
++        supplement=prior.build.SUPPLEMENT if inverse else build.SUPPLEMENT,settings=None,guard=GUARD,
++        templates=deepcopy(build.FILES["unchanged_templates"]),excluded=deepcopy(build.FILES["excluded"]),
++        digests=installed,absent=build.FILES["prior_absence"] if inverse else [],metadata=metadata,
++        chat_server=installed["build/bin/ChatServer"],additional=build.ADDITIONAL[direction],
++        quest565_unspent=prior.effective(False)["quest565_unspent"])
++
++def target(realm,enabled=False):
++    _sealed()
++    service.validate_setup(realm)
++    require(enabled is False and realm["generation"]==GENERATION and realm["build"]==OLD["build"]
++            and realm["setup"]==OFF and sorted(realm["scenes"])==SCENES,ERR)
++    return service.baseline(realm)
++
++
++def readback(meta,generation,*,inverse=False,enabled=False,failed_generation=None):
++    _sealed()
++    require(enabled is False and type(inverse) is bool and len(meta)==24
++            and hex_digest(generation) not in (GENERATION,prior.GENERATION,"0"*64)
++            and meta==dict(OLD if inverse else STATIC,generation=generation),ERR)
++    if failed_generation is not None:
++        require(inverse and hex_digest(failed_generation) not in
++                (GENERATION,prior.GENERATION,generation,"0"*64),ERR)
++    return fingerprint(meta)
++
++
++def after(doc,meta,*,inverse=False,enabled=False):
++    expected=effective(inverse,enabled,owners=doc["common1268"]["metadata"])
++    gen=fingerprint([hex_digest(doc["instance"]),doc["started_utc"]])
++    require(type(doc["started_utc"]) is str and doc["started_utc"].strip()
++            and doc["generation"]==gen and doc["build"]==(OLD["build"] if inverse else BUILD) and doc["setup"]==OFF
++            and sorted(doc["scenes"])==SCENES and doc["endpoint"]==service.ENDPOINT
++            and all(doc.get(k) is True for k in service.HEALTH)
++            and all(doc.get(k) is True for k in (("rollback_verified","original_configuration_restored")
++                    if inverse else ("verified_target","rollback_available")))
++            and set(doc["qa194"])=={"manifest","player_utility"}
++            and doc["qa194"]["player_utility"]==meta["player_utility"]
++            and fingerprint(doc["common1268"])==fingerprint(expected),ERR)
++    stop=doc["c1268"]
++    require(set(stop)=={"predecessor","normal_stop","old_processes_ended","stopped","failed_generation"}
++            and stop["predecessor"]==GENERATION and stop["normal_stop"] is stop["old_processes_ended"] is True
++            and type(stop["stopped"]) is int and type(doc["observed"]) is int
++            and 0<stop["stopped"]<=doc["observed"],ERR)
++    return readback(meta,gen,inverse=inverse,enabled=enabled,failed_generation=stop["failed_generation"])
++
++
++def accepted(root,state,maintenance=MAINTENANCE):
++    from swg_test_studio import qa194
++    import review1268
++    require(maintenance==MAINTENANCE,ERR)
++    m=state["jobs"][maintenance]
++    proof=review1268.reviewed(root,state,maintenance)
++    review=m["review1268"]
++    carry=m["carry1268"]
++    require(review["review"]==fingerprint(proof) and review["inverse"] is False
++            and review["prior_generation"]==GENERATION and review["old_processes_ended"] is True
++            and review["attempt"]==carry["attempt"]==m["attempt"]
++            and review["retained"]==fingerprint(carry["retained"]) and carry["scope"]==fingerprint(m["plan"])
++            and review["source"]==carry["prior"]==carry["retained"]["source"]
++            and carry["p13"]==carry["retained"]["p13"]
++            and proof["approval"]==carry["approval"]
++            and review["generation"]==state["realm"]["generation"]==proof["generation"]
++            and proof["installed"]==PLAYER and proof["combat_base"]==HIT and proof["auto766"]==MEMBER,ERR)
++    return qa194.accepted(root,state,maintenance)
++
++
++def view(root,state):
++    """Require the authenticated forward. Review never grants access or creates an offer."""
++    marker=accepted(root,state)
++    m=state["jobs"][MAINTENANCE]
++    receipt=read_json(root/m["report"]["evidence"]["path"])
++    fields=read_json(root/receipt["qa194"]["manifest"]["path"])
++    measured=receipt["common1268"]
++    require(marker==fingerprint(receipt["qa194"]),ERR)
++    after(receipt,fields)
++    return dict(manifest=SEALED,bindings=BINDINGS,predecessor=GENERATION,guard=GUARD,
++                indexes=dict(full=measured["effective"],i5=measured["effective_i5"]),
++                additional=measured["additional"],templates=measured["templates"],direction="forward",
++                instance=state["instance"],epoch=state["epoch"],readback=fields,corrected=list(bridge1268.CASES),
++                baseline=service.baseline(state["realm"]),settings=measured["settings"],acceptance=marker)
++
++
++if __name__=="__main__":
++    parser=argparse.ArgumentParser(allow_abbrev=False)
++    parser.add_argument("--inverse",action="store_true")
++    parser.add_argument("--after",type=Path,required=True)
++    parser.add_argument("--fields",type=Path,required=True)
++    p=parser.parse_args()
++    doc=read_json(p.after)
++    require(doc["qa194"]["manifest"]["sha256"]==sha(p.fields.read_bytes()),ERR)
++    print(json.dumps(dict(comparison=after(doc,read_json(p.fields),inverse=p.inverse),accepted=False)))
+--- /dev/null
++++ b/legacy1268.py
+@@ -0,0 +1,33 @@
++"""Isolate the pre-existing M27 verifier from the new operator in one CLI process."""
++from contextlib import contextmanager
++from pathlib import Path
++import sys
++from threading import RLock
++
++ORIGINAL=Path(__file__).resolve().parent.parent/"entry1256-studio"
++# Only colliding top-level software modules. Retain the shared board implementation.
++_NAMES={p.stem for p in ORIGINAL.glob("*.py")}|{p.stem for p in (ORIGINAL/"tests").glob("*.py")}
++_modules={}
++_lock=RLock()
++_depth=0
++
++@contextmanager
++def m27():
++    global _depth
++    with _lock:
++        if _depth:
++            yield
++            return
++        _depth+=1
++        old_path=sys.path[:]
++        saved={n:sys.modules.pop(n) for n in _NAMES if n in sys.modules}
++        try:
++            sys.modules.update(_modules)
++            sys.path[:0]=[str(ORIGINAL),str(ORIGINAL/"tests")]
++            yield
++        finally:
++            sys.path[:]=old_path
++            _modules.clear()
++            _modules.update({n:sys.modules.pop(n) for n in _NAMES if n in sys.modules})
++            sys.modules.update(saved)
++            _depth-=1
+--- /dev/null
++++ b/retired1268.py
+@@ -0,0 +1,29 @@
++"""W2 only. Reconstruct the retained J442 comparison scope without service reads."""
++import transition1268 as op
++import bridge1268 as bridge
++from legacy1268 import m27
++from swg_test_studio.pull_board import require
++
++def project(ctx,attempt):
++    root,who,_=ctx
++    require(who=="W2",op.ERR)
++    state=op.beta264.snapshot(*ctx)
++    m=state["jobs"][op.M]
++    require(m["version"]==5 and m["status"]=="running" and "carry1268" not in m
++            and not m.get("service_check") and not state.get("fault"),op.ERR)
++    op._meeting(root,state,m,attempt)
++    original=bridge.projection(root,state)
++    with m27():
++        import retired1198 as r
++        past=bridge.phases.previous.rewind(root,original)
++        with r.m26():
++            old=r.bridge._projection(root,past)
++            m25=r.bridge.prior.service1189.rewind(root,old)
++            snapshot=r.bridge.prior._projection(root,m25)
++            owner=snapshot["jobs"][r.bridge.c.SOURCE]
++            prev=snapshot["jobs"][r.bridge.c.prior.SOURCE]
++            realm=op.c.service.proof(root,snapshot,prev,prev["report"]["evidence"],review=True)
++            historical=dict(snapshot,realm=realm,epoch=owner["epoch"],
++                setup=dict(snapshot["setup"],**op.c.service.baseline(realm)))
++            with r.bridge.prior.maintenance():
++                return r.prior._historic(root,historical)
+--- /dev/null
++++ b/review1268.py
+@@ -0,0 +1,94 @@
++"""Validate a separately signed transition. Read-only, no transaction, dispatch or release."""
++import common1268 as c
++from swg_test_studio import pull, pull_realm as service, qa194
++from swg_test_studio.pull_board import fingerprint, hex_digest, require, verify
++from swg_test_studio.store import read_json
++
++ERR="Need the exact successor plan, independent drain and verified shared installation."
++
++
++def scope(root,job):
++    """Check a coordinator's approved C1268 plan, without creating one."""
++    c.appointment()
++    c._sealed()
++    p=job["plan"]
++    approval=verify(root,p["approval"],{"approvals"})
++    require(approval==dict(path="approvals/Controller-I28-C1268COMMON-74d0f577.json",
++        sha256="9eac59572a79e3e5298ec8a39b9dec04d83ffe208870cadd8deba7ecb6b21400"),ERR)
++    doc=read_json(root/approval["path"])
++    files=doc["files"]
++    enabled=p["target"]["setup"]==c.ON
++    pins={"PROCEDURE.md":c.PROCEDURE,"manifest.json":c.SEALED,
++          "bindings.json":c.BINDINGS,"inverse-bindings.json":c.INVERSE}
++    require(not enabled and p["target"]["setup"]==c.OFF and doc.get("settings") is None,ERR)
++    pins["members.json"]=c.MEMBERS
++    require(doc["source"]==c.AUTH and set(files)==set(pins)
++            and all(files[k]["sha256"]==pin for k,pin in pins.items())
++            and p["procedure"]==p["rollback"],ERR)
++    require(job["id"]==doc["id"]==c.MAINTENANCE and job["requester"]==doc["requester"]=="Controller"
++            and doc["operator"]==job["tester"]==p["designated"]=="W2"
++            and doc["source"]==job["source"] and doc["rollback"]==p["rollback"]
++            and p["kind"]=="maintenance" and p["world"] is job["world"] is True
++            and not p["roles"] and not p["surface"] and not job["bindings"]
++            and not p["resources"] and not p["requires"] and p["depends"]==[c.SOURCE] and p["node"] is None
++            and doc["target"]==p["target"]==dict(job["baseline"],build=c.BUILD) and p["generation"]==c.GENERATION
++            and files["PROCEDURE.md"]==p["procedure"] and files["PROCEDURE.md"]["sha256"]==c.PROCEDURE
++            and files["manifest.json"]["sha256"]==c.SEALED
++            and files["bindings.json"]["sha256"]==c.BINDINGS
++            and files["inverse-bindings.json"]["sha256"]==c.INVERSE
++            and fingerprint(doc["change"])==fingerprint(c.CHANGES),ERR)
++    verify(root,job["source"],{"inbox"})
++    verify(root,p["rollback"],{"procedures"})
++    for pin in files.values():
++        verify(root,pin,{"procedures"})
++    return fingerprint(doc)
++
++
++def _review(root,state,job,inverse):
++    # Reconstruct M27 from its actual signed evidence, never from C1268 metadata.
++    realm=state["realm"]
++    previous=state["jobs"][c.SOURCE]
++    past=service.proof(root,state,previous,previous["report"]["evidence"],review=True)
++    earlier=dict(state,realm=past,epoch=previous["epoch"]+1)
++    with c.m27():
++        c.prior.accepted(root,earlier,c.SOURCE)
++    enabled=job["plan"]["target"]["setup"]==c.ON
++    require(state["jobs"][job["id"]]==job and job["status"] in pull.COLLECTED
++            and job["epoch"]==earlier["epoch"]==state["epoch"]-1
++            and job["report"]["outcome"]==("partial" if inverse else "pass")
++            and job["report_sha256"]==fingerprint(job["report"])
++            and job["baseline"]==c.target(past) and job["plan"]["target"]==dict(c.target(past,enabled),build=c.BUILD)
++            and job["plan"]["generation"]==c.GENERATION
++            and past["observed"]<=job["started"] and not state.get("fault")
++            and all(past[k]==realm[k] for k in (*service.BASE,"instance") if k not in ("setup","build")),ERR)
++    require(service.proof(root,earlier,job,job["inspection"],before=True,review=True)
++            ==job["service_check"],ERR)
++    ref=job["report"]["evidence"]
++    result=service.proof(root,state,job,ref,review=True,rolled_back=inverse)
++    require(all(realm[k]==result[k] for k in (*service.BASE,"instance","generation")),ERR)
++    doc=read_json(root/ref["path"])
++    capture=doc["qa194"]
++    pin=verify(root,capture["manifest"],{"approvals","evidence"})
++    meta=read_json(root/pin["path"])
++    digest=c.after(doc,meta,inverse=inverse,enabled=enabled and not inverse)
++    if not inverse:
++        require(qa194.accepted(root,state,job["id"])==fingerprint(capture),ERR)
++    return dict(maintenance=job["id"],instance=realm["instance"],generation=realm["generation"],
++                predecessor=past["generation"],epoch=state["epoch"],inverse=inverse,measurement=digest,
++                marker=fingerprint(capture),installed=meta["player_utility"],jedi501=meta["jedi501"],
++                combat_base=meta["combat_base"],auto766=meta.get("auto766"),
++                manifest=c.SEALED,bindings=doc["common1268"]["bindings"],setup=realm["setup"])
++
++
++def reviewed(root,state,maintenance,*,inverse=False,failed_generation=None):
++    """Read authenticated coordinator state only, with an independently acquired job ID."""
++    job=state["jobs"][maintenance]
++    approval=scope(root,job)
++    proof=_review(root,state,job,inverse)
++    import transition1268
++    doc=read_json(root/job["report"]["evidence"]["path"])
++    transition1268._before(job["service_check"],job)
++    require(transition1268._stop(doc,job["service_check"],job)==failed_generation,ERR)
++    require(failed_generation is None or (inverse is True and hex_digest(failed_generation)
++            not in (proof["predecessor"],proof["generation"],"0"*64)),ERR)
++    return dict(proof,approval=approval,release_verified=False)
+--- /dev/null
++++ b/transition1268.py
+@@ -0,0 +1,302 @@
++"""W2 zero-client inspection and W1 review for one separately authorized C1268 update.
++
++Never starts, stops or contacts the service. No actor, enrollment, permit,
++replay, membership deletion, assignment or release operation is exposed.
++"""
++import argparse
++import json
++import os
++from pathlib import Path
++import sqlite3
++import sys
++
++import bridge1268
++import common1268 as c
++import review1268
++from legacy1268 import m27
++
++# Reuse the exact M27 custody checks and their historical imports.
++transition1198=bridge1268.tx
++import beta264
++ended757=transition1198.ended757
++holds677,theta304=transition1198.holds677,transition1198.theta304
++from swg_test_studio import driver_claim, parity, pull, pull_window
++from swg_test_studio.pull_board import audit, fingerprint, pinned, require, transaction
++from swg_test_studio.store import read_json
++
++M=c.MAINTENANCE
++PILOT=transition1198.PILOT
++B,T=bridge1268.BETA,bridge1268.THETA
++ERR="Keep both M27 P13 outcomes, all holdings and the measured drain for the exact C1268 appointment."
++_preserved=transition1198._preserved
++_pair=transition1198._pair
++
++
++def _current(root,state,book):
++    with m27():
++        original=bridge1268.projection(root,state)
++        return transition1198.origin_after(root,original,book)
++
++
++def origin_after(root,state,book):
++    """Verify original custody from signed M28 commitments, never substitute the new group."""
++    m=state["jobs"][M]
++    carry=m["carry1268"]
++    reviewed=m["review1268"]
++    previous=state["jobs"][c.SOURCE]
++    past=c.service.proof(root,state,previous,previous["report"]["evidence"],review=True)
++    doc=read_json(root/m["report"]["evidence"]["path"])
++    failed=_stop(doc,past,m)
++    proof=review1268.reviewed(root,state,M,inverse=reviewed["inverse"],failed_generation=failed)
++    require(carry["p13"]==carry["retained"]["p13"]
++            and reviewed["attempt"]==carry["attempt"]==m["attempt"]
++            and reviewed["review"]==fingerprint(proof) and reviewed["old_processes_ended"] is True
++            and reviewed["generation"]==state["realm"]["generation"]
++            and reviewed["prior_group"]==carry["group"] and carry["approval"]==proof["approval"]
++            and reviewed["retained"]==fingerprint(carry["retained"])
++            and reviewed["group"]==book["shared_v1"]==theta304.group(state)
++            and book["digest"]==fingerprint([book["shared_v1"],book["members"]])
++            and all(carry["checkpoint"][case]["original"]==fingerprint(state["jobs"][case])
++                    for case in (B,T)),ERR)
++    # Reconstruct only the historical custody projection for comparison.
++    if carry["queued"]==bridge1268._ledger(state):
++        frozen=dict(state,realm=past,epoch=m["epoch"])
++    else:
++        require(reviewed["inverse"] is False and any(
++            state["fresh766"][k].get("phase1268") is True for k in bridge1268.CASES),ERR)
++        from service1268 import rewind
++        frozen=rewind(root,state)
++    require(frozen["epoch"]==m["epoch"] and frozen["realm"]==past
++            and carry["protected"]==_preserved(state) and carry["members"]==_pair(state,book)
++            and carry["p13"]==bridge1268.checkpoint(root,frozen)
++            and carry["queued"]==bridge1268._ledger(frozen),ERR)
++    prior=dict(frozen,setup=dict(state["setup"],**c.service.baseline(past)))
++    original=dict(book,shared_v1=carry["group"],digest=fingerprint([carry["group"],book["members"]]))
++    current=_current(root,prior,original)
++    require(current==carry["evidence"] and theta304.group(prior)==carry["group"],ERR)
++    return current
++
++
++def _status(root,state,book):
++    _preserved(state)
++    if state["realm"]["generation"]==c.GENERATION:
++        with m27():
++            c.prior.accepted(root,state,c.SOURCE)
++        bridge1268.snapshot(root,state,book)
++        review={}
++    else:
++        origin_after(root,state,book)
++        review=state["jobs"][M]["review1268"]
++    return dict(p13_preserved=True,pilot_version=state["jobs"][PILOT]["version"],version=62,reason="before-seal",ordinary_logout=True,release_verified=False,
++                generation=state["realm"]["generation"],inverse=review.get("inverse"),
++                service_transition=bool(review),home=None,property=None)
++
++
++def check(root,who,key):
++    """Authenticated W1 read, no sweep, writes, admission or service contact."""
++    c.appointment()
++    c._sealed()
++    require(who=="W1",ERR)
++    state=beta264.snapshot(root,who,key)
++    result=_status(root,state,driver_claim.manifest(parity.LEASE))
++    current=beta264.snapshot(root,who,key)
++    require(result==_status(root,current,driver_claim.manifest(parity.LEASE))
++            and state["jobs"][B]==current["jobs"][B],ERR)
++    return result
++
++
++def _guard(con):
++    pull_window.protect_checkpoint(con)
++    # Keep existing locks, retired history and queued requests unchanged
++    # while W2 and W1 perform the zero-client handoff.
++    con.execute(f"""
++      CREATE TRIGGER IF NOT EXISTS studio_c1268_held BEFORE UPDATE OF body ON board
++      WHEN json_type(OLD.body,'$.jobs.{M}.carry1268')='object'
++       AND json_type(OLD.body,'$.jobs.{M}.review1268') IS NULL
++       AND (json_extract(NEW.body,'$.fresh766') IS NOT json_extract(OLD.body,'$.fresh766')
++         OR json_extract(NEW.body,'$.members') IS NOT json_extract(OLD.body,'$.members')
++         OR json_extract(NEW.body,'$.continuity1180') IS NOT json_extract(OLD.body,'$.continuity1180')
++         OR json_extract(NEW.body,'$.holds') IS NOT json_extract(OLD.body,'$.holds')
++         OR json_extract(NEW.body,'$.jobs.{PILOT}') IS NOT json_extract(OLD.body,'$.jobs.{PILOT}')
++         OR json_extract(NEW.body,'$.continuity1155') IS NOT json_extract(OLD.body,'$.continuity1155')
++         OR json_extract(NEW.body,'$.jobs.{c.SOURCE}') IS NOT json_extract(OLD.body,'$.jobs.{c.SOURCE}')
++         OR json_extract(NEW.body,'$.fresh825') IS NOT json_extract(OLD.body,'$.fresh825')
++         OR json_extract(NEW.body,'$.fresh_actors') IS NOT json_extract(OLD.body,'$.fresh_actors')
++         OR json_extract(NEW.body,'$.jobs.{bridge1268.SCOUT}') IS NOT json_extract(OLD.body,'$.jobs.{bridge1268.SCOUT}')
++         OR json_extract(NEW.body,'$.jobs.{ended757.CASE}') IS NOT json_extract(OLD.body,'$.jobs.{ended757.CASE}')
++         OR json_extract(NEW.body,'$.jobs.{M}.carry1268') IS NOT json_extract(OLD.body,'$.jobs.{M}.carry1268')
++         OR CASE WHEN json_extract(NEW.body,'$.jobs.{M}.status')='collected'
++          THEN json_type(NEW.body,'$.jobs.{M}.review1268') IS NOT 'object'
++            OR json_extract(NEW.body,'$.jobs.{B}.status') IS NOT 'quarantined'
++            OR json_extract(NEW.body,'$.jobs.{T}.status') IS NOT 'quarantined'
++            OR json_extract(NEW.body,'$.jobs.{B}.tester') IS NOT 'W3'
++            OR json_extract(NEW.body,'$.jobs.{T}.version') IS NOT 37
++            OR json_extract(NEW.body,'$.jobs.{B}.version') IS NOT 62
++          ELSE json_extract(NEW.body,'$.jobs.{B}') IS NOT json_extract(OLD.body,'$.jobs.{B}')
++            OR json_extract(NEW.body,'$.jobs.{T}') IS NOT json_extract(OLD.body,'$.jobs.{T}')
++            OR json_type(NEW.body,'$.jobs.{M}.review1268') IS NOT NULL
++          END)
++      BEGIN SELECT RAISE(ABORT,'C1268 retains the original actor records through W1 collection'); END
++    """)
++
++
++def _meeting(root,state,m,attempt):
++    require(m["id"]==M and m["attempt"]==attempt and m["tester"]=="W2"
++            and m["epoch"]==state["epoch"] and m["plan"]["generation"]==c.GENERATION
++            and m["baseline"]==c.target(state["realm"]) and m["world"] is True
++            and not m["bindings"] and not m["plan"]["roles"] and not m["plan"]["surface"]
++            and "maintenance" in pull.member_ok(root,state,"W2")["capabilities"],ERR)
++    return review1268.scope(root,m)
++
++
++def _before(sample,m):
++    # An aggregate host witness only. No declaration about the server's
++    # per-actor map or the contents of a private callback queue is accepted here.
++    require(fingerprint(sample["common1268"])==fingerprint(c.effective(True,owners=sample["common1268"]["metadata"])),ERR)
++    require(m["plan"]["target"]["setup"]==c.OFF and "event1268" not in sample,ERR)
++    e=sample["c1268"]
++    require(set(e)=={"host_peers","notified","active_work","conflict"}
++            and type(e["host_peers"]) is int and e["host_peers"]==0
++            and e["active_work"] is e["conflict"] is False
++            and sorted(e["notified"])==["W2","W3","W7","W8"],ERR)
++
++
++def _inspect(root,con,state,m,attempt,ref,book,approval):
++    jobs=state["jobs"]
++    require(m["status"]=="running" and not m.get("service_check") and "carry1268" not in m
++            and not state["paused"] and not state.get("fault")
++            and pull_window.blockers(state,m)==sorted((B,T)),ERR)
++    pull.check_current(root,state,m)
++    with m27():
++        prior=c.prior.accepted(root,state,c.SOURCE)
++    sample=c.service.proof(root,state,m,ref,before=True)
++    _before(sample,m)
++    retained=bridge1268.snapshot(root,state,book)
++    rec=dict(approval=approval,attempt=attempt,prior=prior,group=book["shared_v1"],
++             evidence=_current(root,state,book),members=_pair(state,book),
++             retained=retained,checkpoint={},scope=fingerprint(m["plan"]),
++             queued=retained["held"]["requests"],p13=retained["p13"],protected=_preserved(state))
++    require(rec["prior"]==retained["source"] and rec["evidence"]==retained["held"]["beta"],ERR)
++    _guard(con)
++    for case in (B,T):
++        j=jobs[case]
++        # Keep both actor memberships and their locks intact. Preserve theta's
++        # detached W8 separately. Escrow earlier transition markers verbatim
++        # so no old-version bridge can operate on the prior appointment.
++        record=dict(original=fingerprint(j),version=j["version"],tester=j["tester"],prior={})
++        if case==T:
++            record["prior"]={k:j.pop(k) for k in (*holds677.PRIOR,"holds677")}
++        pull.change(j,"parked",tester=None)
++        rec["checkpoint"][case]=dict(record,parked=fingerprint(j))
++    m["carry1268"]=rec
++    result=pull.process(root,con,state,"W2","inspect-service",M,ref,None,attempt,None)
++    require(result["action"]=="approved-maintenance" and m["service_check"]==sample,ERR)
++    audit(con,"W2","inspect-service",M,dict(attempt=attempt,status=m["status"],digest=fingerprint(m)))
++    return dict(result,beta_released=False,theta_released=False,prior_session_absent=None)
++
++
++def _stop(doc,prior,m):
++    # Absence concerns running processes only. No claim about persistence,
++    # the earlier cause, or the contents of durable callback storage.
++    before=m["service_check"]["common1268"]["metadata"]
++    after=doc["common1268"]["metadata"]
++    require(all((before[k]["uid"],before[k]["gid"])==(after[k]["uid"],after[k]["gid"]) for k in before),ERR)
++    e=doc["c1268"]
++    require(set(e)=={"predecessor","normal_stop","old_processes_ended","stopped","failed_generation"}
++            and e["predecessor"]==c.GENERATION==prior["generation"]
++            and e["normal_stop"] is e["old_processes_ended"] is True
++            and type(e["stopped"]) is int and m["service_check"]["observed"]<=e["stopped"]<=doc["observed"]
++            and doc["generation"]!=c.GENERATION,ERR)
++    return e["failed_generation"]
++
++
++def _collect(root,con,state,m,attempt,book,approval,digest,reason):
++    rec=m["carry1268"]
++    require(m["status"]=="submitted" and m["report_sha256"]==digest==fingerprint(m["report"])
++            and rec["attempt"]==attempt and rec["scope"]==fingerprint(m["plan"])
++            and rec["approval"]==approval and rec["group"]==theta304.group(state)
++            and _pair(state,book)==rec["members"] and not pull_window.blockers(state,m)
++            and "review1268" not in m and reason and m["report"]["outcome"] in ("pass","partial"),ERR)
++    _before(m["service_check"],m)
++    old=state["realm"]
++    inverse=m["report"]["outcome"]=="partial"
++    pull.process(root,con,state,"W1","collect",M,None,digest,None,reason)
++    doc=read_json(root/m["report"]["evidence"]["path"])
++    failed=_stop(doc,old,m)
++    for case in (B,T):
++        j=state["jobs"][case]
++        point=rec["checkpoint"][case]
++        require(fingerprint(j)==point["parked"] and j["status"]=="parked",ERR)
++        j.update(status="quarantined",version=point["version"],tester=point["tester"],**point["prior"])
++        require(fingerprint(j)==point["original"],ERR)
++    previous=dict(state,realm=old,epoch=m["epoch"],setup=dict(state["setup"],**c.service.baseline(old)))
++    prior_book=dict(book,shared_v1=rec["group"],digest=fingerprint([rec["group"],book["members"]]))
++    require(rec["protected"]==_preserved(state) and rec["p13"]==rec["retained"]["p13"]
++            and rec["queued"]==bridge1268._ledger(state) and rec["evidence"]==fingerprint(state["jobs"][B])
++            and rec["retained"]==bridge1268.snapshot(root,previous,prior_book),ERR)
++    checked=review1268.reviewed(root,state,M,inverse=inverse,failed_generation=failed)
++    group=theta304.group(state)
++    require(book["shared_v1"] in (rec["group"],group) and group!=rec["group"],ERR)
++    updated=dict(book,shared_v1=group,digest=fingerprint([group,book["members"]]))
++    carried=dict(source=rec["prior"],retained=fingerprint(rec["retained"]),review=fingerprint(checked),
++                 inverse=inverse,release_verified=False)
++    require(carried["review"]==fingerprint(checked) and rec["members"]==_pair(state,updated),ERR)
++    m["review1268"]=dict(carried,attempt=attempt,prior_group=rec["group"],group=group,
++          old_processes_ended=True,ordinary_logout=True,before_session_absent=None,
++          persisted_callback_absence=None,prior_generation=c.GENERATION,generation=state["realm"]["generation"])
++    require(origin_after(root,state,updated)==rec["evidence"],ERR)
++    audit(con,"W1","collect",M,dict(attempt=attempt,status=m["status"],digest=fingerprint(m)))
++    # If only the database commit fails, an identical checked collection can
++    # complete from the new group with the same original member commitments.
++    if book["shared_v1"]!=group:
++        driver_claim.persist(parity.LEASE,updated)
++    return dict(maintenance=M,attempt=attempt,status=m["status"],inverse=inverse,
++                generation=state["realm"]["generation"],beta_released=False,theta_released=False)
++
++
++def operate(root,who,key,action,attempt,*,inspection=None,digest=None,reason=None):
++    c.appointment()
++    require((action,who) in {("inspect","W2"),("collect","W1")},ERR)
++    with transaction(root,who,key) as (con,state):
++        m=state["jobs"][M]
++        approval=_meeting(root,state,m,attempt)
++        with driver_claim.gate(parity.LEASE):
++            book=driver_claim.manifest(parity.LEASE)
++            if action=="inspect":
++                require(inspection and digest is reason is None,ERR)
++                ref=pinned(root,inspection,{"evidence"})
++                out=_inspect(root,con,state,m,attempt,ref,book,approval)
++            else:
++                require(inspection is None and digest and reason,ERR)
++                out=_collect(root,con,state,m,attempt,book,approval,digest,reason)
++            audit(con,who,action+"1268",M,out)
++    if action=="collect":
++        out.update(pull.delivered(root,m))
++    return out
++
++
++def main():
++    parser=argparse.ArgumentParser(description=__doc__,allow_abbrev=False)
++    sub=parser.add_subparsers(dest="action",required=True)
++    sub.add_parser("check")
++    for name in ("inspect","collect"):
++        p=sub.add_parser(name)
++        p.add_argument("--attempt",required=True)
++        if name=="inspect":
++            p.add_argument("--inspection",required=True)
++        else:
++            p.add_argument("--reason",required=True)
++            p.add_argument("--digest",required=True)
++    args=parser.parse_args()
++    env=os.environ
++    ctx=Path(env["SWG_PULL_BOARD"]).resolve(strict=True),env["SWG_PULL_ACTOR"],Path(env["SWG_PULL_KEY_FILE"])
++    if args.action=="check":
++        return check(*ctx)
++    return operate(*ctx,**vars(args))
++
++
++if __name__=="__main__":
++    try:
++        print(json.dumps(main(),allow_nan=False))
++    except (KeyError,TypeError,ValueError,OSError,IndexError,sqlite3.Error):
++        sys.exit(ERR)
+--- /dev/null
++++ b/test_seal1268.py
+@@ -0,0 +1,46 @@
++from pathlib import Path
++import unittest
++from copy import deepcopy
++import common1268 as c, review1268 as r
++from swg_test_studio.pull_board import fingerprint
++class C1268(unittest.TestCase):
++    def test_appointment(self):
++        root=c.build.ROOT.parents[3]/"studio"
++        name="approvals/Controller-I28-C1268COMMON-74d0f577.json"
++        a=c.read_json(root/name)
++        j=dict(id=c.MAINTENANCE,requester="Controller",tester="W2",world=True,source=c.AUTH,
++            bindings={},baseline=c.build.obj("inverse-target",c.prior.TARGET),
++            plan=dict(approval=dict(path=name,sha256=c.sha((root/name).read_bytes())),
++            rollback=a["rollback"],procedure=a["rollback"],target=a["target"],generation=c.GENERATION,
++            kind="maintenance",designated="W2",world=True,roles={},resources=[],requires=[],depends=[c.SOURCE],node=None,surface=None))
++        self.assertEqual(r.scope(root,j),fingerprint(a))
++        for deps in ([],["Controller-iter26-maintenance"],[c.SOURCE,"extra"],[c.SOURCE,c.SOURCE]):
++            bad=deepcopy(j)
++            bad["plan"]["depends"]=deps
++            self.assertRaises(ValueError,r.scope,root,bad)
++        j["plan"]["target"]=j["baseline"]
++        self.assertRaises(ValueError,r.scope,root,j)
++    def test_directions(self):
++        for inverse in (False,True):
++            meta=c.effective(inverse,owners={p:dict(uid=0,gid=0) for p in c.CHANGES})
++            instance="1"*64
++            stamp="synthetic"
++            generation=fingerprint([instance,stamp])
++            fields=dict(c.OLD if inverse else c.STATIC,generation=generation)
++            receipt=dict(instance=instance,started_utc=stamp,generation=generation,build=fields["build"],
++                setup=c.OFF,scenes=c.SCENES,endpoint=c.service.ENDPOINT,
++                common1268=meta,qa194=dict(manifest={},player_utility=fields["player_utility"]),
++                c1268=dict(predecessor=c.GENERATION,normal_stop=True,old_processes_ended=True,stopped=1,failed_generation=None),
++                observed=2,**{k:True for k in (*c.service.HEALTH,"rollback_verified","original_configuration_restored","verified_target","rollback_available")})
++            self.assertEqual(c.after(receipt,fields,inverse=inverse),fingerprint(fields))
++            if not inverse:
++                additions=[k for k,v in c.CHANGES.items() if v["prior_absent"]]
++                self.assertEqual(len(additions),17)
++                for k in additions:
++                    self.assertEqual((meta["metadata"][k]["uid"],meta["metadata"][k]["gid"],meta["metadata"][k]["mode"]),(0,0,"0644"))
++                bad=deepcopy(receipt)
++                bad["common1268"]["metadata"][next(k for k in additions if "uid" not in c.CHANGES[k])]["uid"]=1
++                self.assertRaises(ValueError,c.after,bad,fields)
++            for change in (dict(chat_server="1"*64),dict(effective="2"*64),dict(absent=["bad"])):
++                self.assertRaises(ValueError,c.after,dict(receipt,common1268=dict(meta,**change)),fields,inverse=inverse)
++            self.assertRaises(ValueError,c.after,receipt,dict(fields,generation=c.GENERATION),inverse=inverse)
+--- /dev/null
++++ b/qa_launcher/operation1268.py
+@@ -0,0 +1,38 @@
++"""Managed reader for one pinned W1/W2 appointment."""
++import json,os,sys,traceback
++from pathlib import Path
++sys.path.insert(0,str(Path(__file__).resolve().parent))
++import driver1250
++
++def main():
++    driver1250.engine()
++    import managed,transition1268 as op
++    from swg_test_studio import cli
++    from swg_test_studio.pull_board import require
++    root=Path(sys.argv[1])
++    role,key=managed.select(root)
++    args=sys.argv[2:]
++    os.environ.update(SWG_PULL_BOARD=str(root),SWG_PULL_ACTOR=role,SWG_PULL_KEY_FILE=str(key))
++    if args[0]=="retired":
++        import retired1268
++        require(len(args)==3 and args[1]=="--attempt","attempt")
++        print(retired1268.project((root,role,key),args[2]))
++        return
++    if args[0]=="pull":
++        require(args[1] in (("request","ready","assign","show") if role=="W1" else ("claim","start","heartbeat","finish","show") if role=="W2" else ())
++            and (args[1]=="assign" or args[2:4]==["--id",op.M])
++            and not any(a.startswith(("--board","--key","--actor")) for a in args),"scope")
++        if args[1]=="request":require(args[4:]==["--expect",op.c.AUTH["sha256"]],"appointment")
++        if args[1]=="assign":
++            from swg_test_studio.store import read_json
++            require(len(args)==4 and args[2]=="--file" and read_json(Path(args[3]))=={"W2":{"id":op.M,"version":2}},"appointment")
++        return cli.main(args)
++    require(role=="W1" and args[0] in ("check","collect") or role=="W2" and args[0]=="inspect","maintenance")
++    sys.argv=["transition1268.py"]+args
++    print(json.dumps(op.main()))
++
++if __name__=="__main__":
++    try:sys.exit(main())
++    except Exception:
++        f=next(f for f in reversed(traceback.extract_tb(sys.exc_info()[2])) if f.name not in ("require","check"))
++        sys.exit("Preserve state. Stopped at %s:%d"%(Path(f.filename).name,f.lineno))
+--- /dev/null
++++ b/OPERATIONS1268.md
+@@ -0,0 +1,35 @@
++# C1268COMMON on the original M27 instance
++
++Use only the current managed W1 or W2 caller from work/common1268-studio. No proxy role. The original holds and both earlier P13 histories remain in custody. Follow the W4 sealed procedure and W1's clearance, advance notice and actual drain. Do not repeat completed steps.
++
++    BOARD=/private/tmp/swg-parity-01a27885/studio
++    CASE=Controller-iter28-maintenance
++    studio1268() { python3 -IB qa_launcher/operation1268.py "$BOARD" "$@"; }
++
++W1 first checks the signed predecessor and uses the actual approval and exact source. Use the usual zero-client W2 maintenance plan with unchanged setup and scenes, M27 generation, the new target.json build and approval 9eac5957. Use the same procedure for both directions. W2 alone on the v2 assignment.
++
++    studio1268 check
++    studio1268 pull request --id "$CASE" --expect 2ba531835ba1d094211786b305fbdb5031a504342dc260efa15a34247913635f
++    studio1268 pull ready --id "$CASE" --expect 1 --file "$PLAN"
++    studio1268 pull assign --file "$ASSIGNMENT"
++
++Only W2 on W1 dispatch uses the actual M attempt.
++
++    studio1268 pull claim --id "$CASE" --attempt "$M"
++    studio1268 pull start --id "$CASE" --attempt "$M"
++    studio1268 retired --attempt "$M"
++    studio1268 inspect --attempt "$M" --inspection "evidence/$M/before.json"
++
++Measure actual common1268 fields against common1268.effective(inverse, owners=measured_metadata). Before uses inverse=True. Never substitute projections for observations. Include all actual digests and metadata for 84 retained plus 264 originals before or after inverse, 281 after forward. Require UID and GID 0 and mode 0644 for all 17 additions, including four library classes without previous owners. Of the 264 existing replacements, 31 require a measured original owner and 233 have pinned owners. Measure each original uid and gid, preserve them through the change, use exact sealed modes. Keep lists of 17 absent paths before or inverse and none forward. Compare all full, I5 and supplemental entries plus the eight direction-specific additional outputs. Include chat_server separately from the 24 fields. Preserve the prior quest565_unspent commitment. c1268 fields match the prior c1198 host structure, actual zero peers, no active work or conflict, all four notified. Keep all normal inspection checks and original instance. Wait for approved-maintenance and W1 clearance. Only W2 uses the sealed W4 procedure and journal. No other operations.
++
++After normal stop and controlled start use the actual new generation and 24 fields, normal service proof and c1268 stop evidence. Use --inverse only for the authorized rollback to the exact original bytes with verified absent files and a fresh generation. Never claim an unobserved process end.
++
++    python3 -B common1268.py --fields "$META" --after "$AFTER"
++    studio1268 pull finish --id "$CASE" --attempt "$M" --file "$REPORT"
++
++W1 only after actual submission and verification.
++
++    studio1268 collect --attempt "$M" --digest "$REPORT_SHA" --reason "$REVIEW"
++    studio1268 check
++
++Only a successful, measured forward can enable separate tester dispatch.
