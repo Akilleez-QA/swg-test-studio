@@ -3367,12 +3367,29 @@
             jedi501Require(("entertainer367".equals(p[2])?"W3":("chronicles219".equals(p[2])?"W8":"W7")).equals(p[1]) && !e1162Old.equals(p[5]),"e1162-scope");
     }
     private static boolean e1162Wait(obj_id s,java.util.Map<String,String> r,String phase,String why) throws Exception {
+        return e1162Wait(s,r,phase,why,false);
+    }
+    private static boolean e1162Wait(obj_id s,java.util.Map<String,String> r,String phase,String why,boolean vendor) throws Exception {
         if("ordinary-inactive".equals(why)||"ordinary-immunity".equals(why)) {
             a766Queue(s,r,phase,.5f);return true;
         }
         jedi501Require(why==null,why);
-        jedi501Require(getPosture(s)==POSTURE_UPRIGHT && getCurrentCommand(s)==0 && !hasObjVar(s,"npe.skippingTutorial")
-            && pvpGetAlignedFaction(s)==0 && pvpGetType(s)==PVPTYPE_NEUTRAL && !isIdValid(getGroupObject(s)),"e1162-state");
+        if(vendor) {
+            // v219Tick has already validated the three phases. Never export raw input.
+            String stage="v219-land".equals(phase)?"land":"arriving".equals(phase)?"arriving":
+                "v219-funded".equals(phase)?"funded":null;
+            jedi501Require(stage!=null,"chronicles-parent");
+            String prefix="chronicles-state-"+stage+"-";
+            jedi501Require(getPosture(s)==POSTURE_UPRIGHT,prefix+"posture");
+            jedi501Require(getCurrentCommand(s)==0,prefix+"command");
+            jedi501Require(!hasObjVar(s,"npe.skippingTutorial"),prefix+"tutorial");
+            jedi501Require(pvpGetAlignedFaction(s)==0,prefix+"faction");
+            jedi501Require(pvpGetType(s)==PVPTYPE_NEUTRAL,prefix+"pvp");
+            jedi501Require(!isIdValid(getGroupObject(s)),prefix+"group");
+        } else {
+            jedi501Require(getPosture(s)==POSTURE_UPRIGHT && getCurrentCommand(s)==0 && !hasObjVar(s,"npe.skippingTutorial")
+                && pvpGetAlignedFaction(s)==0 && pvpGetType(s)==PVPTYPE_NEUTRAL && !isIdValid(getGroupObject(s)),"e1162-state");
+        }
         return false;
     }
     private static String e1162XYZ(location q) throws Exception {
@@ -3819,7 +3836,7 @@
         boolean first="v219-land".equals(phase);
         if(!first)jedi501Require(("arriving".equals(phase)||"v219-funded".equals(phase))
             && isIdValid(getLocation(s).cell) && getLocation(s).cell.toString().equals(r.get("v219.cell")),"chronicles-parent");
-        if(e1162Wait(s,r,phase,first?h1049Ordinary(s):v219Interior(s,getLocation(s).cell)))return;
+        if(e1162Wait(s,r,phase,first?h1049Ordinary(s):v219Interior(s,getLocation(s).cell),true))return;
         v219Starter(s);
         if(first) {
             location p=getWorldLocation(s);

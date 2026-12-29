@@ -1,0 +1,34 @@
+--- a/holds1189.py
++++ b/holds1189.py
+@@ -92,9 +92,30 @@
+ chronicles-site-vendor-ray
+ """.split())
+ 
++_STATE1389 = frozenset("""
++chronicles-state-arriving-command
++chronicles-state-arriving-faction
++chronicles-state-arriving-group
++chronicles-state-arriving-posture
++chronicles-state-arriving-pvp
++chronicles-state-arriving-tutorial
++chronicles-state-funded-command
++chronicles-state-funded-faction
++chronicles-state-funded-group
++chronicles-state-funded-posture
++chronicles-state-funded-pvp
++chronicles-state-funded-tutorial
++chronicles-state-land-command
++chronicles-state-land-faction
++chronicles-state-land-group
++chronicles-state-land-posture
++chronicles-state-land-pvp
++chronicles-state-land-tutorial
++""".split())
++
+ _LABELS = {
+     _ENT: _SHARED | _TERMINAL,
+-    _SHOP: _SHARED | _CHRONICLES | _VENDOR,
++    _SHOP: _SHARED | _CHRONICLES | _VENDOR | _STATE1389,
+ }
+ _OUTPUT = {case: {label: "setup-hold-" + label for label in names}
+            for case, names in _LABELS.items()}
