@@ -59,8 +59,11 @@ def accepted(root,state):
 def offer(root,state,req,dep):
     exclusive(state,req)
     capacity.ledger(state)
-    member,busy=q._available(root,state,req)
-    count,_=q._resources(state,req)
+    # No existing reservation for a first request. Charge every current owner.
+    need(CASE not in state.get("fresh766",{}),"prior reservation")
+    trial=dict(state,fresh766={**state.get("fresh766",{}),CASE:dict(req,status="queued")})
+    member,busy=q._available(root,trial,trial["fresh766"][CASE])
+    count,_=q._resources(state)
     need('resource:guild292' not in busy,'occupied')
     slots=capacity.reserve(req['spec'],10-count,busy.union(state['setup']['slots']),interaction=req['interaction'])
     attempt=secrets.token_hex(16)

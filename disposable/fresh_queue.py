@@ -12,6 +12,7 @@ from swg_test_studio.pull_board import (audit, fingerprint, pinned,
 from swg_test_studio.store import read_json, write_json
 from fresh_requirements import requirements
 import fresh_capacity
+from qa_launcher.pool1468 import reservation1690
 
 # Original handoffs are inputs, never a source of actor authority.
 SOURCES = {"Controller-P03-727":(10,"collected"), "Controller-P01-77":(15,"collected"),
@@ -154,6 +155,8 @@ def _held(state, *, testers=False):
 
 
 def _resources(state,exclude=None):
+    if exclude is not None:
+        exclude=reservation1690.current(state,exclude)
     reserved=set()
     count=0
     for j in _held(state)+list(state["holds"].values()):
@@ -168,12 +171,8 @@ def _resources(state,exclude=None):
 
 
 def _available(root,state,j):
-    role=pull.member_ok(root,state,j["tester"])
-    require("protocol" in role["capabilities"] and not any(o is not j and o["tester"]==j["tester"]
-            for o in _held(state,testers=True)),"tester not available")
-    count,busy=_resources(state,j)
-    require(count+j["spec"]["actors"]<=10 and "driver:local-node" not in busy,"client limit or legacy driver")
-    return fingerprint(role),busy
+    return reservation1690.available(root,state,j,member=pull.member_ok,held=_held,
+                                     resources=_resources,fingerprint=fingerprint)
 
 
 def _code(recipe):
@@ -198,7 +197,9 @@ def _code(recipe):
             run_cache838.mjs cache_client838.mjs cache825.mjs cache_route825.mjs draci829.mjs transport825.mjs
             comm_client289.mjs quest_world541.mjs journal464.mjs action825.mjs swg_test_studio/trade_wire.mjs """
         extra[recipe] = both
-    return fingerprint({f:sha((here/f).read_bytes()) for f in common+extra[recipe].split()})
+    files={f:sha((here/f).read_bytes()) for f in common+extra[recipe].split()}
+    files["reservation1690.py"]=sha(Path(reservation1690.__file__).read_bytes())
+    return fingerprint(files)
 
 
 def _authorize(state,j):
@@ -208,6 +209,7 @@ def _authorize(state,j):
 
 
 def _check(root,state,j):
+    j=reservation1690.current(state,j)
     requested(root,state,j)
     role,busy=_available(root,state,j)
     require(j["epoch"]==state["epoch"] and j["member"]==role

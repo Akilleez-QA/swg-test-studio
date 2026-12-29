@@ -127,3 +127,19 @@ class Queue(TestCase):
         with transaction(*self.w1) as (_,state):
             self.assertEqual(state["jobs"],self.pre)
             self.assertEqual(state["fresh766"][MED]["history"][0]["prior"]["attempt"],j["attempt"])
+
+    def test_reload_same_reservation(self):
+        import json
+        self.deployment()
+        self.offer()
+        with transaction(*self.w1) as (_, state):
+            row = state["fresh766"][MED]
+            old = json.loads(json.dumps(row))
+            self.assertIsNot(row, old)
+            q._check(self.w1[0], state, old)
+            self.assertEqual(q._resources(state, old), q._resources(state, row))
+            self.assertRaises(ValueError, q._check, self.w1[0], state, dict(old, version=0))
+            other = json.loads(json.dumps(row))
+            state["fresh766"]["other"] = other
+            self.assertRaises(ValueError, q._check, self.w1[0], state, old)
+            del state["fresh766"]["other"]
