@@ -98,8 +98,13 @@ public class studio_shared_character extends base_script {
     public String withdraw(String input) {
         String use = input.trim().replaceFirst("^withdraw +", "");
         synchronized (outstanding) {
-            if (outstanding.remove(use) == null) return "SC1-denied";
-            return "SC1-withdrawn:"+use;
+            String nonce = outstanding.remove(use);
+            if (nonce == null) return "SC1-denied";
+            try {
+                return "SC1-withdrawn:"+use+":"+hash(nonce);
+            } catch (Exception bad) {
+                return "SC1-denied";
+            }
         }
     }
 

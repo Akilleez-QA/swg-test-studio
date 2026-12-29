@@ -1040,7 +1040,8 @@ The separate isolated fixture tooling keeps its own restrictions.
   and original roadmap. Pass the satisfied Observation to verify on the new
   session. Require both World and helper readback. A digest covers actual
   skill membership and inventory counts. It is not an item list.
-* Cancellation must use `withdraw` with the same worker and scope. Invalidate
+* Cancellation must use `withdraw` with the same worker, scope and original
+  challenged bytes. Require the matching nonce commitment. Invalidate
   pending requests before releasing authority. A spent record alone cannot
   confirm effects. On any ambiguous outcome retain the reservation for
   reconciliation. Do not retry, resume or delete spent records. Game mutations

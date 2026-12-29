@@ -213,11 +213,16 @@ def challenge(console, payload, current):
     return payload+b':'+matches[0]
 
 
-def withdraw(directory, console, scope):
+def withdraw(directory, console, scope, challenged):
     """Only a successful withdrawal of both gates proves cancellation."""
+    fields = challenged.decode('ascii').split(':')
+    require(len(fields) == 28 and fields[0] == 'sc1' and fields[1] == scope.deployment
+            and fields[2] == scope.use and fields[4] == scope.assignment and fields[5] == scope.session
+            and fields[25] == str(scope.worker))
+    expected = f'SC1-withdrawn:{scope.use}:{digest(token(fields[27]))}'
     revoke(directory, scope.use)
     response = _call(console, str(scope.worker), 'withdraw', scope.use)
-    require(response.strip() == b'SC1-withdrawn:'+scope.use.encode())
+    require(response.strip() == expected.encode('ascii'))
 
 
 def execute(directory, console, payload, signature, current):

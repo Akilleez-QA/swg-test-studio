@@ -64,3 +64,17 @@ class SharedCharacter(unittest.TestCase):
             with self.assertRaises(ValueError):
                 request(new, 'apply', before)
             self.assertTrue(one(new, 'verify', after, 101, 22, 1).satisfied)
+
+    def test_withdraw_original_challenge(self):
+        for nonce in ('e'*64, 'f'*64):
+            raw = sc.envelope('.', self.actor, self.settings, self.scope, 'baseline')
+            challenged = raw+b':'+b'e'*64
+            result = f'SC1-withdrawn:{self.scope.use}:{sc.digest(nonce)}'.encode()
+            with tempfile.TemporaryDirectory() as temp, patch.object(sc, '_call', return_value=result):
+                directory = Path(temp).resolve()
+                if nonce == 'e'*64:
+                    sc.withdraw(directory, None, self.scope, challenged)
+                else:
+                    with self.assertRaises(ValueError):
+                        sc.withdraw(directory, None, self.scope, challenged)
+                self.assertEqual((directory/(self.scope.use+'.spent')).read_bytes(), b'revoked')
