@@ -1,0 +1,155 @@
+// Private synchronous adapters for the two existing container1619 hooks only.
+// No World, second EntityIndex, polling, grant, command or custody operation.
+const scene='terrain/tatooine.trn'
+const bagTemplate='object/tangible/inventory/shared_character_inventory.iff'
+const applied=new Set(['baselines','object','transform','cell','details','appearance','parent','motion'])
+const positive=n=>Number.isSafeInteger(n)&&n>0
+const live=o=>o?.ready===true&&o.present===true&&o.visible!==false&&positive(o.life)&&
+  typeof o.template==='string'&&o.template.length>0
+export function pair1627(grant,providers,{combatEvent,tradeEvent}){
+ const g=structuredClone(grant)
+ if(g.ticket!=='SWG-1198'||g.scene!=='tatooine'||g.a.recipe!=='give1198'||g.b.recipe!=='receive1198'||
+    g.generation!=='@GENERATION@'||
+    g.build!=='@BUILD@'||
+    new Set([g.a.actor,g.b.actor,g.a.bag,g.b.bag]).size!==4||g.a.session===g.b.session||
+    providers.actor===providers.partner||typeof combatEvent!=='function'||typeof tradeEvent!=='function')
+   throw Error('gift-owner-scope')
+ let failure=null,handed=false
+ const refs={}
+ function lane(name,other,p,q){
+   const host=providers[name]
+   if(p.tester!=='W8'||![p.fresh,p.approved,p.ordinary].every(x=>x===true)||
+      typeof host?.owner!=='function'||typeof host.observe!=='function')throw Error('gift-owner-provider')
+   // Only event sequence watermarks and direct IDs. All actual rows, template
+   // names and lifetimes come from the sole original World index.
+   let epoch=0,revision=0,ready=false,previous=g.openedAt,firstRoots,missing=null,hostility=null
+   const motions=new Map(),ends=new Set(),direct=new Set(),roots=new Set([p.actor,q.actor,p.bag])
+   const fail=(field,expected=true,actual=null)=>{
+     failure??={name,field,expected,actual,epoch,revision}
+     return false
+   }
+   function observe(packet,e){
+     if(failure)return false
+     try{
+       if(refs[name])refs[name].complete=false
+       if(host.observe(Buffer.from(packet),structuredClone(e))!==true)return fail('owner-veto')
+       if(!handed&&tradeEvent(packet))return fail('preexisting-trade',false,true)
+       const combat=combatEvent(packet,p.actor)
+       if(combat?.kind==='pvp'&&combat.target===q.actor){
+         hostility=Boolean(combat.status&3)
+         if(hostility)return fail('partner-hostile',false,true)
+       }
+       if(['combat','unsupported','command'].includes(combat?.kind))return fail('interference',false,true)
+       if(!e)return true
+       if(e.type==='logout')return fail('logout',false,true)
+       if(e.type==='scene'){
+         if(++epoch!==1||e.scene!==scene)return fail('scene')
+         return true
+       }
+       if(e.type==='serverReady'){if(epoch===1)ready=true;return true}
+       if(!applied.has(e.type))return true
+       if(epoch!==1||typeof e.id!=='string')return fail('event-scope')
+       const id=e.id
+       if(e.type==='object'){
+         if(roots.has(id)&&(!e.present||ends.has(id)))return fail('root-change')
+         ends.delete(id);motions.delete(id);direct.delete(id)
+       }
+       if(e.type==='baselines')ends.add(id)
+       if(e.type==='motion'&&e.sequence!=null){
+         const last=motions.get(id),delta=(e.sequence-last)>>>0
+         if(last!=null&&(!delta||delta>=0x80000000))return true
+         motions.set(id,e.sequence)
+       }else if(e.position)motions.delete(id)
+       if(e.parent!=null&&e.parent!==id){
+         if(e.parent===p.bag)direct.add(id)
+         else direct.delete(id)
+       }
+       if([motions,ends,direct].some(x=>x.size>50000))return fail('index-bound')
+       revision++
+       return true
+     }catch{return fail('observer')}
+   }
+   function state(index,workerEpoch,workerRevision,at){
+     if(failure)return null
+     try{
+       const owner=host.owner()
+       if(owner?.clear!==true)return fail('supervisor-clear',true,owner?.clear===false?false:null)||null
+       if(owner?.actor!==p.actor||owner.attempt!==g.attempt||owner.session!==p.session||
+          owner.generation!==g.generation||owner.phase!=='ready'||owner.scene!==scene||
+          owner.ordinary!==true||owner.current!==true||
+          typeof owner.peer!=='string'||!owner.peer.length)return fail('current-owner')||null
+       if(!Number.isSafeInteger(at)||at<previous||at>=g.expiresAt)return fail('clock')||null
+       previous=at
+       if(!ready||epoch!==1||workerEpoch!==epoch)return fail('scene-ready')||null
+       if(workerRevision!==revision)return fail('revision',revision,workerRevision)||null
+       const ref=refs[name],mate=refs[other]
+       if(!index||(ref&&(ref.index!==index||ref.peer!==owner.peer))||
+          mate?.index===index||mate?.peer===owner.peer)return fail('peer-binding')||null
+       refs[name]??={index,peer:owner.peer}
+       missing=null
+       const actors=[index.get(p.actor),index.get(q.actor)],bag=index.get(p.bag)
+       const root=[...actors,bag]
+       if(!root.every(o=>live(o)&&ends.has(o.id)))missing='root-baselines'
+       else{
+         const lives=root.map(o=>o.life)
+         firstRoots??=lives
+         if(lives.some((n,i)=>firstRoots[i]!==n))return fail('root-life')||null
+         if(bag.parent!==p.actor||bag.template!==bagTemplate||!Number.isInteger(bag.arrangement)||
+             bag.arrangement<0||bag.arrangement>=64)return fail('bag')||null
+         if(!actors.every(o=>o.parent==='0'&&Number.isFinite(o.sampleAt)&&Array.isArray(o.position)&&
+             o.position.length===3&&[0,1,2].every(i=>Number.isFinite(o.position[i]))))
+           return fail('ground')||null
+         const distance=Math.hypot(...actors[0].position.map((n,i)=>n-actors[1].position[i]))
+         if(distance>6)return fail('range','<=6 m',Number.isFinite(distance)?distance:null)||null
+         const children=new Set()
+         for(const o of index.children(p.bag)){
+           if(o.parent!==p.bag||index.get(o.id)!==o||children.has(o.id)||!direct.has(o.id))
+             return fail('direct-link')||null
+           children.add(o.id)
+           if(!ends.has(o.id)||!live(o))missing='child-baselines'
+         }
+         if(children.size!==direct.size)return fail('direct-count',direct.size,children.size)||null
+         for(const o of index.values()){
+           if(o.parent===p.bag&&!children.has(o.id))return fail('missing-child')||null
+           if(o.parent===p.actor&&o.template===bagTemplate&&o!==bag)return fail('bag-alias')||null
+         }
+       }
+       refs[name].complete=!missing
+       return {actor:owner.actor,attempt:owner.attempt,generation:owner.generation,session:owner.session,
+         peer:owner.peer,ordinary:owner.ordinary,current:owner.current,scene:owner.scene,phase:owner.phase,
+         clear:owner.clear,epoch,revision,complete:!missing}
+     }catch{fail('state-unavailable');return null}
+   }
+   return Object.freeze({observe,state,issue:()=>failure?{...failure}:missing?
+     {name,field:missing,epoch,revision,expected:true,actual:null}:null,
+     facts:()=>({epoch,revision,hostility,direct:direct.size})})
+ }
+ const actor=lane('actor','partner',g.a,g.b),partner=lane('partner','actor',g.b,g.a)
+ return Object.freeze({actor,partner,bound(){
+   if(failure||handed||!refs.actor?.complete||!refs.partner?.complete)return false
+   // W2 takes over trade sequence checks after joint1590's authenticated boundPair.
+   handed=true
+   return true
+ }})
+}
+
+// Install before container1619 captures the two observe methods.
+export function install1627(grant,hosts,wire,lifetime){
+ const roles=['actor','partner']
+ if(hosts.actor===hosts.partner||typeof lifetime?.boundPair!=='function')throw Error('gift-host-binding')
+ const providers={}
+ for(const role of roles){
+   const h=hosts[role]
+   if(!h||!Object.isExtensible(h)||'state' in h||typeof h.owner!=='function'||
+      typeof h.observe!=='function'||Object.getOwnPropertyDescriptor(h,'observe')?.configurable===false)
+     throw Error('gift-host-provider')
+   providers[role]={owner:h.owner.bind(h),observe:h.observe.bind(h)}
+ }
+ const h=pair1627(grant,providers,wire)
+ for(const k of roles)Object.defineProperties(hosts[k],{
+   observe:{value:h[k].observe,writable:false,configurable:false},
+   state:{value:h[k].state,writable:false,configurable:false}
+ })
+ return Object.freeze({actor:h.actor,partner:h.partner,
+   boundPair:(q,l)=>lifetime.boundPair(q,l)===true&&h.bound()})
+}

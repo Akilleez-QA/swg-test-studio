@@ -1,3 +1,5 @@
+import {install1627} from './host1627.mjs'
+import {combatEvent} from './swg_test_studio/combat_event.mjs'
 // The supervisor alone supplies the authenticated immutable creation projection,
 // current owner handles and measured client inputs. No raw request entry.
 import {resolver1627} from './resolver1627.mjs'
@@ -17,7 +19,8 @@ export function bind1628(snapshot,port,wire,hosts,inputs) {
     if(typeof port[k]!=='function')throw Error('gift-port-'+k)
     trusted[k]=port[k].bind(port)
   }
-  trusted.boundPair=lifetime.boundPair
+  const evidence=install1627(bound.grant,hosts,{combatEvent,tradeEvent:wire.tradeEvent},lifetime)
+  trusted.boundPair=evidence.boundPair
   trusted.verifyFreshPair=lifetime.verifyFreshPair
   return container1619(bound.grant,Object.freeze(trusted),wire,hosts)
 }

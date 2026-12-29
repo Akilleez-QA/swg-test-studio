@@ -54,3 +54,11 @@ the proposed request. Before committing, append the candidate record to a copy
 and check again without pending. This checks order and evidence consistency
 only. Authentication, validity time, actual custody, and once-only persistence
 remain supervisor duties. An accepted prefix is never itself a passing result.
+
+Stage the worker with stage_pair.stage using the approved build and generation.
+The compatible host must provide sync1596.mjs, fresh_input.mjs and
+swg_test_studio/combat_event.mjs alongside the staged code. Bind two independent
+owner and observe hooks before attachment. Each owner must supply current
+authenticated identity and affirmative supervisor clearance. Replicated
+direct inventory and end baselines cannot establish hidden capacity.
+Require the original server preflight and stock issue checks in the same flow.
