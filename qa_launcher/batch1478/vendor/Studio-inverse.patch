@@ -1,0 +1,78 @@
+--- holds1189.py
++++ holds1189.py
+@@ -92,12 +92,6 @@
+ chronicles-site-vendor-ray
+ """.split())
+ 
+-_CHRONICLES = _CHRONICLES | frozenset(
+-    f"chronicles-{stage}-state-{predicate}"
+-    for stage in ("land", "arrive", "funded")
+-    for predicate in ("posture", "command", "tutorial", "faction", "pvp", "group")
+-)
+-
+ _LABELS = {
+     _ENT: _SHARED | _TERMINAL | frozenset(['terminal-abort', 'terminal-blocked', 'terminal-child', 'terminal-clear', 'terminal-contents', 'terminal-create', 'terminal-custody', 'terminal-destroy', 'terminal-drift', 'terminal-ground', 'terminal-id', 'terminal-identity', 'terminal-isolation', 'terminal-local', 'terminal-overlap', 'terminal-planet', 'terminal-position', 'terminal-query', 'terminal-radius', 'terminal-removal', 'terminal-run', 'terminal-scope', 'terminal-sight', 'terminal-solid', 'terminal-timer', 'terminal-traffic', 'terminal-water']),
+     _SHOP: _SHARED | _CHRONICLES | _VENDOR,
+--- batch_host1176.mjs
++++ batch_host1176.mjs
+@@ -338,16 +338,9 @@
+     bus=pending=grant=frames=undefined
+     owner?.stop()
+   }
+-  function arrivalHold(e){
+-    if(bound)return 'placement-bound'
+-    if(epoch!==2)return 'placement-epoch'
+-    if(e.scene!==(shop?away:home))return 'placement-load-scene'
+-    if(issue)return 'placement-issue'
+-    return null
+-  }
+   return Object.freeze({raw,state,bind,advance,stop,
+     removalStatus:()=>removal?.status()??"unknown",
+     boarding:()=>!stopped&&!finished&&!bound&&cursor===0&&!issue,
+     clockPending:()=>!ready||!bus||!index?.get(actor)?.ready,
+-    arrival:e=>arrivalHold(e)===null,arrivalHold})
++    arrival:e=>!bound&&epoch===2&&e.scene===(shop?away:home)&&!issue})
+ }
+--- batch_worker1176.mjs
++++ batch_worker1176.mjs
+@@ -33,16 +33,6 @@
+   check(actor.type==='Normal'&&actor.species===species&&
+     [reader.opcode(base+file),reader.opcode(base+'shared_'+file)].includes(actor.template))`)
+   swap("check(ticket.galaxy.name === 'swg'", "check(ticket.character.type==='Normal'&&ticket.character.template===actor.template&&ticket.character.species===species&&ticket.galaxy.name === 'swg'")
+-  // Change only the P13 vendor failure categories. No added frames or retries.
+-  swap("          return fail('placement')\n        if(phase==='loading'",
+-       "          return fail(task.id==='Controller-P13-219'?'placement-position':'placement')\n        if(phase==='loading'")
+-  swap("if(!game.arrival(e))return fail('placement')",`if(task.id==='Controller-P13-219'){
+-            const hold=game.arrivalHold(e)
+-            if(hold!==null)return fail(hold)
+-          }else if(!game.arrival(e))return fail('placement')`)
+-  swap("'terrain/tatooine.trn'))return fail('placement')",
+-       "'terrain/tatooine.trn'))return fail(task.id==='Controller-P13-219'?'placement-ready-scene':'placement')")
+-  swap("'actor','placement','control'", "'actor','placement','control','placement-position','placement-bound','placement-epoch','placement-load-scene','placement-issue','placement-ready-scene'")
+   return source
+ }
+ 
+--- fresh_operator.py
++++ fresh_operator.py
+@@ -50,11 +50,7 @@
+         self.world_received=message["event"]
+         if self.world_received=="failed":
+             reason=message.get("reason")
+-            allowed=("phase","population","actor","placement","control")
+-            if getattr(self,"vendor1472",False):
+-                allowed+=("placement-position","placement-bound","placement-epoch",
+-                          "placement-load-scene","placement-issue","placement-ready-scene")
+-            self.world_stop=reason if reason in allowed else "other"
++            self.world_stop=reason if reason in ("phase","population","actor","placement","control") else "other"
+         if self.world_received!=event:
+             raise ValueError("Unexpected World event")
+         return message
+@@ -315,8 +311,6 @@
+                 window.check=guard.poll1302 if j["recipe"] in ("dearic1194","wayfar1163","endor1202") else guard
+                 window.guard()
+                 peer=_peer(node,worker,run_dir,slot,window)
+-                if j["recipe"]=="chronicles219" and task["id"]=="Controller-P13-219":
+-                    peer.vendor1472=True
+                 start=dict(root=str(lib),hashes=parity.HASHES,profile=profile,task=task,entry766=entry)
+                 if j["recipe"] in ("entertainer367","chronicles219"):
+                     start["batch1176"]=adapter.context(exchange,task)

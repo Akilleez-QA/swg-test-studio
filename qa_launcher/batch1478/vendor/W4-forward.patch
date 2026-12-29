@@ -1,0 +1,31 @@
+--- auto766.java.inc
++++ auto766.java.inc
+@@ -3994,12 +3994,27 @@
+         return ",\"bag\":\""+bag+"\",\"room\":"+getVolumeFree(bag)+",\"spring\":false,\"other_tokens\":false,\"silver\":"+count
+             +",\"stacks\":["+stack+"],\"box\":false,\"manual\":false,\"comprehend\":false,\"speak\":false";
+     }
++    private static boolean v1472Wait(obj_id s,java.util.Map<String,String> r,String phase,String why) throws Exception {
++        if("ordinary-inactive".equals(why)||"ordinary-immunity".equals(why)) {
++            a766Queue(s,r,phase,.5f);return true;
++        }
++        jedi501Require(why==null,why);
++        // v219Tick has already checked the phase and parent. Keep short-circuit order.
++        String tag="chronicles-"+("v219-land".equals(phase)?"land":"arriving".equals(phase)?"arrive":"funded")+"-state-";
++        jedi501Require(getPosture(s)==POSTURE_UPRIGHT,tag+"posture");
++        jedi501Require(getCurrentCommand(s)==0,tag+"command");
++        jedi501Require(!hasObjVar(s,"npe.skippingTutorial"),tag+"tutorial");
++        jedi501Require(pvpGetAlignedFaction(s)==0,tag+"faction");
++        jedi501Require(pvpGetType(s)==PVPTYPE_NEUTRAL,tag+"pvp");
++        jedi501Require(!isIdValid(getGroupObject(s)),tag+"group");
++        return false;
++    }
+     private static void v219Tick(obj_id s,java.util.Map<String,String> r,String phase) throws Exception {
+         v219Scope(s,r);
+         boolean first="v219-land".equals(phase);
+         if(!first)jedi501Require(("arriving".equals(phase)||"v219-funded".equals(phase))
+             && isIdValid(getLocation(s).cell) && getLocation(s).cell.toString().equals(r.get("v219.cell")),"chronicles-parent");
+-        if(e1162Wait(s,r,phase,first?h1049Ordinary(s):v219Interior(s,getLocation(s).cell)))return;
++        if(v1472Wait(s,r,phase,first?h1049Ordinary(s):v219Interior(s,getLocation(s).cell)))return;
+         v219Starter(s);
+         if(first) {
+             location p=getWorldLocation(s);

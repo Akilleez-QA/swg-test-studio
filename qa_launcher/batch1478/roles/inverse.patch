@@ -1,0 +1,345 @@
+--- a/auto766.java.inc.in
++++ b/auto766.java.inc.in
+@@ -10,4 +10,4 @@
+         String[] p=raw.split("[|]",-1), proof=certificate.split("[|]",-1);
+-        jedi501Require(p.length==12 && "A766".equals(p[0]) && ("cache68imperial".equals(p[2])?"W11".equals(p[1]):p[1].matches("W(?:[2-9]|10|11)"))
+-            && p[2].matches("give1198|receive1198|beast718|fishing617|wayfar1163|dearic1194|endor1202|entertainer367|chronicles219|events1081|hunt79|smuggler687|medic403|launcher846|medic407|medic727|market769|palace77|jedi89|scout1002|burst400|burst400out|cache68imperial|cache68rebel")
++        jedi501Require(p.length==12 && "A766".equals(p[0]) && p[1].matches("W[2378]")
++            && p[2].matches("beast718|fishing617|wayfar1163|dearic1194|endor1202|entertainer367|chronicles219|events1081|hunt79|smuggler687|medic403|launcher846|medic407|medic727|market769|palace77|jedi89|scout1002|burst400|burst400out|cache68imperial|cache68rebel")
+             && actor.equals(p[3]) && p[3].matches("[1-9][0-9]{0,18}") && Long.parseLong(p[3])>1
+@@ -41,6 +41,2 @@
+         if("fishing617".equals(p[2]))jedi501Require("W7".equals(p[1]),"617-role");
+-        if("give1198".equals(p[2])||"receive1198".equals(p[2]))jedi501Require("W8".equals(p[1]),"1198-role");
+-        // These three legacy recipes have no narrower parser-level tester check.
+-        if("medic727".equals(p[2]) || "scout1002".equals(p[2]) || "palace77".equals(p[2]))
+-            jedi501Require(p[1].matches("W(?:2|3|7|8)"),"legacy-role");
+         e1162Scope(p);
+@@ -66,3 +62,3 @@
+         }
+-        jedi501Require((dearicFile || "pair.used".equals(name) || name.matches("chronicles[.](in|out)|hunt[.](in|out)|fish[.](in|out|gear|bank)|read[.]([1-9]|1[0-9]|2[0-4])[.]used") || name.matches("(setup|bonus|cast|train|drops)[.](used|json)|(?:first|final|stop)[.]used|(?:first|stance|area)[.]json") || "result.json".equals(name) || name.matches("read[.][1-9][0-9]{0,3}[.]json")
++        jedi501Require((dearicFile || name.matches("chronicles[.](in|out)|hunt[.](in|out)|fish[.](in|out|gear|bank)|read[.]([1-9]|1[0-9]|2[0-4])[.]used") || name.matches("(setup|bonus|cast|train|drops)[.](used|json)|(?:first|final|stop)[.]used|(?:first|stance|area)[.]json") || "result.json".equals(name) || name.matches("read[.][1-9][0-9]{0,3}[.]json")
+             || name.matches("(cave|return|inside|outside|step([0-9]|1[01]))[.](used|json)|(goin|goout|endin|endout)[.]json")) && value.length()<=4096
+@@ -204,6 +200,2 @@
+                     jedi501Require(!p[7].equals(other.get("nonce")) && p[5].equals(other.get("generation")),"collision");
+-                if("cache68imperial".equals(p[2])) {
+-                    for(java.util.Map<String,String> other:a766Runs.values())
+-                        jedi501Require(!other.get("permit").startsWith("A766|W11|cache68imperial|"),"cache-busy");
+-                }
+                 a766Once(id,"setup.used",raw);
+@@ -250,5 +242,2 @@
+                     h1049Tick(self,r,phase);return SCRIPT_CONTINUE;
+-                }
+-                if("join1198".equals(phase)||"issued1198".equals(phase)){
+-                    pair1468(self,r,phase);return SCRIPT_CONTINUE;
+                 }
+@@ -283,3 +272,3 @@
+                 if(r.containsKey("u898.since"))jedi501Require(why==null,why);
+-                if("start".equals(phase) && ("give1198".equals(p[2]) || "receive1198".equals(p[2]) || "beast718".equals(p[2]) || "fishing617".equals(p[2]) || "wayfar1163".equals(p[2]) || "chronicles219".equals(p[2]) || "entertainer367".equals(p[2]) || "events1081".equals(p[2]) || "hunt79".equals(p[2]) || "smuggler687".equals(p[2]) || "market769".equals(p[2]) || "medic403".equals(p[2]) || "launcher846".equals(p[2]) || "medic407".equals(p[2]) || p[2].startsWith("cache68") || b875Recipe(p[2]))
++                if("start".equals(phase) && ("beast718".equals(p[2]) || "fishing617".equals(p[2]) || "wayfar1163".equals(p[2]) || "chronicles219".equals(p[2]) || "entertainer367".equals(p[2]) || "events1081".equals(p[2]) || "hunt79".equals(p[2]) || "smuggler687".equals(p[2]) || "market769".equals(p[2]) || "medic403".equals(p[2]) || "launcher846".equals(p[2]) || "medic407".equals(p[2]) || p[2].startsWith("cache68") || b875Recipe(p[2]))
+                     && hasObjVar(self,"npe.skippingTutorial")) {
+@@ -319,3 +308,2 @@
+                     case "fishing617":f1461Out(self,r,phase);break;
+-                    case "give1198":case "receive1198":pair1468(self,r,phase);break;
+                     case "beast718":dispatch1437(self,r,phase);break;
+@@ -1571,3 +1559,3 @@
+         if(p[2].startsWith("cache68") || b875Recipe(p[2]))
+-            jedi501Require(("cache68imperial".equals(p[2])?"W11":p[2].startsWith("cache68")?"W7":"W2").equals(p[1])
++            jedi501Require((p[2].startsWith("cache68")?"W7":"W2").equals(p[1])
+                 && !c838Base.equals(p[5]),"new-scope");
+@@ -1660,3 +1648,3 @@
+         boolean imp="cache68imperial".equals(p[2]);
+-        jedi501Require((imp?"W11":"W7").equals(p[1]) && (imp || "cache68rebel".equals(p[2]))
++        jedi501Require("W7".equals(p[1]) && (imp || "cache68rebel".equals(p[2]))
+             && "setup".equals(r.get("channel")) && !r.containsKey("ready")
+@@ -1829,42 +1817,16 @@
+     // U924. Imperial only. Reject occupied candidates without suppressing unknown geometry.
+-    // A1469. Fixed exterior witnesses only. Never request loading or infer it from empty space.
+-    private static void c1469Resident(location q,int row,String template,float x,float y,float z) throws Exception {
+-        obj_id[] ids=getObjectsInRange(new location(x,y,z,"tatooine"),2f);
+-        jedi501Require(ids!=null,"cache-residency");
+-        boolean seen=false;
+-        for(obj_id o:ids) {
+-            jedi501Require(jedi501Local(o) && o.isInitialized(),"cache-residency");
+-            if(!hasObjVar(o,"buildoutObjectId") || getIntObjVar(o,"buildoutObjectId")!=row)continue;
+-            jedi501Require(!seen && isInWorld(o) && isInWorldCell(o) && !isIdValid(getContainedBy(o))
+-                && template.equals(getTemplateName(o)),"cache-residency");
+-            location at=getWorldLocation(o);
+-            jedi501Require(at!=null && "tatooine".equals(at.area) && !isIdValid(at.cell)
+-                && at.x==x && at.z==z && Float.isFinite(at.y) && Math.abs(at.y-y)<=.25f,"cache-residency");
+-            float radius=getObjectCollisionRadius(o);
+-            double distance=b825Distance(q,at);
+-            jedi501Require(Float.isFinite(radius) && radius>=0 && Double.isFinite(distance)
+-                && distance>radius+.6f,"cache-extent");
+-            seen=true;
+-        }
+-        jedi501Require(seen,"cache-residency");
+-    }
+-    private static void c1469Exterior(location q) throws Exception {
+-        jedi501Require(q!=null && "tatooine".equals(q.area) && !isIdValid(q.cell)
+-            && b825Distance(c838Ground(q.x,q.z),q)<=.25,"cache-dry");
+-        c1469Resident(q,-19,"object/building/tatooine/cave_tatooine_legacy_darklighter.iff",
+-            1811.49f-2048f,81.0711f,1247.56f-8192f);
+-        c1469Resident(q,-2017233747,"object/tangible/ground_spawning/area_spawner.iff",
+-            1743.89f-2048f,48.205f,1251.65f-8192f);
+-    }
+     private static location u924Start(obj_id s) throws Exception {
+-        location anchor=c838Ground(-287,-6928),previous=anchor;
+         String[] failure=new String[2];
+-        for(int i=0;i<=5;i++) {
+-            location q=i==0?anchor:c838Ground(-287f-i/5f,-6928f-6f*i/5f);
+-            c1469Exterior(q);
+-            u924Room(s,q,null,false,failure,"start",i==0?"origin":"nominal");
+-            jedi501Require(Math.abs(q.y-previous.y)<=Math.hypot(q.x-previous.x,q.z-previous.z),"cache-approach");
+-            previous=q;
+-        }
+-        return anchor;
++        for(int d:new int[]{0,6,-6}) {
++            location q=c838Ground(-282,-6940+d);
++            if(!u924Room(s,q,null,true,failure,"start","origin"))continue;
++            // A nominal first leg may only disqualify a candidate. No movement here.
++            boolean clear=true;
++            for(int n=1;n<=4;n++) {
++                location sample=c838Ground(q.x-1.5f*n,q.z);
++                if(!u924Room(s,sample,null,true,failure,"start","nominal")){clear=false;break;}
++            }
++            if(clear)return q;
++        }
++        throw new IllegalStateException(u979Reason("start",failure));
+     }
+@@ -1880,3 +1842,3 @@
+             int steps=(int)Math.ceil(run/1.5);
+-            jedi501Require(steps>=1 && steps<=32 && (to!=enter || (e==6 && (steps==4 || steps==5))),"cache-segment");
++            jedi501Require(steps>=1 && steps<=32 && (to!=enter || steps<=10),"cache-segment");
+             location previous=from;
+@@ -1884,3 +1846,2 @@
+                 location p=c838Ground(from.x+(to.x-from.x)*i/steps,from.z+(to.z-from.z)*i/steps);
+-                c1469Exterior(p);
+                 if(!u924Room(s,p,speaker,true,failure,null,to==enter?"entry":i==steps?"talk":"approach"))return null;
+@@ -1903,3 +1864,3 @@
+         String[] job=a766Bound(s,r);
+-        jedi501Require("W11".equals(job[1]) && "cache68imperial".equals(job[2]) && "setup".equals(r.get("channel"))
++        jedi501Require("W7".equals(job[1]) && "cache68imperial".equals(job[2]) && "setup".equals(r.get("channel"))
+             && (first?"arriving":"cache-read").equals(r.get("phase")) && "1".equals(r.get("arrival"))
+@@ -1908,6 +1869,6 @@
+         String where=c838XYZ(from)+"|"+speaker+"|"+c838XYZ(npc);
+-        jedi501Require(anchor.x==-287 && anchor.z==-6928
++        int d=(int)(anchor.z+6940);
++        jedi501Require(anchor.x==-282 && (d==0 || d==6 || d==-6) && anchor.z==-6940+d
+             && b825Distance(from,anchor)<=.25 && !isIdValid(from.cell) && !isIdValid(npc.cell),"cache-outside");
+         String phase=first?"select":"recheck";
+-        c1469Exterior(from);
+         u924Room(s,from,speaker,false,new String[2],phase,"actual");
+@@ -1915,4 +1876,4 @@
+         if(!first)jedi501Require(speaker.equals(c838Object(r,"draci")),"cache-npc");
+-        int[] lanes={6};
+-        // Only finite room rejection permits the second offset.
++        int[] lanes=d==0?new int[]{0,6,-6}:new int[]{d,0,-d};
++        // U955. All original lanes first. Only finite occupancy can disqualify a path.
+         for(float dx:new float[]{3f,4.5f}) {
+@@ -2075,3 +2036,3 @@
+         jedi501Require(Thread.holdsLock(a766Runs) && r==a766Runs.get(s.toString()) && s.equals(getSelf())
+-            && ("cache68imperial".equals(job[2])?"W11":"W7").equals(job[1]) && ("cache68imperial".equals(job[2]) || "cache68rebel".equals(job[2]))
++            && "W7".equals(job[1]) && ("cache68imperial".equals(job[2]) || "cache68rebel".equals(job[2]))
+             && "setup".equals(r.get("channel")) && "arriving".equals(r.get("phase"))
+@@ -2123,3 +2084,2 @@
+             location begin=imp?u924Start(s):c838Ground(-282,-6930);
+-            if(imp)c1469Exterior(begin);
+             if(imp)u924Room(s,begin,null,false,new String[2],"place","origin");
+@@ -2134,3 +2094,2 @@
+             jedi501Require(b825Distance(p,getWorldLocation(s))<=.25,"cache-outside");
+-            if(imp)c1469Exterior(p);
+             obj_id speaker="arriving".equals(phase)?u898First(s,r,p):c838Draci();
+@@ -2160,3 +2119,3 @@
+         jedi501Require(n<=2048 && n>0 && "cave".equals(r.get("channel")) && "cave".equals(r.get("phase"))
+-            && !r.containsKey("cachePeer") && ("cache68imperial".equals(p[2])?"W11":"W7").equals(p[1]) && p[2].startsWith("cache68")
++            && !r.containsKey("cachePeer") && "W7".equals(p[1]) && p[2].startsWith("cache68")
+             && c838Arm(r,"cave")==null && s.equals(getSelf()) && r==a766Runs.get(p[3])
+@@ -5672,188 +5631 @@
+     }
+-
+-    // Private QA-only methods. Host binds one new ordinary pair, one retained map
+-    // per attempt, and consumes each signed phase before calling. Never client input.
+-    private static final String[] k1447 = {
+-        "item_event_halloween_bat_pheromone_01_01",
+-        "item_event_halloween_spider_pheromone_01_01",
+-        "item_event_halloween_trick_device_02_01"
+-    };
+-    private static final String[] t1447 = {
+-        "object/tangible/event_perk/halloween_bat_pheromone.iff",
+-        "object/tangible/event_perk/halloween_spider_pheromone.iff",
+-        "object/tangible/veteran_reward/item_trick_treat_2.iff"
+-    };
+-    private static obj_id bag1447(obj_id p,int room) throws Exception {
+-        jedi501Ordinary(p);
+-        obj_id b=script.library.utils.getInventoryContainer(p);
+-        jedi501Require(jedi501Local(b) && p.equals(getOwner(b)) && getContainerType(b)==2
+-            && getVolumeFree(b)>=room,"1198-room-owner");
+-        return b;
+-    }
+-    private static void rows1447() throws Exception {
+-        for(int i=0;i<3;i++) {
+-            dictionary d=dataTableGetRow(script.library.static_item.MASTER_ITEM_TABLE,k1447[i]);
+-            String scripts=i==2 ? "item.special.temporary_item,event.halloween.trick_device" : "object.autostack,item.target_buff";
+-            jedi501Require(d!=null && k1447[i].equals(d.getString("name"))
+-                && t1447[i].equals(d.getString("template_name")) && scripts.equals(d.getString("scripts"))
+-                && (i==2 || d.getInt("charges")==1)
+-                && script.library.static_item.isUniqueStaticItem(k1447[i])==(i==2),"1198-row");
+-        }
+-    }
+-    // Exact direct units only. No match by display name, owner flag or stack sum.
+-    private static void scan1447(obj_id p,obj_id b,java.util.Map<String,String> r,boolean full) throws Exception {
+-        obj_id[] a=getContents(b);
+-        jedi501Require(a!=null || getNumItemsIn(b)==0,"1198-unreadable");
+-        boolean[] seen=new boolean[3];
+-        if(a!=null) for(obj_id o:a) {
+-            jedi501Require(jedi501Local(o) && b.equals(getContainedBy(o)),"1198-local");
+-            for(int i=0;i<3;i++) if(k1447[i].equals(getStaticItemName(o))) {
+-                jedi501Require(full && !seen[i] && o.toString().equals(r.get("unit1447."+i))
+-                    && t1447[i].equals(getTemplateName(o)) && hasScript(o,"item.static_item_base")
+-                    && !hasObjVar(o,"noTrade") && !hasScript(o,"item.special.nomove")
+-                    && script.library.static_item.isUniqueStaticItem(o)==(i==2),"1198-unit");
+-                if(i==2) jedi501Require(hasScript(o,"item.special.temporary_item")
+-                    && hasScript(o,"event.halloween.trick_device"),"1198-projector");
+-                else jedi501Require(getCount(o)==1 && hasScript(o,"item.target_buff"),"1198-single");
+-                seen[i]=true;
+-            }
+-        }
+-        for(int i=0;i<3;i++) jedi501Require(seen[i]==full
+-            && script.library.utils.playerHasStaticItemInBankOrInventory(p,k1447[i])==full,"1198-stock");
+-    }
+-    private static void supply1447(obj_id giver,obj_id receiver,java.util.Map<String,String> r) throws Exception {
+-        jedi501Require(giver.equals(getSelf()) && !giver.equals(receiver) && r.isEmpty(),"1198-scope");
+-        rows1447();
+-        obj_id a=bag1447(giver,3), b=bag1447(receiver,4);
+-        scan1447(giver,a,r,false);
+-        scan1447(receiver,b,r,false);
+-        jedi501Require(script.library.static_item.canCreateUniqueStaticItem(a,k1447[2])
+-            && script.library.static_item.canCreateUniqueStaticItem(b,k1447[2]),"1198-existing");
+-        r.put("giver",giver.toString()); r.put("receiver",receiver.toString());
+-        r.put("from",a.toString()); r.put("to",b.toString());
+-        for(int i=0;i<3;i++) {
+-            jedi501Require(getVolumeFree(a)>0,"1198-space");
+-            r.put("attempted1447",String.valueOf(i));
+-            obj_id o=script.library.static_item.createNewItemFunction(k1447[i],a);
+-            if(isIdValid(o)) r.put("unit1447."+i,o.toString());
+-            jedi501Require(jedi501Local(o) && a.equals(getContainedBy(o)) && k1447[i].equals(getStaticItemName(o)),"1198-grant");
+-        }
+-        r.put("phase","issued");
+-    }
+-    // Call after ordinary script initialization, before W8 opens the trade.
+-    private static void ready1447(obj_id giver,obj_id receiver,java.util.Map<String,String> r) throws Exception {
+-        jedi501Require(giver.equals(getSelf()) && "issued".equals(r.get("phase"))
+-            && giver.toString().equals(r.get("giver")) && receiver.toString().equals(r.get("receiver")),"1198-issued");
+-        obj_id a=bag1447(giver,0), b=bag1447(receiver,4);
+-        jedi501Require(a.toString().equals(r.get("from")) && b.toString().equals(r.get("to")),"1198-bags");
+-        scan1447(giver,a,r,true); scan1447(receiver,b,r,false);
+-        r.put("phase","ready");
+-    }
+-    // Receiver callback only after host verifies W8's matching completed trade and receipt.
+-    private static String refusal1447(obj_id giver,obj_id receiver,java.util.Map<String,String> r) throws Exception {
+-        jedi501Require(receiver.equals(getSelf()) && "ready".equals(r.get("phase"))
+-            && giver.toString().equals(r.get("giver")) && receiver.toString().equals(r.get("receiver")),"1198-receipt");
+-        rows1447();
+-        obj_id a=bag1447(giver,0), b=bag1447(receiver,1);
+-        jedi501Require(a.toString().equals(r.get("from")) && b.toString().equals(r.get("to")),"1198-bags");
+-        scan1447(giver,a,r,false); scan1447(receiver,b,r,true);
+-        jedi501Require(!script.library.static_item.canCreateUniqueStaticItem(b,k1447[2]),"1198-unique-unconfirmed");
+-        int room=getVolumeFree(b), n=getNumItemsIn(b);
+-        r.put("phase","spent");
+-        obj_id extra=script.library.static_item.createNewItemFunction(k1447[2],b);
+-        if(extra!=null) r.put("unexpected1447",extra.toString());
+-        jedi501Require(extra==null && room==getVolumeFree(b) && n==getNumItemsIn(b),"1198-unexpected");
+-        scan1447(receiver,b,r,true);
+-        jedi501Require(!script.library.static_item.canCreateUniqueStaticItem(b,k1447[2]),"1198-changed");
+-        r.put("phase","observed");
+-        return "unique-denied-null-three-originals";
+-    }
+-
+-    private static final java.util.Map<String,java.util.Map<String,String>> gifts1468=new java.util.HashMap<>();
+-    private static String[] peer1468(obj_id peer,java.util.Map<String,String> r) throws Exception {
+-        String id=peer.toString();
+-        java.nio.file.Path dir=a766Dir(id);
+-        String raw=r.get("permit");
+-        jedi501Require(jedi501Local(peer) && a766Runs.get(id)==r && raw.equals(j745Read(dir,"request.permit"))
+-            && raw.equals(j745Read(dir,"setup.used")) && jedi501Seal(raw).equals(r.get("sha")),"1198-peer");
+-        String[] p=a766Parse(raw,j745Read(dir,"creation.proof"),id,System.currentTimeMillis());
+-        jedi501Require("W8".equals(p[1]) && p[5].equals(r.get("generation")) && p[7].equals(r.get("nonce"))
+-            && getPlayerBirthDate(peer)==getCurrentBirthDate() && getPlayerPlayedTime(peer)>=0
+-            && getPlayerPlayedTime(peer)<=300 && isPlayerConnected(peer) && isPlayerActive(peer)
+-            && isPlayer(peer) && !isGod(peer) && !isUsingAdminLogin(peer) && getGodLevel(peer)==0
+-            && !hasObjVar(peer,"qaJedi501") && !hasObjVar(peer,"qaFlight0325") && !hasObjVar(peer,"qaFlight343")
+-            && "tatooine".equals(getLocation(peer).area) && isInWorldCell(peer),"1198-peer-state");
+-        return p;
+-    }
+-    private static String labels1468(java.util.Map<String,String> x){
+-        return ",\"giver\":\""+x.get("giver")+"\",\"receiver\":\""+x.get("receiver")+"\",\"from\":\""+x.get("from")
+-            +"\",\"to\":\""+x.get("to")+"\",\"units\":[\""+x.get("unit1447.0")+"\",\""+x.get("unit1447.1")+"\",\""+x.get("unit1447.2")+"\"]";
+-    }
+-    private static void pair1468(obj_id s,java.util.Map<String,String> r,String phase) throws Exception {
+-        String[] p=a766Bound(s,r);
+-        boolean give="give1198".equals(p[2]);
+-        jedi501Require(Thread.holdsLock(a766Runs)&&a766Runs.get(s.toString())==r && "W8".equals(p[1])
+-            && (give||"receive1198".equals(p[2])) && "tatooine".equals(getCurrentSceneName()),"1198-binding");
+-        if("start".equals(phase)){
+-            jedi501Require(r.putIfAbsent("pair1468",p[4])==null,"1198-repeat");
+-            a766Queue(s,r,"join1198",.25f);return;
+-        }
+-        java.util.Map<String,String> other=null;
+-        for(java.util.Map<String,String> o:a766Runs.values())if(o!=r && p[4].equals(o.get("pair1468"))){
+-            jedi501Require(other==null,"1198-ambiguous");other=o;
+-        }
+-        if(other==null && "join1198".equals(phase) && !r.containsKey("pairpin")){
+-            a766Queue(s,r,phase,.25f);return;
+-        }
+-        jedi501Require(other!=null,"1198-lost");
+-        obj_id peer=obj_id.getObjId(Long.parseLong(other.get("permit").split("[|]",-1)[3]));
+-        String[] q=peer1468(peer,other);
+-        jedi501Require(!s.equals(peer) && (give?"receive1198":"give1198").equals(q[2]) && p[4].equals(q[4])
+-            && p[5].equals(q[5]) && !p[7].equals(q[7]) && !p[11].equals(q[11]),"1198-order");
+-        obj_id a=give?s:peer,b=give?peer:s;
+-        java.util.Map<String,String> g=give?r:other,h=give?other:r;
+-        String id=p[4],prefix="T1198|"+id+"|"+p[5]+"|"+g.get("sha")+"|"+h.get("sha")+"|",pin=prefix+"supply";
+-        java.nio.file.Path dir=a766Dir(p[3]),mate=a766Dir(q[3]);
+-        if(!r.containsKey("pairpin")){
+-            jedi501Require("join1198".equals(phase),"1198-join");
+-            if(java.nio.file.Files.notExists(dir.resolve("pair.arm"),jedi501No)){a766Queue(s,r,phase,.25f);return;}
+-            jedi501Require(pin.equals(j745Read(dir,"pair.arm")),"1198-arm");
+-            a766Once(p[3],"pair.used",pin);r.put("pairpin",pin);
+-        }
+-        if(!other.containsKey("pairpin")){a766Queue(s,r,phase,.25f);return;}
+-        for(java.nio.file.Path d:new java.nio.file.Path[]{dir,mate})
+-            jedi501Require(pin.equals(j745Read(d,"pair.arm"))&&pin.equals(j745Read(d,"pair.used")),"1198-drift");
+-        java.util.Map<String,String> x=gifts1468.get(id);
+-        if(give && "join1198".equals(phase)){
+-            jedi501Require(x==null && !java.nio.file.Files.exists(mate.resolve("cast.arm"),jedi501No),"1198-spent");
+-            x=new java.util.HashMap<>();gifts1468.put(id,x);
+-            obj_id source=bag1447(a,3),dest=bag1447(b,4);
+-            scan1447(a,source,x,false);scan1447(b,dest,x,false);
+-            a766Once(p[3],"read.1.json",a766Reply(p,r.get("sha"),",\"phase\":\"baseline\",\"from\":\""+source+"\",\"to\":\""+dest
+-                +"\",\"freeA\":"+getVolumeFree(source)+",\"freeB\":"+getVolumeFree(dest)+",\"a\":[],\"b\":[]",null));
+-            supply1447(a,b,x);
+-            a766Queue(s,r,"issued1198",1f);return;
+-        }
+-        if(give){
+-            jedi501Require("issued1198".equals(phase)&&x!=null,"1198-wait");
+-            ready1447(a,b,x);
+-            String data=",\"phase\":\"issued\""+labels1468(x);
+-            g.put("ready",a766Reply(p,g.get("sha"),data,null));h.put("ready",a766Reply(q,h.get("sha"),data,null));
+-            for(java.util.Map<String,String> member:java.util.List.of(g,h))member.put("channel","cast");
+-            a766Once(p[3],"setup.json",g.get("ready"));a766Once(q[3],"setup.json",h.get("ready"));
+-            return;
+-        }
+-        if(x==null || !"ready".equals(x.get("phase")) || java.nio.file.Files.notExists(dir.resolve("cast.arm"),jedi501No)){
+-            a766Queue(s,r,phase,.25f);return;
+-        }
+-        String text=j745Read(dir,"cast.arm"),proof=text.substring(text.lastIndexOf('|')+1);
+-        jedi501Require(a766Digest(proof) && g.get("ready").equals(j745Read(mate,"setup.json"))
+-            && text.equals(prefix+jedi501Seal(g.get("ready"))+"|"+jedi501Seal(h.get("ready"))+"|"+proof),"1198-transcript");
+-        a766Once(p[3],"cast.used",text);r.put("arm",text);a766Bound(s,r);
+-        obj_id from=bag1447(a,0),to=bag1447(b,1);
+-        scan1447(a,from,x,false);scan1447(b,to,x,true);
+-        a766Once(p[3],"read.2.json",a766Reply(p,r.get("sha"),",\"phase\":\"received\",\"proof\":\""+proof+"\""+labels1468(x),null));
+-        String reason=refusal1447(a,b,x);
+-        a766Once(p[3],"cast.json",a766Reply(p,r.get("sha"),",\"phase\":\"refused\",\"denial\":\""+reason+"\",\"proof\":\""+proof+"\""+labels1468(x),null));
+-        gifts1468.remove(id);a766Runs.remove(q[3],g);a766Close(s,r,null);
+-    }

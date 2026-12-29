@@ -1,0 +1,22 @@
+--- a/auto766.java.inc
++++ b/auto766.java.inc
+@@ -4583,18 +4583,7 @@
+         String id=s.toString();
+         java.nio.file.Path d=a766Dir(id);
+         location q=e1438Pose(s,back?e1438Point(49):getLocation(s),true);
+-        // SWG-1202 only. One standing settle before any outbound record or transfer.
+-        float radius=getObjectCollisionRadius(s);
+-        String pending=r.get("e1473.standing");
+-        if(!back && pending!=null)jedi501Require(pending.equals(e1438Pack(q)+"|"+radius),"endor-pose");
+-        try {
+-            e1438Stage(back?"return":"origin",s,radius,q,q,false,false,!back);
+-        } catch(IllegalStateException stop){
+-            if(back || pending!=null || !"endor-origin-traffic".equals(stop.getMessage()))throw stop;
+-            r.put("e1473.standing",e1438Pack(q)+"|"+radius);
+-            a766Queue(s,r,"start",.5f);
+-            return;
+-        }
++        e1438Stage(back?"return":"origin",s,getObjectCollisionRadius(s),q,q,false,false,!back);
+         String raw=back?jedi501Seal(e1438Origin(d))+"|"+jedi501Seal(j745Read(d,"endor.land"))+"|"
+             +jedi501Seal(c838Record(r,"read.49.json"))+"|"+jedi501Seal(c838Record(r,"read.50.used")):
+             e1438Pack(q)+"|"+getObjectCollisionRadius(s)+"|"+r.get("sha");
