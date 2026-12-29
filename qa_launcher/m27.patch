@@ -1,0 +1,158 @@
+--- a/batch1198.py
++++ b/batch1198.py
+@@ -24,13 +24,15 @@
+ OFF = intake1077.OFF
+ NATIVE = "9bac201a82ac459e9bd75b59b17c46771ca9644bf458c874672ed34f15898a09"
+ PARENT = "4c00a0937d1f679938a8ebef1dfbaad4201ea0a8d9ad29dd065b92124157062a"
+-ENT, SHOP = "Controller-P13-367", "Controller-P13-219"
+-SOURCES = {
+-    ENT: ("W3", "entertainer367", "79ac6673f5a27aa5fe096e34a6b46057329e4c60936dd9cd69ea1eef54a70a24",
+-          ["6816158edb4368f0307775e5083cd94ae1ea8fe0"], "entertainer-6076118"),
+-    SHOP: ("W8", "chronicles219", "0b20be09e76113d48881f8714481293e348f0636d8d42c1ffd1359a1141c0a84",
+-           ["c92669b8ac89638ba0d54c600b862ea9f7e1108d","0addb11a089a4ffdfd939eea84a2ba38d3968fda"], "chronicles-s7-u44"),
+-}
++_raw=(HERE/'qa_launcher'/'plans.json').read_bytes()
++need(sha256(_raw).hexdigest()=='ac1fe37699b813cc078ac16b296c684f6819e99e9d4bc43d4a1d93f3fa1d1216', 'changed plan registry')
++PLANS=json.loads(_raw)
++def single(adapter):
++    case, = [k for k,v in PLANS.items() if v['adapter']==adapter]
++    return case
++ENT, SHOP = single('terminal'), single('vendor')
++SOURCES={c:(v['tester'],v['recipe'],v['proof']['source_sha'],v['publications'],v['site'])
++         for c,v in PLANS.items()}
+ TASK = frozenset("id attempt kind plan_kind tester mode slot scene expires profile actor_binding scope766 scope setup build player_utility generation digest".split())
+ COMMON = frozenset("status recipe actor attempt generation nonce request_sha observed_ms".split())
+ POSE = frozenset("scene parent target actor_xyz target_xyz world_xyz target_world_xyz range posture".split())
+@@ -46,13 +48,11 @@
+
+ def requirements(case, supplied=None):
+     need(case in SOURCES, "unsupported source")
+-    who, recipe, digest, builds, site = SOURCES[case]
+-    setup = (dict(profession="entertainer_1a", species="human", level=90, solo=True,
+-                  scene="tatooine", target="6076118") if case == ENT else
+-             dict(profession=None, species="sullustan", scene="corellia", silver=119, target="S7-U44"))
+-    value = dict(case=case, scope="C766AUTO", tester=who, recipe=recipe, actors=1, fresh=True,
+-                 ordinary=True, site=site, setup=setup, publications=list(builds),
+-                 proof=dict(source="implementation/"+case.removeprefix("Controller-")+"/TEST.md", source_sha=digest))
++    value=deepcopy(PLANS[case])
++    value.pop('adapter')
++    value.pop('steps')
++    value["proof"]["source_sha"]=SOURCES[case][2]
++    value["publications"]=list(SOURCES[case][3])
+     if supplied is not None:
+         need(pin(value)==pin(supplied), "changed case")
+     return value
+--- a/batch_host1176.mjs
++++ b/batch_host1176.mjs
+@@ -13,8 +13,7 @@
+ const player=release.player_utility
+ const native='9bac201a82ac459e9bd75b59b17c46771ca9644bf458c874672ed34f15898a09'
+ const off='3a89e0ffdc99c52b545698163b4df440231eb717cccfdf248f4d777feb16385f'
+-const sources={[ENT]:'79ac6673f5a27aa5fe096e34a6b46057329e4c60936dd9cd69ea1eef54a70a24',
+-  [SHOP]:'0b20be09e76113d48881f8714481293e348f0636d8d42c1ffd1359a1141c0a84'}
++import {planFor} from './release1198.mjs'
+ const indexed=new Set(['object','details','baselines','motion','transform','cell','appearance','parent'])
+ const paths=['object/tangible/terminal/shared_terminal_mission_entertainer.iff',
+   'object/tangible/mission_bag/shared_mission_bag.iff','object/player/shared_player.iff']
+@@ -32,7 +31,9 @@
+ const attempts=new Set()
+
+ export function bindBatch1176(task,profile,{EntityIndex,reader,messages},window){
+-  const shop=task?.id===SHOP,actor=profile?.characterId
++  const plan=planFor(task?.id)
++  need(plan&&['vendor','terminal'].includes(plan.adapter))
++  const shop=plan.adapter==='vendor',actor=profile?.characterId
+   need(exact(task,taskKeys)&&task.scope766==='C766AUTO'&&task.plan_kind==='protocol'&&
+     task.kind==='ordinary'&&task.scene==='tatooine'&&task.build===native&&task.setup===off&&
+     current1198(task)&&hex(player)&&hex(release.auto766)&&/^qa(0[1-9]|10)$/.test(task.slot)&&
+@@ -43,13 +44,12 @@
+     sha(JSON.stringify(profile,Object.keys(profile).sort()))===task.profile&&
+     exact(window,'start end source')&&typeof window.source==='string'&&window.source.length<=65536)
+   const {start,end}=window,source=Buffer.from(window.source,'base64')
+-  need(source.toString('base64')===window.source&&sha(source)===sources[task.id]&&
++  need(source.toString('base64')===window.source&&sha(source)===plan.proof.source_sha&&
+     [start,end,task.expires,task.expires*1000].every(Number.isSafeInteger)&&
+     start<=Date.now()&&Date.now()<end&&end===Math.min(start+180000,task.expires*1000),'window')
+   attempts.add(task.attempt)
+-  const original=Object.freeze({...task}),order=shop?
+-    ['bind','catalog','intent-purchase','purchase','intent-use','use','finish']:
+-    ['bind','intent-list','list','finish']
++  const original=Object.freeze({...task}),order=[
++    'bind',...(shop?['catalog']:[]),...plan.steps.flatMap(k=>['intent-'+k,k]),'finish']
+   const resolve=new Map(paths.map(p=>[reader.opcode(p),p]))
+   const pages=loginPages({expertiseReset:true,training915:!shop})
+   const views=new Set([reader.opcode('BaselinesMessage'),reader.opcode('DeltasMessage')])
+--- a/batch_host1176.py
++++ b/batch_host1176.py
+@@ -9,7 +9,8 @@
+ from release1198 import PREVIOUS
+ from swg_test_studio.pull_board import fingerprint, require
+
+-STEPS = {wire.ENT: ("list",), wire.SHOP: ("purchase", "use")}
++from batch1198 import PLANS
++STEPS = {k:tuple(v["steps"]) for k,v in PLANS.items()}
+ MANUALS = [["item_language_"+x,119] for x in
+            "bothan hutt ithorian moncalamari rodian sullustan trandoshan twilek wookiee zabrak".split()]
+ HOLOS = ["item_deco_holo_"+x+"_"+y for x in ("cube","dode","triangle") for y in ("inert","color")]
+--- a/intake1176.py
++++ b/intake1176.py
+@@ -17,7 +17,7 @@
+     sys.path.pop(0)
+ CASES = (core.ENT,core.SHOP)
+ RECIPES = tuple(core.SOURCES[c][1] for c in CASES)
+-STEPS = {core.ENT:["list"],core.SHOP:["purchase","use"]}
++STEPS = {c:list(core.PLANS[c]["steps"]) for c in CASES}
+ ERR = "Require the current W3 or W8 P13 source and current C766 scope"
+
+
+@@ -157,6 +157,7 @@
+     files[BASE/"draft1040"]=["smuggler_birth1041.mjs"]
+     files[BASE/"draft1049"]=["birth1049.mjs"]
+     files[BASE/"common1032-studio"]=["fresh_input.mjs"]
++    files[HERE]+=['qa_launcher/plans.json','qa_launcher/launch.py']
+     pins={}
+     for folder,paths in files.items():
+         for rel in paths:
+--- a/release1198.mjs
++++ b/release1198.mjs
+@@ -2,7 +2,13 @@
+ // The signed supervisor also verifies the measured successor and case record.
+ import {readFileSync} from 'node:fs'
+ const release=JSON.parse(readFileSync(new URL('./release1198.json',import.meta.url)))
+-export const ENT='Controller-P13-367', SHOP='Controller-P13-219'
++import {createHash} from 'node:crypto'
++const raw=readFileSync(new URL('./qa_launcher/plans.json',import.meta.url))
++if(createHash('sha256').update(raw).digest('hex')!=='ac1fe37699b813cc078ac16b296c684f6819e99e9d4bc43d4a1d93f3fa1d1216')throw Error('changed plan registry')
++const plans=JSON.parse(raw)
++export const planFor=id=>Object.hasOwn(plans,id)?structuredClone(plans[id]):null
++const byAdapter=adapter=>Object.keys(plans).find(k=>plans[k].adapter===adapter)
++export const ENT=byAdapter('terminal'), SHOP=byAdapter('vendor')
+ const previous=new Set([
+   '79cd45900baee3deb7bf2294cafe5835146239e453e0aa4b3effb10df217f74f',
+   'ff138ef21e23048af73f6aa9847595ef623a874bbe05e5515d32e2da2db0167a',
+@@ -29,9 +35,9 @@
+ export default Object.freeze(release)
+
+ export function allowed1198(id,tester,mode){
+-  return sealed&&release.enabled.includes(id)&&(
+-    id===ENT&&release.entertainer==='W3'&&tester===release.entertainer&&mode==='entertainer367'||
+-    id===SHOP&&tester==='W8'&&mode==='chronicles219')
++  const plan=planFor(id)
++  return sealed&&!!plan&&release.enabled.includes(id)&&plan.tester===tester&&plan.recipe===mode&&
++    (id!==ENT||release.entertainer===tester)
+ }
+ export function current1198(task){
+   return allowed1198(task?.id,task?.tester,task?.mode)&&pin(task.generation)&&
+--- a/beta264.py
++++ b/beta264.py
+@@ -29,7 +29,8 @@
+         body = con.execute("SELECT body FROM board WHERE id=1").fetchone()[0]
+     state = loads(body, max_bytes=1 << 28)
+     require(state["root"] == str(root) and state["inode"] == info.st_ino == path.stat().st_ino
+-            and state["format"] == 1, "Wrong board")
+-    expected = state["manager"] if who == "W1" else state["members"][who]["fingerprint"]
++            and state["format"] in (1,2), "Wrong board")
++    from swg_test_studio.authority import effective
++    expected = effective(state).get(who)
+     require(secrets.compare_digest(expected, key_hash(root, key)), "Wrong current identity")
+     return state

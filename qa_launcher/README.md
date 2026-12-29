@@ -1,0 +1,75 @@
+# Mac owner recovery and registered QA launch
+
+For the existing cooperative local Studio board only. A macOS account must
+already own the original private board directory, database and root and be
+the current console user. Owner recovery uses a new LocalAuthentication
+device-owner challenge on that Mac. Never enter a password into Studio.
+No user, capability, game permission, server or client is created by recovery.
+
+The board-owning **OS account is the security boundary**. This is not
+adversarial isolation between processes under one UID. The four approved
+thread labels in the private deployment's routes.json prevent accidental
+cross-role launches. They are not an authentication mechanism. Do not install
+on a shared untrusted login. Retain the owner-approved routing file locally.
+It maps each existing W1, W2, W3 and W8 label to its existing unique channel.
+A changed routing file invalidates managed startup. No routing file or
+workflow secret belongs in source control.
+
+Run from the approved local deployment in the W1 coordinator context.
+
+    python3 -IB qa_launcher/recovery.py --board "$BOARD" --preview
+    python3 -IB qa_launcher/recovery.py --board "$BOARD" --confirm "$TAG"
+
+Use the preview's short commitment. Only run confirmation once, when the
+owner is present. Verify the matching tag and four roles in the OS sheet.
+Cancellation, an active participant, changed board or storage failure stops
+the transaction. The transaction advances the board format to 2. An audited rotation chain
+selects current authentication separately from the immutable manager and
+member records. The new reader rejects superseded selections. Retired format
+1 clients reject the upgraded board. Keep the SWG-185 protection installed.
+Use the same explicit --roles W1,W3,W8 on preview and confirmation to leave
+W2 unchanged if W2 is occupied. W1 alone is also supported.
+Check a stopped or completed operation before proceeding with
+python3 -IB qa_launcher/status.py "$BOARD" "$TAG". The existing
+make_key and key_hash interfaces use a distinct private directory per board,
+role and revision in the owner's home (0700 directory, 0600 file). Never
+search for old files. An interrupted write before commit leaves only inert
+unreferenced files. Review signed status before any further operation.
+
+The application directory is packaged in the existing signed C1210 release.
+The included m27.patch is the integration delta relative to that distribution,
+not a stand-alone game driver. Apply to an idle staging copy only and copy
+qa_launcher and the matching swg_test_studio/authority.py and
+swg_test_studio/pull_board.py into it, retaining the original sibling dependency layout.
+Do not edit an active release. Keep the original releases for historical
+comparisons. The registered Python and JS adapters share a pinned plans.json,
+and the dispatch revision includes the launcher and plans. New plans require
+matching supported server setup and operator adapters on the same service.
+
+    python3 -IB qa_launcher/managed.py "$BOARD" check
+    python3 -IB qa_launcher/managed.py "$BOARD" pull show --id Controller-realm-health
+    python3 -IB qa_launcher/managed.py "$BOARD" launch
+
+Use check from each original operator's own clean terminal. W1 and W2 use
+their normal pull health procedure. W1 launch displays current rows. W3 and
+W8 launch independently, with their private descriptor, work and library
+locations selected locally. Once current service health and each tester's
+readiness are verified, W1 enters assign followed by the exact registered
+case ID. Only the new ten-character prefix is relayed. An interrupted wait
+can be reopened in a new terminal against the same current unentered offer.
+No restart after a birth, game entry or expired offer. Existing C766
+guards still apply. Use managed.py BOARD result CASE for W1 read-only review.
+Collection uses the normal signed fresh collect arguments
+after managed.py BOARD. No duplicate proof, archived actor or parallel same-role
+operator is authorized.
+
+Synthetic checks run with python3 -B -m unittest qa_launcher.test_recovery
+and, in the C1210 distribution, qa_launcher.test_launch and test_phase1210.
+Only synthetic data and mocked device authentication are used by the tests.
+
+For the complete synthetic history rehearsal, copy qa_launcher/verify_history.py
+to test_after1233.py in the staged C1210 root alongside test_transition1198.py
+and run python3 -B -m unittest test_after1233 there. Use synthetic routes for
+the test distribution. The rehearsal uses the original temporary board
+constructors, the updated reader after rotation, both independent assignments,
+and the original parked checkpoint comparison. It never launches a game.

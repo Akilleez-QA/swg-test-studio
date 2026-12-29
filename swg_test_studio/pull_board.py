@@ -200,9 +200,10 @@ def transaction(root, actor, key_file):
     with closing_database(db) as con:
         con.execute("BEGIN IMMEDIATE")
         state = json.loads(con.execute("SELECT body FROM board WHERE id=1").fetchone()[0])
-        require(state["root"] == str(root) and state["inode"] == db.stat().st_ino and state["format"] == 1,
+        require(state["root"] == str(root) and state["inode"] == db.stat().st_ino and state["format"] in (1,2),
                 "Wrong, copied or unsupported board")
-        expected = state["manager"] if actor == MANAGER else state["members"].get(actor, {}).get("fingerprint")
+        from swg_test_studio.authority import effective
+        expected = effective(state).get(actor)
         require(expected and secrets.compare_digest(expected, key_hash(root, key_file)),
                 "Credential does not match this board identity")
         now = int(time.time())

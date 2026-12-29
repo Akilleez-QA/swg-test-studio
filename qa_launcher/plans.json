@@ -1,0 +1,61 @@
+{
+  "Controller-P13-367": {
+    "case": "Controller-P13-367",
+    "scope": "C766AUTO",
+    "tester": "W3",
+    "recipe": "entertainer367",
+    "actors": 1,
+    "fresh": true,
+    "ordinary": true,
+    "site": "entertainer-6076118",
+    "setup": {
+      "profession": "entertainer_1a",
+      "species": "human",
+      "level": 90,
+      "solo": true,
+      "scene": "tatooine",
+      "target": "6076118"
+    },
+    "publications": [
+      "6816158edb4368f0307775e5083cd94ae1ea8fe0"
+    ],
+    "proof": {
+      "source": "implementation/P13-367/TEST.md",
+      "source_sha": "79ac6673f5a27aa5fe096e34a6b46057329e4c60936dd9cd69ea1eef54a70a24"
+    },
+    "adapter": "terminal",
+    "steps": [
+      "list"
+    ]
+  },
+  "Controller-P13-219": {
+    "case": "Controller-P13-219",
+    "scope": "C766AUTO",
+    "tester": "W8",
+    "recipe": "chronicles219",
+    "actors": 1,
+    "fresh": true,
+    "ordinary": true,
+    "site": "chronicles-s7-u44",
+    "setup": {
+      "profession": null,
+      "species": "sullustan",
+      "scene": "corellia",
+      "silver": 119,
+      "target": "S7-U44"
+    },
+    "publications": [
+      "c92669b8ac89638ba0d54c600b862ea9f7e1108d",
+      "0addb11a089a4ffdfd939eea84a2ba38d3968fda"
+    ],
+    "proof": {
+      "source": "implementation/P13-219/TEST.md",
+      "source_sha": "0b20be09e76113d48881f8714481293e348f0636d8d42c1ffd1359a1141c0a84"
+    },
+    "adapter": "vendor",
+    "steps": [
+      "purchase",
+      "use"
+    ]
+  }
+}
