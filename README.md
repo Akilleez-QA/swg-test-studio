@@ -1207,3 +1207,75 @@ until a matching event, rejection, explicit cancellation or session loss.
   `renderer(pose,signal)` must return a real rendered frame with rendered=true,
   actor, scene, position, yaw and image for the same observed pose. The current
   stock indoor viewport supplies no synchronized outdoor capture.
+
+### Reversible outdoor positioning
+
+The optional `swg_test_studio.exterior` module operates on one already
+assigned, connected ordinary character. It leaves registration, creation
+and the existing observation helper unchanged. An operator must separately
+render `studio_exterior.java` with `exterior.render(public_der, deployment,
+directory)` and compile for Java 11 against the compatible server classes.
+The output is `script/test/studio_exterior.class`. Use the existing protected
+one-use storage and signer rules, a separate fixed class binding and unique
+uses across purposes. Grant no general console access. No new listener,
+account, character, destination list or inter-galaxy operation is provided.
+
+Construct `Exterior(subject, galaxy, deployment=..., assignment=..., ...)`
+on the protected operator host. Use a registered `connected_character.Subject`,
+the SHA-256 hex digest of the exact UTF-8 cluster name, and the existing
+deployment and assignment commitments. Bind these named arguments.
+
+* `create`, `read`, `console` and `workers` follow the operator peer and
+  Central contracts above. Restrict console to the exterior class.
+  `observe(subject)` uses a separate fresh `observe_connected` read on
+  the existing character class. Retain one authenticated session and
+  assignment across scene changes. Only the expected scene changes.
+* `grant(subject, purpose, point, origin)` returns a fresh `ExteriorGrant`.
+  `current(subject, grant, purpose, point, origin)` rechecks exclusive
+  authority over this actor, deployment, session, same galaxy, permitted
+  outdoor bounds, scene availability and absence of conflicting activity.
+  Allow only the exact authorized handoff. Hold custody of both workers
+  through completion. Cross-scene observation cannot lock a remote scene.
+* `safe(sample, field, purpose)` must positively validate safe standing
+  ground, height, allowed travel, clearance radius and character state.
+  Require independent evidence for missing facts or possible self-collision
+  at the origin. Never treat a missing measurement as clearance.
+* `authorize_once(subject, grant, worker, challenged, origin, survey)`
+  validates the full challenged bytes, approved point, fresh measurements
+  and protected original return record, then consumes authorization
+  durably off-game. The existing external `signer(challenged)` signs only
+  approved bytes. Allow separate purposes survey, outbound, return and
+  heading. A read or creation approval cannot authorize positioning.
+* The signed SC1 identity fields use the connected observation encoding.
+  Fields 14 and 15 bind the addressed PID and address digest. Fields 16–24
+  hold the cluster digest, source XYZ and yaw in degrees, destination scene,
+  destination XYZ and radius, login, source JVM start milliseconds, survey
+  receipt, target start or restoration yaw, and origin digest. Unused fields
+  are dashes. Field 25 is the addressed logical worker, 26 is the SHA-256 of
+  `studio_exterior/` followed by the purpose and 27 is the challenge.
+* `arrived(request)` must confirm a genuine matching World arrival or
+  heading update from the authorized client. The operator must retain the
+  original protected measurements and request across the handoff. Never
+  trust values resubmitted by a tester as the original measurement.
+
+Call `capture(radius)` and retain its returned origin before moving. Pass
+`move(origin, Point(scene, x, y, z, radius))` the approved destination.
+After the World event call `confirm(request)` for a separate current read.
+Use `restore(origin, current_scene)` to survey and request the measured
+origin again. If the return event shows a changed heading, use
+`restore_heading(return_request)` after arrival. Confirm the final request
+independently. Confirmation requires the original identity, session, login,
+body, roadmap and level, position within 1 cm and, for restoration, yaw
+within 0.001 radians. A request receipt alone proves no movement. Stop on
+uncertainty and preserve custody for reconciliation. No automatic retry,
+timer, rollback or claim of uninterrupted authority is implied.
+
+`measure(current_scene, point)` returns the actual terrain height when
+available, object collision in the requested sphere, water in the enclosing
+horizontal rectangle, region names and same-scene server line of sight
+from the player. Native zero height is ambiguous. A null region result
+cannot distinguish an empty result from a failed conversion. Both remain
+unknown, as does sight across scenes. Sphere collision can include the
+actor and cannot establish path clearance. The stock constant-return
+location validity check is unused. A new destination survey precedes each
+warp and detected collision or water blocks it.
