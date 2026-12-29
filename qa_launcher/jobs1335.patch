@@ -1,0 +1,1859 @@
+--- a/approach1268.py
++++ b/approach1268.py
+@@ -1,3 +1,3 @@
+-"""W7 only. One real position feedback after each sent frame or final survey."""
++"""W7 only. One real position feedback after the complete stationary survey."""
+ def channel1268(inner,stamp,identity,op,permit,proof,prior,arm,serial,last,read,incoming,publish):
+     import os,hashlib
+@@ -8,5 +8,5 @@
+     fields=permit.split("|")
+     need(fields[:3]==["A766","W7","market769"] and len(fields)==12 and op in ("arm","poll")
+-         and type(serial) is int and 1<=serial<=10 and type(last) is list and len(last)==serial-1)
++         and type(serial) is int and serial==1 and type(last) is list and len(last)==serial-1)
+     fixed={"creation.proof":proof,"request.permit":permit,"setup.used":permit,"setup.json":prior}
+     def make(n,digest):
+--- a/batch1198.py
++++ b/batch1198.py
+@@ -22,5 +22,5 @@
+ pin = capacity.fingerprint
+ need = capacity.require
+-OFF = intake1077.OFF
++OFF = 'acc706507c3dfccb036dcd75b0226d2f081d3c99955df0961196bb62c565a39e'
+ NATIVE = "154056d8f5b0ffef927bf6442fc507421defa7d48d4c0e6c8e337e4815ed224e"
+ PARENT = "<PRIOR_4>"
+@@ -179,5 +179,5 @@
+     """One host-authenticated snapshot. Consumed even on mismatch. No arm or resend."""
+     def __init__(self, task, birth, verify):
+-        from pins1310 import PLAYER, PREVIOUS
++        from pins1335 import PLAYER, PREVIOUS
+         need(task["generation"] not in PREVIOUS and task["player_utility"]==PLAYER, "C1198 only")
+         trusted(verify, "c766-current-task", [task,birth])
+--- a/batch_host1176.py
++++ b/batch_host1176.py
+@@ -7,5 +7,5 @@
+
+ from exchange1176 import PLAYER, wire
+-from pins1310 import PREVIOUS
++from pins1335 import PREVIOUS
+ from swg_test_studio.pull_board import fingerprint, require
+
+--- a/common1335.py
++++ b/common1335.py
+@@ -147,5 +147,5 @@
+                 indexes=dict(full=measured["effective"],i5=measured["effective_i5"]),
+                 additional=measured["additional"],templates=measured["templates"],direction="forward",
+-                instance=state["instance"],epoch=state["epoch"],readback=fields,corrected=list(bridge1335.CASES),
++                instance=state["instance"],epoch=state["epoch"],readback=fields,corrected=[bridge1335.SHOP,bridge1335.MARKET,"Controller-P16-1194"],
+                 baseline=service.baseline(state["realm"]),settings=measured["settings"],acceptance=marker)
+
+--- /dev/null
++++ b/dearic1335.py
+@@ -0,0 +1,115 @@
++"""One destination-local survey, same peer. No ticket command or retry."""
++import json,time,math
++import fresh_exchange as x
++from swg_test_studio.pull_board import fingerprint
++from handoff import require,check_transfer,digest
++
++def channel1335(inner,stamp,identity,op,permit,proof,prior,arm,serial,last,read,incoming,publish):
++    import os,json
++    names={"creation.proof","request.permit"}
++    if op=="begin":return [stamp,None,False]
++    def transfer(back):
++        return {"dearic."+k for k in (("back","home","end") if back else ("out","in","land"))}
++    def seen():return set(os.listdir(inner))
++    def check(back,row):
++        keys=transfer(False)
++        if back:keys|=transfer(True)|{"read.106.json","read.107.used","read.107.arm"}
++        check_transfer({k:read(k) for k in keys},permit,row["home_xyz"],back)
++    if serial:
++        require(type(last)==list and len(last)==serial-1 and read("setup.json")==prior and read("setup.used")==permit)
++        names|=transfer(False)|{"setup.used","setup.json"}
++        check(False,json.loads(prior))
++        previous=digest(prior)
++        for i in range(1,serial+1):
++            command="|".join(["A766",digest(permit),permit.split("|")[7],previous,str(i)])
++            if i==serial:require(command==arm);break
++            base="read.%s."%i
++            require(read(base+"arm")==read(base+"used")==command and digest(read(base+"json"))==last[i-1])
++            previous=last[i-1]
++            names.update(base+s for s in ("arm","used","json"))
++        base="read.%s."%serial
++        leaf=base+"arm"
++        if op=="arm":
++            require(identity()==stamp and seen()==names)
++            publish(leaf,arm)
++            return [stamp,None,False]
++        names.add(leaf)
++        require(read(leaf)==arm)
++    else:base="setup."
++    used,result=base+"used",base+"json"
++    extra=transfer(serial==107) if serial in (0,107) else set()
++    actual=seen()
++    require(names<=actual<=names|{used,result}|extra)
++    consumed=used in actual
++    if consumed:require(incoming(used,arm or permit)==(arm or permit))
++    raw=incoming(result) if result in actual else None
++    if raw is not None:
++        require(consumed and read(result)==raw and len(raw)<=4096 and identity()==stamp)
++        row=json.loads(raw)
++        if row["status"]=="ready":
++            require(seen()==names|extra|{used,result})
++            if extra:check(serial==107,row)
++    return [stamp,raw,consumed]
++
++class Exchange(x.Exchange):
++    def __init__(self,ticket,profile,birth,guard):
++        require((ticket["id"],ticket["tester"],ticket["recipe"])==("Controller-P16-1194","W3","dearic1194"))
++        super().__init__(ticket,profile,birth,guard.poll1302)
++    def frame(self,n,arm):
++        with self._lock:
++            require(self._phase==("setup" if n==0 else "walk") and 0<=n<=107)
++            self._phase=None
++            phase="approach" if n else "setup"
++            if n:
++                require(n==self._serial+1 and arm=="|".join(("A766",self.request_sha,self._nonce,
++                        self._last[-1] if self._last else self.setup_sha,str(n))))
++                self._serial=n
++                self._arm=arm
++                require(self._call("arm",phase)==(None,False))
++            while True:
++                raw,done=self._call("poll",phase)
++                if raw is not None:break
++                time.sleep(.18)
++            row=x.loads(raw,max_bytes=4096)
++            require(done and row["request_sha"]==self.request_sha and row["nonce"]==self._nonce
++              and row["actor"]==self._actor and all(row[k]==self._ticket[k] for k in ("generation","recipe","attempt"))
++              and self._start<=row["observed_ms"]<=x._ms()<self._end and row["status"] in ("ready","hold"))
++            if not n:self._prior,self._last,self.setup_sha=raw,[],digest(raw)
++            else:self._last.append(digest(raw))
++            if row["status"]=="hold":
++                self.hold="dearic-hold"
++                return None
++            require(row["index"]==n)
++            self._phase="walk" if n<107 else None
++            return raw
++
++def complete(out):
++    r=out["report"]
++    return (out["issue"] is None and r["held"] is None and r["home"] is True and r["pedestrianOnly"] is True
++         and r["placementApproved"] is False and r["meetingArea"] is r["foliage"] is None
++         and ''.join(p["point"] for p in r["points"])=="ADCBD" and len(r["points"])==5
++         and all(len(p["xyz"])==3 and all(map(math.isfinite,p["xyz"])) and p["xyz"][1]!=0 for p in r["points"])
++         and len(out["receipts"])==108 and len(set(out["receipts"]))==108 and all(x._hex(p) for p in out["receipts"]))
++
++def run(task,peer,exchange,record):
++    arm=None
++    out=dict(issue="dearic-unverified",receipts=[])
++    for n in range(108):
++        out["index"]=n
++        raw=exchange.frame(n,arm)
++        if raw is None:
++            out["issue"]="dearic-hold"
++            return out
++        out["receipts"].append(digest(raw))
++        packet=dict(op="frame",raw=raw,used=arm,n=n,start=exchange._start,end=exchange._end)
++        peer.send("next "+json.dumps(packet,separators=(",",":")))
++        reply=peer.receive("step",25)
++        require(reply.pop("event")=="step")
++        if "report" in reply:
++            r=reply["report"]
++            require(r["build"]==task["build"] and r["generation"]==task["generation"])
++            out.update(report=r,issue=None if n==107 and r["home"] and r["held"] is None else "dearic-incomplete")
++            return out
++        require(n<107 and set(reply)=={"n","arm"} and reply["n"]==n+1)
++        arm=reply["arm"]
++    return out
+--- a/exchange1176.py
++++ b/exchange1176.py
+@@ -7,5 +7,5 @@
+ import fresh_exchange as base
+ from holds1189 import public_hold
+-from pins1310 import PLAYER, AUTO766, OLD, PARENT, PREVIOUS, enabled
++from pins1335 import PLAYER, AUTO766, OLD, PARENT, PREVIOUS, enabled
+ from swg_test_studio.pull_board import require, verify, fingerprint
+ from swg_test_studio.model import loads
+--- a/fresh_create.py
++++ b/fresh_create.py
+@@ -90,4 +90,8 @@
+     if t["id"] == "Controller-P07-407":
+         require(t.get("recipe") == "medic407" and t["tester"] == "W3",ERR)
++    if t["id"]=="Controller-P16-1194":
++        import pins1335 as v
++        require(t.get("recipe")=="dearic1194" and t["tester"]=="W3" and t["generation"] not in v.PREVIOUS
++                and all(t[k]==v.sealed.STATIC[k] for k in ("build","setup")),ERR)
+     if t["id"] == "Controller-P14-769":
+         from fresh_exchange import _MARKET_PAST
+@@ -135,5 +139,5 @@
+     if "role" in t:
+         fields += ("role","tester","recipe")
+-    elif t["id"] in P13 or t["id"] in ("Controller-P05-687","P20-79-HUNT","Controller-P06-403","Controller-P07-407", "Controller-P14-769"):
++    elif t["id"] in P13 or t["id"] in ("Controller-P05-687","P20-79-HUNT","Controller-P06-403","Controller-P07-407", "Controller-P14-769","Controller-P16-1194"):
+         fields += ("tester","recipe")
+     payload = dict(username=data["username"], name=data["name"], library=str(lib),
+--- a/fresh_exchange.py
++++ b/fresh_exchange.py
+@@ -120,6 +120,5 @@
+ # m946Market reuses the C838 exterior, stationary and occupancy checks.
+ _MARKET_HOLDS = frozenset("""
+-market-apron market-index market-residency market-geometry market-bind market-cold market-collision market-court market-height market-order market-position market-query market-segment market-sight market-slope market-start market-stop market-survey market-unresolved
+-market-scope market-footing market-arrival cache-busy cache-ground cache-spent
++market-arrival-cold market-bind market-collision market-early market-footing market-height market-motion market-order market-position market-query market-radius market-residency market-scope market-site-cold market-sphere market-start market-survey market-unresolved cache-busy cache-ground cache-spent
+ cache-unknown cache-occupied cache-unresolved cache-blocked cache-dry pose
+ """.split()) | frozenset(
+@@ -309,4 +308,11 @@
+     elif recipe=="medic403":
+         _need(permit.split("|")[1]=="W8" and phase=="setup" and op in ("begin","poll") and not serial)
++    elif recipe=="dearic1194":
++        fields=permit.split("|")
++        _need(len(fields)==12 and fields[:3]==["A766","W3","dearic1194"]
++              and fields[5]==target["generation"] and 0<int(fields[10])-int(fields[9])<=600000
++              and ((phase=="setup" and op in ("begin","poll") and serial==0
++              and prior is None and arm is None and last is None) or
++              (phase=="approach" and op in ("arm","poll") and binding and 1<=serial<=107)))
+     elif recipe=="market769":
+         fields=permit.split("|")
+@@ -315,5 +321,5 @@
+               and ((phase=="setup" and op in ("begin","poll") and serial==0
+               and prior is None and arm is None and last is None) or
+-              (phase=="approach" and op in ("arm","poll") and binding and 1<=serial<=10)))
++              (phase=="approach" and op in ("arm","poll") and binding and serial==1)))
+     else:
+         _need(phase in ("setup","cast","bonus","read"))
+@@ -436,4 +442,6 @@
+     if recipe in ("entertainer367","chronicles219"):
+         return channel1176(inner,stamp,identity,op,permit,proof,incoming)
++    if recipe=="dearic1194":
++        return channel1335(inner,stamp,identity,op,permit,proof,prior,arm,serial,last,read,incoming,publish)
+     if recipe=="market769" and phase=="approach":
+         return channel1268(inner,stamp,identity,op,permit,proof,prior,arm,serial,last,read,incoming,publish)
+@@ -623,4 +631,8 @@
+         from exchange1176 import channel1176
+         source+=inspect.getsource(channel1176)+"\n"
++    if payload and payload[4].split("|")[2]=="dearic1194":
++        import dearic1335 as d
++        source+="from hashlib import sha256\nfrom math import isfinite\n"
++        for f in (d.require,d.digest,d.check_transfer,d.channel1335):source+=inspect.getsource(f)+"\n"
+     if payload and payload[4].split("|")[2]=="market769":
+         from approach1268 import channel1268
+@@ -803,5 +815,5 @@
+             t = self._ticket
+             self._start = _ms()
+-            self._end = min(self._end, self._start + 180000)
++            self._end = min(self._end, self._start + (600000 if t["recipe"]=="dearic1194" else 180000))
+             _check(0 <= self._start - self._created <= 120000 and self._start < self._end < 10**13)
+             self._nonce = secrets.token_hex(16)
+@@ -900,5 +912,5 @@
+                 if self._phase == "read":
+                     self._end = min(self._ticket["expires"] * 1000, r["observed_ms"] + 900000)
+-                if r["recipe"]=="market769" and r["action"]=="walk":
++                if r["recipe"]=="market769" and r["action"]=="survey":
+                     self._phase="approach"
+                     self._last=[]
+@@ -920,5 +932,5 @@
+         with self._lock:
+             _check(self._phase=="approach" and self._ticket["recipe"]=="market769"
+-                   and type(n) is int and n==self._serial+1<=10)
++                   and type(n) is int and n==self._serial+1==1)
+             self._serial=n
+             self._phase=None
+--- a/fresh_input.py
++++ b/fresh_input.py
+@@ -21,8 +21,8 @@
+     # Eligibility is still checked by the signed host. Never accept the
+     # direct parent, its predecessor or the event-enabled configuration here.
+-    from pins1310 import PREVIOUS, PLAYER, enabled
++    from pins1335 import PREVIOUS, PLAYER, enabled
+     enabled(data["id"])
+     return (data["generation"] not in PREVIOUS and (creation and "player_utility" not in data or not creation and data.get("player_utility")==PLAYER) and data["build"]=="154056d8f5b0ffef927bf6442fc507421defa7d48d4c0e6c8e337e4815ed224e"
+-            and data["setup"]=="3a89e0ffdc99c52b545698163b4df440231eb717cccfdf248f4d777feb16385f"
++            and data["setup"]=="acc706507c3dfccb036dcd75b0226d2f081d3c99955df0961196bb62c565a39e"
+             and data["generation"] not in (
+                 "<PRIOR_4>",
+@@ -41,4 +41,8 @@
+               and set(task) <= set(FIELDS) | {"mode","scope766","kind","plan_kind","scene","expires",
+                                               "profile","setup","build","player_utility"})
++    if case=="Controller-P16-1194":
++        import pins1335 as v
++        standard=(set(task)==_P13_FIELDS and task["tester"]=="W3" and task["mode"]=="dearic1194"
++             and task["generation"] not in v.PREVIOUS and all(task[k]==v.sealed.STATIC[k] for k in ("build","setup","player_utility")))
+     if market:
+         from fresh_exchange import _MARKET_PAST
+@@ -78,5 +82,5 @@
+         return True
+
+-    if (market or case=="Controller-P13-367") and "poll1302" in getattr(guard,"__dict__",{}):
++    if (market or p13 or case=="Controller-P16-1194") and "poll1302" in getattr(guard,"__dict__",{}):
+         current.poll1302=lambda:current(guard.poll1302)
+
+--- a/fresh_operator.py
++++ b/fresh_operator.py
+@@ -22,4 +22,5 @@
+     "hunt79": ("hunt_host1077","hunt_worker1077.mjs","hunt79"),
+     "medic403": ("medic403","ordinary_worker727.mjs","medic403"),
++    "dearic1194":("dearic1335","ordinary_worker727.mjs","dearic1194"),
+     "market769": ("market946","ordinary_worker727.mjs","market769"),
+     "medic407": ("medic915","ordinary_worker727.mjs","medic407"),
+@@ -91,5 +92,5 @@
+     """Read-only waiting poll. Precheck, CR and postcheck retain q.check transactions."""
+     import beta264,time
+-    require((case,ctx[1]) in (("Controller-P14-769","W7"),("Controller-P13-367","W3")),"assigned poll")
++    require((case,ctx[1]) in (("Controller-P14-769","W7"),("Controller-P13-367","W3"),("Controller-P13-219","W8"),("Controller-P16-1194","W3")),"assigned poll")
+     state=beta264.snapshot(*ctx)
+     now=int(time.time())
+@@ -150,5 +151,5 @@
+         return verify_active(lambda:q.check(*args))
+
+-    if j.get("phase1334") is True and j["recipe"]=="entertainer367" and ctx[1]=="W3":
++    if j.get("phase1335") is True and (j["recipe"],ctx[1]) in (("chronicles219","W8"),("market769","W7"),("dearic1194","W3")):
+         def poll():
+             return verify_active(lambda:poll1302(*args))
+@@ -167,4 +168,5 @@
+     if recipe in ("entertainer367","chronicles219","smuggler687","hunt79"):
+         return import_module(RECIPES[recipe][0]).complete(obs)
++    if recipe=="dearic1194":return import_module("dearic1335").complete(obs)
+     if recipe=="market769":
+         from market946 import complete
+@@ -281,4 +283,6 @@
+             elif j["recipe"] in ("smuggler687","hunt79"):
+                 from exchange1077 import Exchange
++            elif j["recipe"]=="dearic1194":
++                from dearic1335 import Exchange
+             elif j["recipe"]=="medic407":
+                 from train_exchange915 import Exchange
+@@ -294,5 +298,5 @@
+                 window=parity.Window(run_dir,False,lambda:cancel.is_set() or (folder/"cancel").exists(),
+                                      task["expires"],[slot])
+-                window.check=guard
++                window.check=guard.poll1302 if j["recipe"]=="dearic1194" else guard
+                 window.guard()
+                 peer=_peer(node,worker,run_dir,slot,window)
+--- a/fresh_queue.py
++++ b/fresh_queue.py
+@@ -47,6 +47,6 @@
+
+ def requested(root,state,j):
+-    if j.get("phase1310"):
+-        from service1310 import validate
++    if j.get("phase1335"):
++        from service1335 import validate
+         return validate(root,state,j)
+     if j["id"] in ("Controller-P13-367","Controller-P13-219"):
+@@ -154,5 +154,5 @@
+ def _deployment(root,state,job=None):
+     # Startup and maintenance are never functions of a fresh tester.
+-    from service1310 import accepted
++    from service1335 import accepted
+     require(not state.get("paused") and realm.healthy(state),"paused, stale or unavailable shared service")
+     require(not any(j.get("pending") or (j.get("world") and not pull.pull_window.shared(j))
+@@ -210,10 +210,13 @@
+     from pathlib import Path
+     from swg_test_studio.pull_board import sha
+-    files="""service1310.py common1310.py build1310.py review1310.py bridge1310.py
+-          qa_launcher/jobs1310.py pins1310.py pins1310.json verify1310.py legacy1310.py qa_launcher/current1310.py
++    files="""service1335.py common1335.py build1335.py review1335.py bridge1335.py
++          qa_launcher/jobs1335.py pins1335.py pins1335.json verify1335.py legacy1335.py qa_launcher/current1335.py
+           fresh_queue.py fresh_operator.py exchange1176.py batch1198.py release1198.mjs""".split()
+     return fingerprint([_old_code(recipe),{f:sha(Path(__file__).with_name("fresh_queue.py").parent.joinpath(f).read_bytes()) for f in files}])
+
+ def _old_code(recipe):
++    from pathlib import Path
++    from swg_test_studio.pull_board import sha
++    if recipe=="dearic1194":return fingerprint({f:sha((Path(__file__).parent/f).read_bytes()) for f in "dearic1335.py dearic1335.mjs ordinary_worker727.mjs observer.mjs quest_world541.mjs handoff.py survey.mjs fresh_requirements.py fresh_input.mjs fresh_input.py fresh_create.mjs fresh_create.py fresh_exchange.py enter616.py".split()})
+     if recipe in ("entertainer367","chronicles219"):
+         from intake1176 import release_code
+@@ -320,5 +323,5 @@
+     bindings=fresh_capacity.reserve(spec,10-count,busy.union(state["setup"]["slots"]),
+                                     interaction=j.get("interaction"))
+-    resources={"smuggler687":["smuggler687-site"],"hunt79":["hunt79-coronet"],"medic403":["medic403-site"],"jedi89":["jedi664-site"],"palace77":["palace-portal-0"],
++    resources={"dearic1194":["dearic1194-west"],"smuggler687":["smuggler687-site"],"hunt79":["hunt79-coronet"],"medic403":["medic403-site"],"jedi89":["jedi664-site"],"palace77":["palace-portal-0"],
+                "market769":["market769-court"],"medic407":["m908-owner"]}.get(spec["recipe"],[])
+     if spec["recipe"] in ("entertainer367","chronicles219"):
+@@ -343,4 +346,5 @@
+               resources=resources,requires=[],depends=[],node=None,world=False,scenes=[spec["scene"]],
+               setup=r["setup"],generation=r["generation"],expires=now+3600,procedure=j["input"])
++    if spec["recipe"]=="dearic1194":plan["scenes"].append("talus")
+     if spec["recipe"] in ("hunt79","chronicles219"):
+         plan["scenes"].append("corellia")
+@@ -422,5 +426,5 @@
+         require(j["status"]=="running" and "report" not in j and created and j["driver_active"] and step not in [e["step"] for e in j["events"]],
+                 "repeated or unowned action")
+-        gate={"entertainer367":["list"],"chronicles219":["purchase","use"],"smuggler687":["precision","area"],"hunt79":["purchase","select","confirm"],"medic403":["meleeHit"],"market769":[],"medic727":["arm","cast"],"medic407":["arm","train"],
++        gate={"entertainer367":["list"],"chronicles219":["purchase","use"],"smuggler687":["precision","area"],"hunt79":["purchase","select","confirm"],"medic403":["meleeHit"],"market769":[],"dearic1194":[],"medic727":["arm","cast"],"medic407":["arm","train"],
+               "palace77":["walk"],"scout1002":["equip","confirm"],
+               "jedi89":["stance","base","bonus","strike","flurry"],"burst400":["inside","outside"],"burst400out":["outside"],
+@@ -504,5 +508,5 @@
+     with transaction(*ctx) as (con,state):
+         j=state["fresh766"][case]
+-        require(j.get("phase1310") is True and j["status"]=="submitted" and j["stage"]=="retired"
++        require(j.get("phase1335") is True and j["status"]=="submitted" and j["stage"]=="retired"
+                 and not j["driver_active"] and j["exit"]["process_ended"] is True,"Preserve unfinished subject")
+         require(j["stage"] in ("observed","retired","isolated") and j["expected"]==expected,
+@@ -516,5 +520,8 @@
+             validate_outcome(j,row,outcome)
+         if outcome!="partial":
+-            if j["recipe"]=="market769":
++            if j["recipe"]=="dearic1194":
++                from dearic1335 import complete
++                require(not j["action"] and complete(row["result"]["observation"]),"incomplete walk")
++            elif j["recipe"]=="market769":
+                 from market946 import complete
+                 require(not j["action"] and complete(row["result"]["observation"]),"incomplete survey")
+--- a/fresh_requirements.py
++++ b/fresh_requirements.py
+@@ -153,5 +153,9 @@
+
+
+-_CASES = {"Controller-P06-403": _knuckle, "Controller-P03-727": _medic, "Controller-P02-89": _jedi,
++def _walk():
++    return dict(recipe="dearic1194",tester="W3",tickets=["SWG-1194"],setup=dict(profession=None),
++        proof=dict(kind="quiet-survey",route="ADCBD",frames=106,source="implementation/P16-1194/TEST.md",
++        source_sha="b51e1c95b5881bb2cc4741525be47098a8b295395a6afc054c5e1d8f0d81debf"))
++_CASES = {"Controller-P16-1194":_walk,"Controller-P06-403": _knuckle, "Controller-P03-727": _medic, "Controller-P02-89": _jedi,
+           "Controller-P07-407": _field_survival, "Controller-P14-769": _market,
+           "Controller-P01-77": _palace, "W3-1002-scout": _scout}
+@@ -191,5 +195,5 @@
+     tester = spec.get("tester", plan["tester"])
+     if (type(tester) is not str or tester not in TESTERS
+-            or case in ("Controller-P06-403", "Controller-P07-407") and tester != plan["tester"]
++            or case in ("Controller-P16-1194","Controller-P06-403", "Controller-P07-407") and tester != plan["tester"]
+             or case=="Controller-P14-769" and tester not in ("W2","W7")):
+         raise ValueError("invalid fresh tester")
+--- /dev/null
++++ b/handoff.py
+@@ -0,0 +1,75 @@
++"""Offline companion and verified signed-host input checks. No entry points."""
++from hashlib import sha256
++from math import isfinite
++from json import loads
++
++PAIR = "6b40bb9aa4d65ffd2fc0a16ccc830f6727080666f45b727373815e5863cc9423"
++CASES = {"Controller-P16-1194": ("W3","dearic1194"),
++         "Controller-P14-769": ("W7","market769"),
++         "Controller-P13-219": ("W8","chronicles219")}
++
++def require(value):
++    if not value:
++        raise ValueError("Preserve the existing scene, actor and receipts")
++
++def pair(raw, source, target, *, inverse=False):
++    require(type(inverse) is bool and sha256(raw).hexdigest()==PAIR)
++    data=loads(raw)
++    before,after=data["inverse"],data["forward"]
++    require((source,target)==((after,before) if inverse else (before,after)))
++
++def vendor(root,state,prior):
++    """Called inside the accepted M29 signed reader before carrying this row."""
++    from swg_test_studio.pull_board import fingerprint as pin,verify
++    from swg_test_studio.store import read_json
++    from intake1176 import outcome
++    key="Controller-P13-219"
++    j=state["fresh766"][key]
++    require(j["id"]==key and (j["tester"],j["recipe"])==CASES[key] and j["version"]==39
++            and j.get("phase1310") is True and j["status"]=="submitted" and j["stage"]=="retired"
++            and j["generation"]==state["realm"]["generation"]==prior.M29
++            and j["driver_active"] is j["action"] is False and not j.get("pending")
++            and not j.get("peer_uncertain") and not j.get("facts1176") and j["events"]==[]
++            and j["birth"]==state["fresh_actors"][j["attempt"]]
++            and j["authorization_sha"]==prior.q._authorize(state,j)
++            and j["review"]["reviewer"]=="W1" and j["outcome"]==j["review"]["outcome"]=="partial"
++            and j["exit"]==dict(world_entered=True,ordinary_logout=True,frame="loggedOut",process_ended=True))
++    prior.first(root,state,j)
++    ref=verify(root,j["report"],{"evidence"})
++    require(ref["path"]=="evidence/"+j["attempt"]+"/fresh.json")
++    row=read_json(root/ref["path"])
++    require(pin(row)==j["review"]["expected"]==j["expected"] and row["attempt"]==j["attempt"]
++            and row["result"]["measured"] is False
++            and row["result"]["issue"]==j["issue"]=="setup-hold-chronicles-site-sight")
++    outcome(j,row,"partial")
++    return pin(j)
++
++def digest(value):
++    return sha256(value.encode("ascii")).hexdigest()
++
++def check_transfer(files,permit,home,back=False):
++    """Check immutable transport evidence on landing or after the last read.
++    Exact journal membership and safe leaf reads are the caller's responsibility.
++    """
++    p=permit.split("|")
++    require(len(p)==12 and p[:3]==["A766","W3","dearic1194"]
++            and 0<=int(p[9])-int(p[8])<=120000 and 0<int(p[10])-int(p[9])<=600000)
++    out=files["dearic.out"]
++    origin=out.split("|")
++    require(len(origin)==5 and origin[4]==digest(permit) and
++            all(isfinite(float(x)) for x in origin[:4]) and float(origin[3])>0
++            and list(map(float,origin[:3]))==list(home))
++    def receipt(request,name,marker):
++        raw=files["dearic."+name]
++        values=raw.split("|")
++        require(len(values)==5 and values[0]==digest(request) and
++                files["dearic."+marker]==digest(raw) and
++                int(p[9])<=int(values[4])<int(p[10]) and all(isfinite(float(x)) for x in values[1:4]))
++        return values[1:4]
++    a=receipt(out,"in","land")
++    require(float(a[0])==44 and float(a[2])==-3002 and float(a[1])!=0)
++    if back:
++        arm="|".join(["A766",digest(permit),p[7],digest(files["read.106.json"]),"107"])
++        require(files["read.107.used"]==files["read.107.arm"]==arm)
++        req="|".join(map(digest,(out,files["dearic.land"],files["read.106.json"],arm)))
++        require(files["dearic.back"]==req and receipt(req,"home","end")==origin[:3])
+--- a/market946.py
++++ b/market946.py
+@@ -31,5 +31,5 @@
+     return (type(COURT_XZ) is list and len(COURT_XZ)==2 and x._numbers(COURT_XZ,range(2))
+             and _vector(center) and center[1]!=0 and center[::2]==COURT_XZ and bool(positions)
+-            and all(_vector(p) and math.dist(p,center)<=.25 for p in positions))
++            and all(_vector(p) and math.dist(p,center)<=.12 for p in positions))
+
+
+@@ -39,5 +39,5 @@
+     local,world=[row[k] for k in "xyz"],row["world_xyz"]
+     return (matches1028(row["court_xyz"],local,world,p)
+-            and all(math.dist(p,v)<=.25 for v in (local,world)))
++            and all(math.dist(p,v)<=.12 for v in (local,world)))
+
+
+@@ -72,5 +72,5 @@
+             and type(s["interval_ms"]) is int and s["interval_ms"]>=15000 and s["pending"]==0
+             and all(cov[k] is True for k in SITES|{"west"})
+-            and type(cov["simultaneous_ms"]) is int and 0<cov["simultaneous_ms"]<=s["interval_ms"]
++            and type(cov["simultaneous_ms"]) is int and 15000<=cov["simultaneous_ms"]==s["interval_ms"]
+             and len(cov["witnesses"])==len(SITES)
+             and {v["region"] for v in cov["witnesses"]}==SITES
+@@ -108,9 +108,5 @@
+                 and obs["generation"] not in x._MARKET_PAST
+                 and _position(obs["stand"],obs["arrival"])
+-                and len(obs["frames"])==9 and all(f["index"]==i and f["sent"] is True
+-                    and f["op"]==("walk" if i<9 else "stop") and x._hex(f["reply"])
+-                    and _vector(f["at"]) and math.dist(f["at"][::2],point1268(i))<=.12
+-                    for i,f in enumerate(obs["frames"],1))
+-                and obs["frames"][-1]["at"]==obs["stand"] and _vector(obs["done"])
++                and obs["frames"]==[] and _vector(obs["done"])
+                 and math.dist(obs["done"],obs["stand"])<=.12 and x._hex(obs["done_sha"])
+                 and _baseline(obs["survey"]))
+@@ -120,14 +116,14 @@
+
+ def point1268(n):
+-    return [-6131-1.375*min(n,8),1860+.25*min(n,8)]
++    return [-6142,1862]
+
+
+ def ready1268(row,n):
+-    require(type(n) is int and 0<=n<=10 and type(row["index"]) is int and row["index"]==n
++    require(type(n) is int and n in (0,1) and type(row["index"]) is int and row["index"]==n
+             and set(row)==x._ENVELOPE|set("scene parent x y z cell posture world_xyz cleared court_xyz index action next_xyz".split())
+             and row["recipe"]=="market769" and row["status"]=="ready" and row["scene"]=="tatooine"
+             and row["generation"] not in x._MARKET_PAST and row["parent"]==row["cell"]=="0"
+             and type(row["posture"]) is int and row["posture"]==0 and row["cleared"] is True
+-            and row["action"]==("walk" if n<8 else ("stop","survey","done")[n-8]),ERR)
++            and row["action"]==("survey","done")[n],ERR)
+     pos=[row[k] for k in "xyz"]
+     world=row["world_xyz"]
+@@ -135,10 +131,5 @@
+             and all(math.dist(p[::2],point1268(n))<=.12 for p in (pos,world)),ERR)
+     dest=row["next_xyz"]
+-    if n<=8:
+-        require(row["court_xyz"] is None and _vector(dest) and
+-                (dest==pos if n==8 else dest[::2]==point1268(n+1) and 0<math.dist(dest,pos)<=1.5),ERR)
+-    else:
+-        require(dest is None and matches1028(row["court_xyz"],pos,world)
+-                and math.dist(pos,row["court_xyz"])<=.12,ERR)
++    require(dest is None and matches1028(row["court_xyz"],pos,world),ERR)
+     return pos
+
+@@ -150,9 +141,7 @@
+             and row["observed_ms"]>prev["observed_ms"],ERR)
+     before=[prev[k] for k in "xyz"]
+-    if n<=9:
+-        require(math.dist(at,prev["next_xyz"])<=.12 and math.dist(at,before)<=1.5,ERR)
+-    else:
+-        require(row["court_xyz"]==prev["court_xyz"] and math.dist(at,before)<=.12
+-                and row["observed_ms"]-prev["observed_ms"]>=15000,ERR)
++    require(row["court_xyz"]==prev["court_xyz"] and math.dist(at,before)<=.12
++            and math.dist(row["world_xyz"],prev["world_xyz"])<=.12
++            and row["observed_ms"]-prev["observed_ms"]>=15000,ERR)
+     return at
+
+@@ -199,5 +188,5 @@
+                 and all(setup[k]==task[k] for k in ("attempt","generation"))
+                 and fingerprint(["object",setup["actor"]])==task["actor_binding"],ERR)
+-        out.update(setup_sha=exchange.setup_sha,issue="market-approach",frames=[])
++        out.update(setup_sha=exchange.setup_sha,issue="market-arrival",frames=[])
+         current=setup
+         at=ready1268(current,0)
+@@ -210,18 +199,11 @@
+         require(set(status)=={"ready","position"} and _vector(status["position"])
+                 and math.dist(status["position"],at)<=.12,ERR)
+-        for n in range(1,10):
+-            op=current["action"]
+-            ack=step(op,index=n,position=at,target=current["next_xyz"])
+-            require(ack==dict(sent=True,index=n),ERR)
+-            out["frames"].append(dict(index=n,op=op,sent=True))
+-            row=exchange.feedback1268(n)
+-            at=transition1268(current,row)
+-            out["frames"][-1].update(at=at,reply=exchange._last[-1])
+-            current=row
+         out.update(stand=at,issue="market-report",arrival={k:current[k] for k in ("court_xyz","x","y","z","world_xyz")})
+         require(step("stand",position=at)==dict(stopped=True),ERR)
+         survey=_project(step)
+         out["survey"]=survey
+-        final=exchange.feedback1268(10)
++        require(survey["stand"]==at and _baseline(survey),ERR)
++        guard()
++        final=exchange.feedback1268(1)
+         out["done"]=transition1268(current,final)
+         out["done_sha"]=exchange._last[-1]
+--- /dev/null
++++ b/pins1335.py
+@@ -0,0 +1,16 @@
++"""Actual deployment approval remains in common1335.accepted."""
++from pathlib import Path
++import json
++import build1335 as sealed
++from swg_test_studio.pull_board import require
++from archive1210 import GEN as PARENT
++from release1198 import PREVIOUS as prior
++PREVIOUS=(sealed.GENERATION,sealed.old.GENERATION,PARENT,*prior)
++PLAYER,AUTO766=sealed.PLAYER,sealed.MEMBER
++OLD=sealed.OLD_STATIC
++def enabled(case):
++    require(case in ("Controller-P13-219",) and
++        json.loads(Path(__file__).with_name("pins1335.json").read_text(encoding="utf-8"))==dict(
++        enabled=["Controller-P13-219"],entertainer="W3",
++        maintenance="Controller-iter30-maintenance",player_utility=PLAYER,auto766=AUTO766,
++        manifest=sealed.SEAL,bindings=sealed.BINDINGS),"C1335 only")
+--- /dev/null
++++ b/service1335.py
+@@ -0,0 +1,115 @@
++"""Only after the reviewed, measured six-scene forward."""
++from swg_test_studio.pull_board import require,verify,fingerprint as pin,transaction,audit,case_name
++import fresh_queue as q,common1335 as c,bridge1335 as b,wire1192
++history,FIELDS=b.phases.history,b.phases.FIELDS
++ERR="Preserve M29 and the current reservations"
++WALK="Controller-P16-1194"
++ROUTES={b.SHOP:("W8",39),b.MARKET:("W7",40),WALK:("W3",0)}
++
++def identity(root,state):
++    spec=q.requirements(WALK,{})
++    proof=spec['proof']
++    ref=verify(root.parent,dict(path=proof['source'],sha256=proof['source_sha']),{'implementation'})
++    for table in ('jobs','holds','fresh766','fresh825'):
++        for k,r in state.get(table,{}).items():
++            if k==WALK and table=='fresh766':continue
++            require(all(case_name(x)!=case_name(WALK) for x in (k,r.get('id'),r.get('case')) if x is not None)
++                    and (not isinstance(r.get('source'),dict) or r['source'].get('sha256')!=ref['sha256']),ERR)
++    parent=pin([WALK,"Controller",ref])
++    return dict(id=WALK,requester="Controller",tester="W3",source=ref,input=ref,parent=parent,
++        spec=spec,recipe=spec["recipe"],request_sha=pin([spec,ref,parent]))
++
++def validate(root,state,j):
++    k=j['id']
++    role,version=ROUTES[k]
++    m=state['jobs'][c.MAINTENANCE]
++    require(j.get('phase1335') is True and j['tester']==role and not {'interaction','phase825','grant','command'}&j.keys()
++            and state['epoch']==m['epoch']+1,ERR)
++    if k==WALK:
++        require(not any('1055' in name or '1194' in name for name in state["holds"]),ERR)
++        require(not j['history'] and identity(root,state)=={f:j[f] for f in FIELDS},ERR)
++        parent=j['parent']
++    else:
++        old=j['history'][-1]['prior']
++        parent=pin(old)
++        require(old['version']==version and j['history']==history(old) and all(old[f]==j[f] for f in FIELDS)
++                and parent==(m['carry1335']['p13'][k] if k==b.SHOP else
++                    state['jobs'][c.SOURCE]['carry1310']['retained']['held']['successors'][b.MARKET]),ERR)
++    if 'attempt' in j:
++        require(j['version']>=version+2 and j['serial']==len(j['history'])+1 and
++            j['member']==pin(q.pull.member_ok(root,state,role)) and
++            j['authorization_sha']==q._authorize(state,j) and j['epoch']==state['epoch']
++            and j['deployment']['member']==c.MEMBER and j['deployment']['original1335']==parent
++            and j['generation']==state['realm']['generation']!=c.GENERATION
++            and (k==WALK or j['revision']!=old['revision'] and j['attempt']!=old['attempt']),ERR)
++    else:
++        require(j['version']==version+1 and j['stage']=='eligible1198' and j['status']=='queued',ERR)
++    if k==b.SHOP:
++        from intake1176 import check_plan
++        return check_plan(j,j['spec'],phase_site=wire1192.site(k))
++    require(not j.get('action') and not j.get('events'),ERR)
++    return j['spec']
++
++def rewind(root,state):
++    m=state['jobs'][c.MAINTENANCE]
++    source=state['jobs'][c.SOURCE]
++    prior=q.realm.proof(root,state,source,source['report']['evidence'],review=True)
++    require(prior['generation']==c.GENERATION and prior['instance']==state['instance'],ERR)
++    rows=state['fresh766'].copy()
++    actors=state['fresh_actors'].copy()
++    for k in ROUTES:
++        j=rows.get(k,{})
++        if 'phase1335' not in j:continue
++        validate(root,state,j)
++        if "birth" in j:
++            birth=j["birth"]
++            require(actors.pop(j["attempt"])==birth and birth["attempt"]==j["attempt"]
++                and birth["slot"]==j["bindings"]["actor"] and birth["roster_confirmed"] is True
++                and birth["creation_receipt_sha"]==pin([j["authorization_sha"],
++                    {name:v for name,v in birth.items() if name!="creation_receipt_sha"},j["member"],j["generation"],j["serial"]])
++                and j["commitment"]==q.fresh_capacity.bind(j["spec"],j["bindings"],"actor",j["tester"],
++                    j["attempt"],birth,actors.values(),roster=state["setup"]["slots"].values()),ERR)
++        if k==WALK:del rows[k]
++        else:rows[k]=j['history'][-1]['prior']
++    past=dict(state,realm=prior,epoch=m['epoch'],fresh766=rows,fresh_actors=actors,
++              setup=dict(state['setup'],**q.realm.baseline(prior)))
++    require(b.checkpoint(root,past)==m['carry1335']['p13'] and b._ledger(past)==m['carry1335']['queued'],ERR)
++    with b.m29():b.phases.rewind(root,past)
++    return past
++
++def accepted(root,state,*,job):
++    spec=validate(root,state,job)
++    view=c.view(root,state)
++    past=rewind(root,state)
++    k=job['id']
++    parent=pin(past['fresh766'][k]) if k!=WALK else job['parent']
++    fields=view['readback']
++    dep=dict(recipes=[spec['recipe']],member=fields['auto766'],player=fields['player_utility'],
++        combat=fields['combat_base'],marker=view['acceptance'],target_sha=pin(view),original1335=parent)
++    if k==b.MARKET:
++        from market946 import COURT_XZ
++        dep.update(control1028=dict(court_xz=COURT_XZ,placements=1))
++    if k==b.SHOP:dep.update(phase1192=wire1192.phase(k))
++    return dep
++
++def offer(ctx,k,expected):
++    root,who,_=ctx
++    require(who=='W1' and k in ROUTES,ERR)
++    with transaction(*ctx) as (con,state):
++        past=rewind(root,state)
++        old=past['fresh766'].get(k)
++        base=identity(root,state) if k==WALK else {f:old[f] for f in FIELDS}
++        require(expected==(base['request_sha'] if k==WALK else old['expected']),ERR)
++        j=state['fresh766'].get(k,{})
++        if j.get('phase1335'):
++            require(j['status']=='assigned' and j['stage']=='offered' and j['started'] is None,ERR)
++            q._check(root,state,j)
++            return q.public(j)
++        require((old is None)==(k==WALK),ERR)
++        row=dict(base,history=history(old) if old else [],phase1335=True,status='queued',
++                 stage='eligible1198',version=ROUTES[k][1]+1)
++        if k==b.SHOP:row.update(phase1198=True,phase1210=True)
++        state['fresh766'][k]=row
++        result=q._assign(ctx,k,row['request_sha'],con,state)
++        audit(con,who,'fresh-c1335',k,dict(prior=pin(old),attempt=result['attempt']))
++        return result
+--- /dev/null
++++ b/test_direct1323.py
+@@ -0,0 +1,16 @@
++import unittest,math
++from market946 import ready1268,transition1268
++class Direct(unittest.TestCase):
++ def test_endpoint(self):
++    p=[-6142,24,1862]
++    r=dict(index=0,x=p[0],y=p[1],z=p[2],action='survey',world_xyz=p,court_xyz=p,
++        observed_ms=5,next_xyz=None,recipe='market769',actor='12345',request_sha='a'*64,nonce='c'*32,
++        attempt='d'*32,generation='b'*64,status='ready',scene='tatooine',parent='0',cell='0',posture=0,cleared=True)
++    self.assertEqual(ready1268(r,0),p)
++    done=dict(r,index=1,observed_ms=15005,action='done')
++    self.assertEqual(transition1268(r,done),p)
++    for bad in [dict(x=-6131),dict(action='walk'),dict(next_xyz=p),dict(y=math.nan),dict(posture=1),
++                dict(parent='9'),dict(cleared=False),dict(world_xyz=[-6142,24.13,1862])]:
++        self.assertRaises(ValueError,ready1268,dict(r,**bad),0)
++    for bad in [dict(index=2),dict(observed_ms=15004),dict(actor='444'),dict(generation='c'*64),dict(action='stop')]:
++        self.assertRaises(ValueError,transition1268,r,dict(done,**bad))
+--- /dev/null
++++ b/test_host1335.py
+@@ -0,0 +1,214 @@
++"""C1200 operator boundaries. Synthetic peers, receipts, clocks and foreground only."""
++from copy import deepcopy
++import hashlib
++import json
++import re
++import unittest
++from unittest.mock import patch
++
++import test_host1176 as base
++import fresh_create as birth
++import fresh_input as entry
++import pins1335 as release
++
++host, x, operator, intake, wire = base.host, base.x, base.operator, base.intake, base.wire
++pin = base.pin
++M26 = "<PRIOR_2>"
++ROUTES = {
++    wire.SHOP: ("W8", "chronicles219", None, "sullustan", ("purchase", "use")),
++}
++
++
++class Host1198(base.SetupTests):
++    """Retain the existing single-use, lifetime and U1192 geometry regressions."""
++
++    def setUp(self):
++        # Check real packaged constants before the rehearsal's synthetic clock,
++        # descriptor, source commitment and in-memory channel are installed.
++        self.assertEqual(x.PLAYER, release.PLAYER)
++        self.assertEqual(host.PLAYER, release.PLAYER)
++        self.assertEqual(x.AUTO766, release.AUTO766)
++        self.assertEqual(release.PARENT, "<PRIOR_1>")
++        self.assertIn(M26, release.PREVIOUS)
++        super().setUp()
++        self.enterContext(patch.object(host, "PLAYER", release.PLAYER))
++        self.enterContext(patch.multiple(x, PLAYER=release.PLAYER, AUTO766=release.AUTO766))
++        self.enterContext(patch.object(entry.time, "time", lambda: self.now / 1000))
++        self.prompts = []
++
++        def foreground(code, namespace):
++            self.assertIs(code, entry.enter616.enter.__code__)
++
++            def observe(source, guard):
++                self.assertEqual(source, "tester")
++                self.assertIs(guard(), True)
++                self.prompts.append(namespace["_PROMPT"])
++
++            return observe
++
++        self.enterContext(patch.object(entry, "FunctionType", foreground))
++
++    def test_named_starter_exact_task_and_foreground(self):
++        for case, (who, recipe, profession, species, steps) in ROUTES.items():
++            with self.subTest(case=case):
++                spec = intake.specification(case, {})
++                self.assertEqual((spec["tester"], spec["recipe"], spec["setup"]["profession"],
++                                  spec["setup"]["species"]), (who, recipe, profession, species))
++                self.assertEqual(entry.P13[case], (who, recipe, profession))
++                self.assertEqual(host.STEPS[case], steps)
++                peer = self.fixture(case)
++                task, channel = peer.task, peer.exchange
++                ticket = channel._ticket
++                birth._ticket(ticket)
++                self.assertRaises(ValueError, birth._ticket, ticket | dict(player_utility=release.PLAYER))
++                self.assertFalse(entry.p13_deployment(ticket))
++                self.assertFalse(entry.p13_deployment(task,creation=True))
++                self.assertEqual(task, channel.task)
++                self.assertEqual((task["tester"], task["mode"], task["scene"], task["player_utility"]),
++                                 (who, recipe, "tatooine", release.PLAYER))
++                event = entry.select(task, channel.guard)
++                self.assertEqual(event, dict({k: task[k] for k in entry.FIELDS}, control="enter-world",
++                                              event="keypress", source="tester", processed=base.NOW))
++                self.assertIn((who + " " + ticket["slot"]).encode(), self.prompts[-1])
++                self.assertIn(case.encode(), self.prompts[-1])
++                self.assertEqual(channel._permit.split("|")[:3], ["A766", who, recipe])
++        self.assertEqual(len(self.prompts), 1)
++
++    def test_only_the_reduced_starter_reaches_the_js_adapter(self):
++        for case in ROUTES:
++            ticket = self.fixture(case).exchange._ticket
++            with patch.object(birth, "Path") as path, patch.object(birth.parity, "HASHES", {}), \
++                    patch.object(birth.parity, "runtime", return_value="synthetic"), \
++                    patch.object(birth.subprocess, "run") as invoke:
++                path.return_value.resolve.return_value = "/synthetic"
++                invoke.return_value.stdout = b'{"status":"blocked","reason":"expired"}'
++                birth._invoke("synthetic",dict(username="synthetic", name="Synthetic", ticket=ticket))
++                invoke.assert_called_once()
++                reduced = json.loads(invoke.call_args.kwargs["input"])["ticket"]
++                self.assertEqual(reduced, {k:ticket[k] for k in ("id","tester","recipe","profession","expires")})
++
++    def test_no_prior_generation_or_wrong_operator(self):
++        for case in ROUTES:
++            peer = self.fixture(case)
++            ticket, profile, actor = peer.exchange._inputs
++            mutations = [dict(tester=who) for who in ("W3", "W7", "W8") if who != ROUTES[case][0]]
++            mutations += [dict(generation=gen) for gen in release.PREVIOUS]
++            for edit in mutations:
++                with self.subTest(case=case, edit=edit):
++                    task = peer.task | edit
++                    self.assertRaises(ValueError, birth._ticket, ticket | edit)
++                    self.assertRaises(ValueError, entry.select, task, lambda: True)
++                    self.assertRaises(ValueError, host._task, task)
++                    self.assertRaises(ValueError, wire.Setup, task, actor, lambda *args:True)
++                    # No source or path access even if a rejection regresses.
++                    with patch.object(x, "verify", side_effect=AssertionError("late exchange rejection")):
++                        self.assertRaises(ValueError, x.Exchange, ticket | edit, profile, actor, lambda: True)
++            for edit in (dict(kind="admin"), dict(mode="hunt79"), dict(scene="corellia"),
++                         dict(role="actor"), dict(command="list"), dict(slot="qa11")):
++                self.assertRaises(ValueError, entry.select, peer.task | edit, lambda: True)
++                self.assertRaises(ValueError, host._task, peer.task | edit)
++            self.assertRaises(ValueError, host._task, peer.task | dict(player_utility="1" * 64))
++            self.assertRaises(ValueError, entry.select,
++                              peer.task | dict(player_utility=release.OLD["player_utility"]), lambda: True)
++            self.assertRaises(ValueError, entry.select, peer.task, lambda: False)
++            self.assertFalse(peer.calls)
++        self.assertFalse(self.prompts)
++
++    def test_restricted_exchange_header_before_any_filesystem_logic(self):
++        # Only the argument validation prefix of the exact embedded function.
++        # No OS, filesystem, child invocation or transport is available here.
++        prefix = "def exchange("
++        source = x.base._CHILD.split(prefix, 1)[1].split("    _need(os.path.realpath(", 1)
++        self.assertEqual(len(source), 2)
++        scope = {"_need": x.base.volume220._need, "re": re, "hashlib": hashlib}
++        exec(prefix + source[0] + "    return True\n", scope)
++        for case, (who, recipe, *_) in ROUTES.items():
++            ch = self.fixture(case).exchange
++            def header(tester, op="poll", phase="setup", serial=0):
++                proof = ch._proof.split("|")
++                proof[1] = tester
++                text = "|".join(proof)
++                permit = "|".join(proof[:11] + [hashlib.sha256(text.encode("ascii")).hexdigest()])
++                if tester == who:
++                    self.assertEqual(permit, ch._permit)
++                return scope["exchange"](ch._target, ch._actor, op, None, permit, text, phase,
++                                         None, None, serial, None)
++            self.assertTrue(header(who, "begin"))
++            self.assertTrue(header(who))
++            for other in {"W3", "W7", "W8"} - {who}:
++                self.assertRaises(ValueError, header, other)
++            self.assertRaises(ValueError, header, who, "arm")
++            self.assertRaises(ValueError, header, who, "poll", "cast")
++            self.assertRaises(ValueError, header, who, "poll", "setup", 1)
++
++    def test_stale_or_inconsistent_receipt_spends_only_this_setup(self):
++        for case in ROUTES:
++            for edit in (dict(actor="313"), dict(attempt="9"*32), dict(generation=M26),
++                         dict(observed_ms=base.NOW-1), dict(observed_ms=base.NOW+1),
++                         dict(nonce="4"*32), dict(request_sha="0"*64), dict(recipe="medic725")):
++                with self.subTest(case=case, edit=edit):
++                    peer = self.fixture(case)
++                    files = peer.exchange.files
++                    original = files["setup.json"]
++                    files["setup.json"] = json.dumps(json.loads(original) | edit)
++                    self.assertFalse(host.complete(peer.run()))
++                    files["setup.json"] = original
++                    self.assertFalse(host.complete(peer.run()))
++                    self.assertEqual((peer.calls, peer.recorded, peer.choices), ([], [], []))
++
++    def test_219_both_transfer_edges_and_one_qualifying_stack(self):
++        for change in ("chronicles.in", "chronicles.out", dict(cell=2), dict(species="human"),
++                       dict(other_tokens=True), dict(manual=True), dict(room=0), dict(spring=True),
++                       dict(comprehend=True), dict(speak=True), dict(silver=118), dict(range=4),
++                       dict(stacks=[dict(id="888",count=118), dict(id="889",count=1)])):
++            with self.subTest(change=change):
++                peer = self.fixture(wire.SHOP)
++                files = peer.exchange.files
++                if isinstance(change, str):
++                    del files[change]
++                else:
++                    files["setup.json"] = json.dumps(json.loads(files["setup.json"]) | change)
++                self.assertFalse(host.complete(peer.run()))
++                self.assertEqual((peer.calls, peer.recorded, peer.choices), ([], [], []))
++
++    def test_evidence_binds_each_decision_and_its_observation(self):
++        for case in ROUTES:
++            peer = self.fixture(case)
++            channel = peer.exchange
++            job = dict(channel._ticket, bindings={"actor":peer.task["slot"]}, birth=channel.birth,
++                       baseline=dict(build=wire.NATIVE,setup=wire.OFF),
++                       plan=dict(expires=peer.task["expires"]), deployment=dict(player=release.PLAYER),
++                       locks=sorted(["slot:"+peer.task["slot"], "resource:"+wire.site(case),
++                                     "actor:"+channel.birth["actor"], "account:"+channel.birth["account"]]),
++                       events=[])
++            self.assertEqual(operator._task(job), peer.task)
++            def record(step, proof):
++                intake.record_guard(job, step, proof)
++                peer.recorded.append(deepcopy(proof))
++                event = dict(step=step, digest=pin(proof), attempt=job["attempt"])
++                job["events"].append(event)
++                return pin(event)
++            peer.record = record
++            obs = peer.run()
++            self.assertTrue(operator._receipt(job["recipe"], obs))
++            other = wire.ENT if case == wire.SHOP else wire.SHOP
++            self.assertFalse(operator._receipt("entertainer367", obs))
++            self.assertEqual(tuple(peer.choices), ROUTES[case][-1])
++            row = dict(id=case, recipe=job["recipe"], tester=job["tester"], generation=job["generation"],
++                       authorization=job["authorization_sha"], creation=channel.birth["creation_receipt_sha"],
++                       events=deepcopy(job["events"]), result=dict(measured=True,observation=obs,
++                       receipts=dict(setup_sha=channel.setup_sha)))
++            intake.outcome(job,row,"pass")
++            if case == wire.ENT:
++                self.assertRaises(ValueError, intake.outcome, job,row,"fail")
++            for edit in (dict(tester="W7"),dict(generation=M26),dict(creation="0"*64),
++                         dict(authorization="1"*64),dict(events=[])):
++                self.assertRaises(ValueError, intake.outcome,job,row | edit,"pass")
++            altered = deepcopy(row)
++            altered["result"]["receipts"]["setup_sha"] = "0"*64
++            self.assertRaises(ValueError, intake.outcome,job,altered,"pass")
++            self.assertRaises(ValueError, intake.record_guard, job,peer.choices[0],peer.recorded[0])
++
++
++if __name__ == "__main__":
++    unittest.main()
+--- /dev/null
++++ b/test_jobs1335.py
+@@ -0,0 +1,48 @@
++from unittest import TestCase
++from unittest.mock import patch
++from contextlib import nullcontext
++from copy import deepcopy
++from pathlib import Path
++import service1335 as v
++from swg_test_studio.pull_board import fingerprint as pin
++class Cases(TestCase):
++ def test_routes(self):
++    q=v.q
++    root=v.c.build.ROOT.parents[3]/'studio'
++    rows={}
++    for k,(role,ver) in v.ROUTES.items():
++        if k==v.WALK:continue
++        spec=q.requirements(k,dict(tester=role))
++        rows[k]=dict(id=k,requester='Controller',tester=role,version=ver,history=[dict(prior={})],
++           source={},input={},recipe=spec['recipe'],spec=spec,request_sha=pin(spec),parent='p',issue='setup-hold',
++           attempt=pin(k)[:32],expected=pin([k]),status='submitted',action=False,revision='former',deployment=dict(member='past'))
++    old=deepcopy(rows)
++    state=dict(holds={},fresh766=rows,epoch=30,realm=dict(generation=pin(30),setup=v.c.STATIC['setup'],build=v.c.BUILD),
++        jobs={v.c.MAINTENANCE:dict(epoch=29,carry1335=dict(p13={k:pin(j) for k,j in rows.items()})),
++           v.c.SOURCE:dict(carry1310=dict(retained=dict(held=dict(successors={k:pin(j) for k,j in rows.items()}))))},
++        now=10,setup=dict(slots={}),fresh_actors={},instance='i',inode=42)
++    def dep(root,state,job):
++        k=job["id"]
++        return dict(recipes=[job["recipe"]],member=v.c.MEMBER,original1335=pin(old[k]) if k in old else job["parent"],
++            phase1192=v.wire1192.phase(k) if k==v.b.SHOP else None)
++    member={"capabilities":["protocol"]}
++    for obj,key,value in [(q.fresh_capacity,'ledger',lambda _:None),(v,'transaction',lambda *args:nullcontext((None,state))),
++            (v,'rewind',lambda *args:dict(fresh766=old)),(v,'audit',lambda *args:None),
++            (q,'audit',lambda *args:None),(q,'_protect',lambda con:None),
++            (q,'_deployment',dep),(q,'_available',lambda *args:(pin(member),set())),
++            (q,'_resources',lambda *args:(0,set())),(q.pull,'member_ok',lambda *args:member),
++            (q.realm,'baseline',lambda r:r),(q.realm,'check_plan',lambda *args:None)]:
++        self.enterContext(patch.object(obj,key,value))
++    for k in v.ROUTES:
++
++        args=((root,'W1',None),k,old[k]['expected'] if k in old else v.identity(root,state)['request_sha'])
++        self.assertRaises(ValueError,v.offer,(root,'W7',None),k,args[2])
++        self.assertRaises(ValueError,v.offer,*args[:2],'wrong')
++        result=v.offer(*args)
++        self.assertEqual(v.offer(*args),result)
++        if k in old:self.assertEqual(rows[k]['history'][-1]['prior'],old[k])
++        self.assertEqual(result['version'],v.ROUTES[k][1]+2)
++        for change in (dict(tester='W1'),dict(serial=44),dict(generation=v.c.GENERATION)):
++            self.assertRaises(ValueError,v.validate,root,state,dict(rows[k],**change))
++        rows[k]['started']=11
++        self.assertRaises(ValueError,v.offer,*args)
+--- /dev/null
++++ b/test_transfer1335.py
+@@ -0,0 +1,51 @@
++import unittest
++from handoff import digest,check_transfer
++class Bridge(unittest.TestCase):
++    def test_pair(self):
++        permit='A766|W3|dearic1194|42|a|b|c|d|100|101|600101|e'
++        out='5|6|7|0.4|'+digest(permit)
++        incoming=digest(out)+'|44|10|-3002|150'
++        arm='|'.join(['A766',digest(permit),'d',digest('D'),'107'])
++        back='|'.join(map(digest,(out,digest(incoming),'D',arm)))
++        home=digest(back)+'|5|6|7|400000'
++        f={'dearic.out':out,'dearic.in':incoming,'dearic.land':digest(incoming),
++            'read.106.json':'D','read.107.used':arm,'read.107.arm':arm,
++            'dearic.back':back,'dearic.home':home,'dearic.end':digest(home)}
++        check_transfer(f,permit,[5,6,7],True)
++        for k in f:
++            self.assertRaises(ValueError,check_transfer,{**f,k:'changed'},permit,[5,6,7],True)
++        for old,new in [('W3','W7'),('600101','600102')]:
++            self.assertRaises(ValueError,check_transfer,f,permit.replace(old,new),[5,6,7],True)
++
++class Channel(unittest.TestCase):
++    def test_chain(self):
++        import os,json
++        from unittest.mock import patch
++        from dearic1335 import channel1335
++        from fresh_exchange import _program
++        permit='A766|W3|dearic1194|42|a|b|c|d|100|101|600101|e'
++        compile(_program([{},'42','poll',None,permit]),'child','exec')
++        out='5|6|7|0.4|'+digest(permit)
++        incoming=digest(out)+'|44|10|-3002|150'
++        row=lambda n:json.dumps(dict(status='ready',index=n,home_xyz=[5,6,7]))
++        f={'creation.proof':'p','request.permit':permit,'setup.used':permit,'setup.json':row(0),
++            'dearic.out':out,'dearic.in':incoming,'dearic.land':digest(incoming)}
++        self.enterContext(patch.object(os,'listdir',lambda _:list(f)))
++        last=[]
++        def call(n,op,arm):
++            return channel1335(None,1,lambda:1,op,permit,'p',row(0),arm,n,last,f.__getitem__,
++                               lambda key,*_:f[key],f.__setitem__)
++        self.assertEqual(call(0,'poll',None),[1,row(0),True])
++        for n in range(1,108):
++            arm='|'.join(['A766',digest(permit),'d',digest(row(n-1)),str(n)])
++            self.assertRaises(ValueError,call,n,'arm',arm+'x')
++            self.assertEqual(call(n,'arm',arm),[1,None,False])
++            self.assertRaises(ValueError,call,n,'arm',arm)
++            f['read.%s.used'%n]=arm
++            f['read.%s.json'%n]=row(n)
++            if n==107:
++                back='|'.join(map(digest,(out,digest(incoming),row(106),arm)))
++                home=digest(back)+'|5|6|7|400000'
++                f.update({'dearic.back':back,'dearic.home':home,'dearic.end':digest(home)})
++            self.assertEqual(call(n,'poll',arm),[1,row(n),True])
++            last.append(digest(row(n)))
+--- a/transition1335.py
++++ b/transition1335.py
+@@ -64,5 +64,5 @@
+     else:
+         require(reviewed["inverse"] is False and any(
+-            state["fresh766"][k].get("phase1335") is True for k in bridge1335.CASES),ERR)
++            state["fresh766"].get(k,{}).get("phase1335") is True for k in (bridge1335.SHOP,bridge1335.MARKET,"Controller-P16-1194")),ERR)
+         from service1335 import rewind
+         frozen=rewind(root,state)
+--- a/wire1192.py
++++ b/wire1192.py
+@@ -56,5 +56,5 @@
+ class Setup(core.Setup):
+     def __init__(self, task, birth, verify):
+-        from pins1310 import PLAYER, PREVIOUS
++        from pins1335 import PLAYER, PREVIOUS
+         need(task["generation"] not in PREVIOUS and task["player_utility"]==PLAYER, "current P13 release")
+         super().__init__(task,birth,verify)
+--- a/batch_host1176.mjs
++++ b/batch_host1176.mjs
+@@ -13,5 +13,5 @@
+ const player=release.player_utility
+ const native='154056d8f5b0ffef927bf6442fc507421defa7d48d4c0e6c8e337e4815ed224e'
+-const off='3a89e0ffdc99c52b545698163b4df440231eb717cccfdf248f4d777feb16385f'
++const off='acc706507c3dfccb036dcd75b0226d2f081d3c99955df0961196bb62c565a39e'
+ import {planFor} from './release1198.mjs'
+ const indexed=new Set(['object','details','baselines','motion','transform','cell','appearance','parent'])
+--- /dev/null
++++ b/dearic1335.mjs
+@@ -0,0 +1,82 @@
++import {survey,source} from './survey.mjs'
++import {observer} from './observer.mjs'
++import {loginPages} from './login423.mjs'
++import {tradeEvent} from './swg_test_studio/trade_wire.mjs'
++const delay=ms=>new Promise(r=>setTimeout(r,ms))
++const need=x=>{if(!x)throw Error('Unverified Dearic peer')}
++const scenes=['terrain/tatooine.trn','terrain/talus.trn','terrain/tatooine.trn']
++export function bindDearic(task,profile,edition){
++  const actor=profile.characterId,owner=observer(actor,edition)
++  const pages=loginPages({serverClose:true,expertiseReset:true})
++  const sui=['SuiCreatePageMessage','SuiUpdatePageMessage'].map(k=>edition.reader.opcode(k))
++  let bus,bad=false,retired=false,landing,closed=false,waiting,deliver,packet,next=0,done=false,last
++  const current=()=>!bad&&!closed&&!done&&Date.now()<task.expires*1000&&!owner.hazard()
++  function receive(raw,e){
++    if(closed||bad)return
++    try{
++      if(e?.type==='object'&&e.id===actor&&e.present===false){
++        need(!retired&&[1,2].includes(owner.current().epoch)&&(!next||next===107))
++        retired=true
++        return
++      }
++      if(e?.type==='scene'){
++        need(!landing&&e.scene===scenes[owner.current().epoch]&&
++          (owner.current().epoch===2?next===107:next===0))
++        if(owner.current().epoch)landing=e
++        bus=undefined
++        retired=false
++      }
++      need(!tradeEvent(raw)&&!e?.type?.startsWith('npc'))
++      if(sui.includes(raw.readUInt32LE(2)))need(e?.type==='page'&&raw.readUInt16LE(0)===2)
++      if(e?.type==='page'||e?.type==='pageClose'){
++        pages.receive(e,true)
++        const d=pages.diagnostic()
++        need(!pages.blocked()&&(!pages.pending()||d?.inert===false&&d.reason===null&&
++          d.template==='list'&&d.callback==='veteran'&&['create','update'].includes(d.event)))
++      }
++      if(last&&e?.id===actor&&['transform','motion'].includes(e.type))
++        need(Array.isArray(e.position)&&e.position.length===3&&Math.hypot(...last.map((v,i)=>e.position[i]-v))<=.12)
++      owner.receive(raw)
++    }catch{bad=true}
++  }
++  const io={
++    current,quiet:()=>current()&&JSON.parse(packet.raw).quiet===true,
++    verified:(v,i,p)=>packet===p&&p.n===i&&p.start===v.start&&p.end===v.end,
++    receive:i=>packet?.n===i?packet:new Promise(r=>{waiting=r}),
++    corrected:()=>!current()||retired,delay,clock:()=>bus.clock(),
++    move:(...args)=>{need(current()&&!retired);last=args[1];bus.move(...args)},
++    arm:(n,arm)=>{need(current()&&next===n);if(n===107)last=null;deliver({n,arm});return true}
++  }
++  async function advance(data){
++    need(current()&&data.n===next&&next<=107&&data.op==='frame'&&
++       Object.keys(data).sort().join(',')==='end,n,op,raw,start,used')
++    const epoch=next===107?3:2,until=performance.now()+15000
++    while(!bus||owner.current().epoch!==epoch||!owner.current().ready){
++      need(current()&&performance.now()<until)
++      await delay(80)
++    }
++    need(!retired&&!landing)
++    const row=JSON.parse(data.raw)
++    packet=data
++    next++
++    return new Promise((resolve,reject)=>{
++      deliver=resolve
++      if(data.n===0){
++        const runner=survey({...task,recipe:task.mode,source,fresh:true,actors:1,scenes:['tatooine','talus'],
++          authorization:task.scope,request_sha:row.request_sha,nonce:row.nonce,home:row.home_xyz,
++          actor,start:data.start,end:data.end},owner,io)
++        runner.run().then(report=>{done=true;deliver({report})},reject)
++      }else{const resume=waiting;waiting=null;resume(packet)}
++    })
++  }
++  return Object.freeze({market:true,dearic:true,fresh766:true,raw:receive,receive,advance,
++    state:e=>owner.state({...e,type:'state'}),scene:()=>owner.current().scene,
++    arrival(e){
++      if(!landing||e.scene!==landing.scene||JSON.stringify(e.position)!==JSON.stringify(landing.position))return false
++      landing=null;return true
++    },
++    bind(link){need(!bus&&current());bus=link},
++    boarding:()=>retired,clockPending:()=>!bus||retired,
++    stop(){closed=true;owner.stop()}
++  })
++}
+--- a/fresh_create.mjs
++++ b/fresh_create.mjs
+@@ -95,4 +95,9 @@
+   if(ticket.id==='Controller-P14-769'||ticket.recipe==='market769'){
+     need(ticket.id==='Controller-P14-769'&&ticket.tester==='W7'&&ticket.recipe==='market769'&&ticket.profession===null&&
++      Object.keys(ticket).sort().join(',')==='expires,id,profession,recipe,tester')
++    return ordinary
++  }
++  if(ticket.id==='Controller-P16-1194'||ticket.recipe==='dearic1194'){
++    need(ticket.id==='Controller-P16-1194'&&ticket.tester==='W3'&&ticket.recipe==='dearic1194'&&ticket.profession===null&&
+       Object.keys(ticket).sort().join(',')==='expires,id,profession,recipe,tester')
+     return ordinary
+--- a/fresh_input.mjs
++++ b/fresh_input.mjs
+@@ -2,5 +2,5 @@
+ // A processed foreground Enter World control is the only source of activity.
+ // No roster, clock, poll or gameplay event renews its age.
+-import {current1198,ENT,SHOP} from './release1198.mjs'
++import release,{current1198,ENT,SHOP} from './release1198.mjs'
+ const modes=new Map([['Controller-P03-727','medic725'],['W3-1002-scout','scout1002'],
+   ['Controller-P01-77','palace723'],['Controller-P02-89','jedi89']])
+@@ -21,9 +21,10 @@
+ function control(task,event,group){
+   const p13=task?.id===ENT||task?.id===SHOP
+-  if(p13)need(!group&&current1198(task)&&
++  const walk=task?.id==='Controller-P16-1194'
++  if(p13||walk)need(!group&&(walk?task.mode==='dearic1194'&&task.tester==='W3'&&task.player_utility===release.player_utility:current1198(task))&&
+     Object.keys(task).length===marketFields.size&&Object.keys(task).every(k=>marketFields.has(k))&&
+     hex(task.profile)&&hex(task.player_utility)&&Number.isSafeInteger(task.expires*1000)&&
+     task.build==='154056d8f5b0ffef927bf6442fc507421defa7d48d4c0e6c8e337e4815ed224e'&&
+-    task.setup==='3a89e0ffdc99c52b545698163b4df440231eb717cccfdf248f4d777feb16385f')
++    task.setup==='acc706507c3dfccb036dcd75b0226d2f081d3c99955df0961196bb62c565a39e')
+   const market=visitor(task)
+   const proc=task?.id==='Controller-P06-403'&&task.mode==='medic403'&&task.tester==='W8'&&
+@@ -36,5 +37,5 @@
+   const sm=task?.id==='Controller-P05-687'&&task.tester==='W3'&&task.mode==='smuggler687'&&
+      Object.keys(task).length===marketFields.size&&Object.keys(task).every(k=>marketFields.has(k))
+-  need((group!==null||market||cache||train||proc||sm||p13||(modes.has(task?.id)&&modes.get(task.id)===task.mode))&&task.kind==='ordinary'&&
++  need((group!==null||walk||market||cache||train||proc||sm||p13||(modes.has(task?.id)&&modes.get(task.id)===task.mode))&&task.kind==='ordinary'&&
+     task.plan_kind==='protocol'&&task.scene==='tatooine'&&task.scope766==='C766AUTO'&&
+     ['W2','W3','W7','W8'].includes(task.tester)&&/^qa(?:0[1-9]|10)$/.test(task.slot)&&
+@@ -55,6 +56,6 @@
+   const sameTask=immutable(task),sameEvent=immutable(event)
+   function fresh(){
+-    return !closed&&Date.now()<deadline&&(p13&&sent||performance.now()-then<120000)&&(!market||visitor(task))&&
+-      fields.every((k,i)=>task[k]===pinned[i])&&(!p13||sameTask()&&sameEvent())
++    return !closed&&Date.now()<deadline&&((p13||walk)&&sent||performance.now()-then<120000)&&(!market||visitor(task))&&
++      fields.every((k,i)=>task[k]===pinned[i])&&(!(p13||walk)||sameTask()&&sameEvent())
+   }
+   function enter(world){
+@@ -66,4 +67,10 @@
+   }
+   enter.connect=(world,scene,send,peer)=>{
++    if(walk){
++      need(!closed&&owner===world&&world&&globalThis.studioInput766===enter&&fresh()&&peer&&
++        scene===(sent&&!relocated?'terrain/talus.trn':'terrain/tatooine.trn'))
++      if(sent){need(peer===originalPeer&&relocated!==2);relocated=relocated?2:true;return}
++      originalPeer=peer
++    }
+     if(p13){
+       // Initial entry must be on Tatooine. A single same-peer setup scene
+--- a/market769.mjs
++++ b/market769.mjs
+@@ -96,5 +96,5 @@
+   const witnesses=[],coverage=Object.fromEntries(sites.map(k=>[k,false]))
+   let scene,owner,stand,wirePose,start,ended=false,issue=null,ms=0,overlap=null,pointCount=0
+-  let together=0,open=0,unresolved=false
++  let gap=false,together=0,open=0,unresolved=false
+   function elapsed(){
+     const t=now()-start
+@@ -127,5 +127,5 @@
+       const [region,,anchors]=o.template??[]
+       if(anchors){
+-        if(!live(o)||!samples.has(o)||!near(o.position,anchors)||region==='east'&&side(o.position)!=='east')continue
++        if(!live(o)||!samples.has(o)||!near(o.position,anchors)||side(o.position)!==(region==='east'?'east':'west'))continue
+         sitesNow.add(region)
+         if(!coverage[region])witnesses.push({region,at_ms:ms,xyz:[...o.position]})
+@@ -177,5 +177,5 @@
+       peaks[k]={at_ms:ms,aliases:[...present[k]]}
+     if(sitesNow.size===sites.length)overlap??=ms
+-    else if(overlap!==null){together+=ms-overlap;overlap=null}
++    else {gap=true;if(overlap!==null){together+=ms-overlap;overlap=null}}
+   }
+   function receive(_packet,e){
+@@ -209,5 +209,18 @@
+     if(was||relevant.has(id))update(e.position?id:null)
+   }
+-  function begin(view,xyz,landing){
++  function covered(){
++    if(ended||issue||start!==undefined||scene!=='terrain/tatooine.trn')return false
++    const found=new Set()
++    for(const id of relevant){
++      const o=index.get(id)
++      if(!o||!live(o)||!samples.has(o)||!o.template)continue
++      const [region,,anchors]=o.template
++      if(anchors){
++        if(near(o.position,anchors)&&side(o.position)===(region==='east'?'east':'west'))found.add(region)
++      }else if(within(o.position)&&side(o.position)==='east'&&identity(o)==='candidate')found.add('east')
++    }
++    return sites.every(k=>found.has(k))
++  }
++  function begin(view,xyz){
+     if(ended||start!==undefined)return false
+     start=now()
+@@ -219,5 +232,5 @@
+     const pose=index.get(actor)?.position
+     const matches=q=>vector(q)&&vector(pose)&&Math.hypot(...pose.map((v,i)=>v-q[i]))<=.12
+-    if(!matches(xyz)&&!(vector(landing)&&Math.hypot(landing[0]+6131,landing[2]-1860)<=.12&&matches(landing))){
++    if(!matches(xyz)){
+       stop('market-observer');return false
+     }
+@@ -233,5 +246,5 @@
+     const missing=sites.find(k=>!coverage[k])
+     const reason=issue??(!ended?'market-open':ms<=0?'market-interval':temporary?'market-temporary':
+-      missing?'market-missing-'+missing:!together?'market-overlap':open?'market-loading':
++      missing?'market-missing-'+missing:gap||!together?'market-overlap':open?'market-loading':
+       unknown?'market-identity':null)
+     const out={measured:!reason,issue:reason,interval_ms:start===undefined?null:ms,stand:stand??null,
+@@ -252,8 +265,8 @@
+     if(!ended){
+       if(start===undefined)stop('market-no-stand')
+-      else{elapsed();stop(null)}
++      else{elapsed();if(!stationary())stop('market-observer');else{update(null);if(!ended)stop(null)}}
+     }
+     return report()
+   }
+-  return Object.freeze({receive,begin,end,report})
+-}
++  return Object.freeze({receive,begin,end,report,covered})
++}
+--- a/market_peer946.mjs
++++ b/market_peer946.mjs
+@@ -1,6 +1,7 @@
+ // C946. The ordinary worker owns the peer, clocks and normal leave. Only
+ // the authenticated host may start the interval, after matching the local
+-// ready point against the one W4 receipt. Only the eight approved walk frames and stop precede the interval.
+-import {site,near,approach} from './walk1268.mjs'
++// ready point against the one W4 receipt. No motion commands.
++const near=(p,q)=>vector(p)&&vector(q)&&Math.hypot(...p.map((v,i)=>v-q[i]))<=.12
++const site=p=>vector(p)&&Math.hypot(p[0]+6142,p[2]-1862)<=.12
+ import {createHash} from 'node:crypto'
+ import {market769,court946 as court} from './market769.mjs'
+@@ -37,9 +38,9 @@
+   const sui=['SuiCreatePageMessage','SuiUpdatePageMessage'].map(k=>reader.opcode(k))
+   let owner=observe541(actor,false,edition,true)
+-  let walk,landing,wirePose
++  let landing,wirePose
+   let loads=0,first,placed,center,present=false,retired=false,bound=false,phase
+   let fault,closed=false,approved,started=false,wake,encoded,hash,index=0
+   const current=()=>!closed&&Date.now()<expires
+-  const initial=()=>current()&&loads===1&&!started&&!approved&&!walk?.index&&vector(first)&&!site(first,0)
++  const initial=()=>current()&&loads===1&&!started&&!approved&&vector(first)&&!site(first,0)
+   function block(reason){
+     fault??=reason
+@@ -59,5 +60,5 @@
+        s.exterior&&s.parent==='0'&&s.combat===false&&s.piloting===false&&
+        s.posture===0&&vector(s.position)){
+-      if(walk?.index){
++      if(approved){
+         if(approved&&!same(s.position,wirePose))return
+         return approved??s.position
+@@ -104,8 +105,6 @@
+       if(e?.type==='page'||e?.type==='pageClose')pages.receive(e,true)
+       if(e?.type?.startsWith('npc'))return block('market-conversation')
+-      if(e?.id===actor&&walk?.index&&['transform','motion'].includes(e.type)){
++      if(e?.id===actor&&approved&&['transform','motion'].includes(e.type)){
+         if(!vector(e.position)||e.parent!==undefined&&e.parent!=='0'||approved&&!same(e.position,approved))return block('market-correction')
+-        walk.correction(e.position)
+-        if(!walk.valid())return block('market-correction')
+       }
+       owner.receive(packet)
+@@ -128,7 +127,7 @@
+   }
+   function bind(bus){
+-    need(!bound&&!placed&&phase==='ready'&&loads>0&&!walk?.index)
++    need(!bound&&!placed&&phase==='ready'&&loads>0)
+     bound=true
+-    walk=approach(bus,()=>!!position()&&!approved&&!started)
++
+   }
+   const boarding=()=>retired&&initial()
+@@ -141,5 +140,5 @@
+   async function advance(data){
+     const op=data.op
+-    if(!['walk','stop','stand'].includes(op))need(Object.keys(data).length===1)
++    if(op!=='stand')need(Object.keys(data).length===1)
+     need(arguments.length===1&&current())
+     if(op==='part'){need(encoded);return part()}
+@@ -148,16 +147,11 @@
+     const p=position()
+     if(op==='status'){
+-      if(!p)return {ready:false}
+-      need(!landing&&!walk.index);landing=p
++      if(!p||!project.covered())return {ready:false}
++      need(!landing);landing=p
+       return {ready:true,position:[...p]}
+     }
+-    if(op==='walk'||op==='stop'){
+-      need(landing&&p&&(walk.index||near(data.position,landing)&&near(p,landing)))
+-      return walk.frame(data)
+-    }
+     if(op==='stand'){
+-      need(Object.keys(data).sort().join(',')==='op,position'&&!approved&&p&&walk.stopped&&
+-        site(data.position,8)&&court(data.position)&&walk.accepts(data.position))
+-      need(near(p,data.position)||near(p,landing))
++      need(Object.keys(data).sort().join(',')==='op,position'&&!approved&&p&&landing&&
++        site(data.position)&&court(data.position)&&near(p,data.position)&&same(p,landing))
+       wirePose=[...p]
+       approved=[...data.position]
+@@ -166,5 +160,5 @@
+     need(op==='survey'&&approved&&same(p,approved))
+     started=true
+-    if(!project.begin('court',p,landing))block('market-observer')
++    if(!project.begin('court',p))block('market-observer')
+     const from=performance.now()
+     // Never poll or issue a clock or movement command here. The socket
+--- /dev/null
++++ b/observer.mjs
+@@ -0,0 +1,13 @@
++// Private edition of the ordinary owner stream. No global scene policy change.
++import {readFileSync} from 'node:fs'
++import {createHash} from 'node:crypto'
++const base = new URL('./quest_world541.mjs', import.meta.url)
++const source = readFileSync(base, 'utf8')
++if (createHash('sha256').update(source).digest('hex') !==
++    '080e870dd15d176b095121be887ee3c91e3d97d9d0c27d32ef3d7c90e42e0bf4')
++  throw Error('Changed ordinary observer')
++const talus = source.replace("away='terrain/corellia.trn'", "away='terrain/talus.trn'")
++  .replace(/from '(\.\/[^']+)'/g, (_, p) => 'from '+JSON.stringify(new URL(p,base).href))
++const {observe541} = await import('data:text/javascript;base64,'+Buffer.from(talus).toString('base64'))
++// Same peer only. Tatooine birth, Talus survey, original home if returned.
++export const observer = (actor, edition) => observe541(actor,true,edition,true)
+--- a/ordinary_worker727.mjs
++++ b/ordinary_worker727.mjs
+@@ -6,4 +6,5 @@
+ import {registerHooks} from 'node:module'
+ import {medic725} from './medic725.mjs'
++import {bindDearic} from './dearic1335.mjs'
+ import {bindMarket} from './market_peer946.mjs'
+ import {bindSmuggler1077} from './smuggler_host1077.mjs'
+@@ -18,4 +19,5 @@
+   const sm=fresh&&task.mode==='smuggler687'&&task.id==='Controller-P05-687'&&task.tester==='W3'
+   const proc=fresh&&task.mode==='medic403'&&task.id==='Controller-P06-403'&&task.tester==='W8'
++  const walk=fresh&&task.id==='Controller-P16-1194'&&task.mode==='dearic1194'&&task.tester==='W3'
+   const market=fresh&&task.mode==='market769'&&task.id==='Controller-P14-769'&&task.tester==='W7'&&
+     !Object.hasOwn(task,'role')&&!Object.hasOwn(task,'command')&&!Object.hasOwn(task,'trigger')
+@@ -26,8 +28,8 @@
+     ['W2','W3','W7','W8'].includes(task.tester)&&typeof task.slot==='string'&&
+     /^qa(?:0[1-9]|10)$/.test(task.slot)&&digest(task.scope)&&
+-    (sm||proc||market||training||task.mode==='medic725'&&task.command==='me_reckless_stimulation_1'||
++    (sm||proc||walk||market||training||task.mode==='medic725'&&task.command==='me_reckless_stimulation_1'||
+       task.mode==='palace723'&&task.command===undefined))
+   need(task?.kind==='ordinary'&&task.plan_kind==='protocol'&&
+-    (sm||proc||market||training||task.mode==='palace723'&&task.id==='Controller-P01-77'&&(fresh||
++    (sm||proc||walk||market||training||task.mode==='palace723'&&task.id==='Controller-P01-77'&&(fresh||
+       task.slot==='kappa'&&task.tester==='W8'&&task.scope==='P01-77')||
+     task.mode==='medic725'&&
+@@ -40,4 +42,5 @@
+     task.actor_binding===sha(JSON.stringify(['object',profile.characterId]))))
+   if(sm)return bindSmuggler1077(task,profile,{EntityIndex:Index,reader,messages})
++  if(walk)return bindDearic(task,profile,{EntityIndex:Index,reader,messages})
+   if(market)return bindMarket(task,profile,{EntityIndex:Index,reader,messages})
+   if(proc)return bindProc998(task,profile,{EntityIndex:Index,reader,messages})
+@@ -117,6 +120,7 @@
+     check(data.op==='cast'||data.op==='finish')
+   }
++  if(game.dearic){check(samples===2&&data.op==='frame');return game.advance(data)}
+   if(game.market){
+-    check(samples===2&&data&&['status','walk','stop','stand','survey','part'].includes(data.op))
++    check(samples===2&&data&&['status','stand','survey','part'].includes(data.op))
+     return game.advance(data)
+   }
+@@ -251,5 +255,5 @@
+       }
+       if((game.palace||game.market||game.proc998||game.smuggler)&&game.fresh766&&prior==='loading'&&phase==='ready'&&step===phases.length){
+-        if(e.scene!=='terrain/'+profile.scene+'.trn'||!Array.isArray(e.position)||
++        if((game.dearic?e.scene!==game.scene():e.scene!=='terrain/'+profile.scene+'.trn')||!Array.isArray(e.position)||
+            e.position.length!==3||!e.position.every(Number.isFinite))return fail()
+         if(stopping)leave()
+--- a/release1198.mjs
++++ b/release1198.mjs
+@@ -2,5 +2,5 @@
+ // The signed supervisor also verifies the measured successor and case record.
+ import {readFileSync} from 'node:fs'
+-const release=JSON.parse(readFileSync(new URL('./pins1310.json',import.meta.url)))
++const release=JSON.parse(readFileSync(new URL('./pins1335.json',import.meta.url)))
+ import {createHash} from 'node:crypto'
+ const raw=readFileSync(new URL('./qa_launcher/plans.json',import.meta.url))
+@@ -20,5 +20,5 @@
+   'daaac4a544427d632cface406dfe0fd641f03214659a99e253a08a0e2ed82dbe'
+ ])
+-const generations=new Set(['<PRIOR_0>','<PRIOR_1>',
++const generations=new Set(['<M29_GENERATION>','<PRIOR_0>','<PRIOR_1>',
+   '<PRIOR_2>',
+   '<PRIOR_3>',
+@@ -28,6 +28,6 @@
+ const pin=x=>typeof x==='string'&&/^[a-f0-9]{64}$/.test(x)&&!/^0+$/.test(x)
+ const hashes=[release.player_utility,release.auto766,release.manifest,release.bindings]
+-const sealed=release.player_utility==='c0bc8857ba4ce85692aaf40448910d5e024baa5dea11b25b6738ced6f4171970'&&release.auto766==='96ef7a5a7293052f85c7c43c59108e97f30f21f5fdca209ef11b968051a897bc'&&release.bindings==='a360dd9341cd79f4f223086f5604cf8ad82694878f92786d892e0595c03183b0'&&release.manifest==='30374f0c6eb48d28c87d8aa06d5d94c2671cbf6705d2454631c4c0076a58fa46'&&Object.keys(release).sort().join(' ')==='auto766 bindings enabled entertainer maintenance manifest player_utility'&&
+-  release.maintenance==='Controller-iter29-maintenance'&&hashes.every(x=>pin(x)&&!previous.has(x))&&
++const sealed=release.player_utility==='a61bbc6b16d4f319dfef9d1f1f1b3fdd8c752ec38c116631365e050a5ee3c17a'&&release.auto766==='f9442c6476a65cd236ba98a4a9dcd12e0e9c717f4cdeeffb8b6374d3d66d7053'&&release.bindings==='a27cfde469fd414627a70e90f561f7d62718ed815b3ebc0d73caca3cfe5cc132'&&release.manifest==='e3a66177f94f29e64e974e83c9bdbf6c9fac56780fe89a318912fafd271005f5'&&Object.keys(release).sort().join(' ')==='auto766 bindings enabled entertainer maintenance manifest player_utility'&&
++  release.maintenance==='Controller-iter30-maintenance'&&hashes.every(x=>pin(x)&&!previous.has(x))&&
+   new Set(hashes).size===hashes.length&&Array.isArray(release.enabled)&&
+   release.enabled.every(id=>id===ENT||id===SHOP)&&new Set(release.enabled).size===release.enabled.length
+--- /dev/null
++++ b/survey.mjs
+@@ -0,0 +1,111 @@
++import {createHash} from 'node:crypto'
++// Inert operator adapter. Only the signed supervisor supplies observations and I/O.
++const anchors=[[44,-3002],[88,-3010],[56,-3024],[70,-3040],[88,-3010]]
++const route='ADCBD', counts=[34,26,16,26], stops=[0,35,62,79,106]
++const keys='status recipe actor attempt generation nonce request_sha observed_ms scene parent cell index x y z posture local world world_xyz home_xyz ground cleared quiet obstruction visibility action next_xyz'.split(' ').sort().join(',')
++const pin=s=>typeof s==='string'&&/^[a-f0-9]{64}$/.test(s)&&!/^0+$/.test(s)
++const vector=p=>Array.isArray(p)&&p.length===3&&p.every(Number.isFinite)
++const near=(p,q)=>vector(p)&&vector(q)&&Math.hypot(...p.map((v,i)=>v-q[i]))<=.12
++class Hold extends Error {}
++const need=(x,reason)=>{if(!x)throw new Hold(reason)}
++export const source='b51e1c95b5881bb2cc4741525be47098a8b295395a6afc054c5e1d8f0d81debf'
++export function target(n){
++  need(Number.isInteger(n)&&n>=0&&n<=106,'index')
++  for(let i=0;i<4;i++){
++    const count=counts[i]
++    if(n<=count)return anchors[i].map((v,k)=>Math.fround(v+(anchors[i+1][k]-v)*n/count))
++    n-=count+1
++  }
++  return [...anchors[4]]
++}
++
++export function survey(task,owner,io){
++  const v=structuredClone(task),peer=owner.current().peer
++  need(v.id==='Controller-P16-1194'&&v.tester==='W3'&&v.recipe==='dearic1194'&&v.source===source&&
++    v.kind==='ordinary'&&v.fresh===true&&v.actors===1&&v.scenes.join(',')==='tatooine,talus'&&
++    [v.generation,v.build,v.authorization].every(pin)&&pin(v.request_sha)&&/^[a-f0-9]{32}$/.test(v.nonce)&&vector(v.home)&&
++    /^[a-f0-9]{32}$/.test(v.attempt)&&!/^(0+)$/.test(v.attempt)&&peer&&
++    typeof v.actor==='string'&&/^[1-9]\d*$/.test(v.actor)&&v.actor===owner.current().actor&&
++    Number.isSafeInteger(v.start)&&Number.isSafeInteger(v.end)&&v.end>v.start&&v.end-v.start<=600000,'binding')
++  const points=[]
++  let held,started=false,home=false,index=0,last,stamp,yaw,used,previous=-1,pose
++  function check(epoch,scene){
++    const a=owner.current()
++    need(io.current(structuredClone(v))===true&&Date.now()>=v.start&&Date.now()<v.end,'authority')
++    need(io.quiet(structuredClone(v))===true,'site-overlap')
++    need(a.peer===peer&&a.actor===v.actor&&owner.hazard()===null&&a.connected===true&&
++      a.epoch===epoch&&a.scene==='terrain/'+scene+'.trn'&&a.parent==='0'&&a.exterior===true&&
++      a.ready===true&&a.ordinary===true&&a.combat===false&&a.piloting===false&&a.posture===0,'ordinary')
++    return a
++  }
++  async function run(){
++    need(!started,'spent')
++    started=true
++    let actual
++    try{
++      for(;index<=107;index++){
++        actual=null
++        const packet=await io.receive(index)
++        need(io.verified(structuredClone(v),index,packet)===true&&typeof packet.raw==='string'&&
++          (index===0||packet.used===used),'receipt')
++        const row=JSON.parse(packet.raw)
++        need(['recipe','actor','attempt','generation','nonce','request_sha'].every(k=>row[k]===v[k])&&
++          Number.isSafeInteger(row.observed_ms)&&row.observed_ms>previous&&row.observed_ms>=v.start&&
++          row.observed_ms<v.end&&row.observed_ms<=Date.now(),'receipt')
++        previous=row.observed_ms
++        need(Object.keys(row).sort().join(',')===keys&&row.status==='ready'&&row.index===index&&near(row.home_xyz,v.home)&&
++          row.ground===true&&row.obstruction===false&&row.quiet===true&&row.cleared===true&&
++          row.visibility===null,'clearance')
++        const back=index===107,scene=back?'tatooine':'talus'
++        const a=check(back?3:2,scene)
++        const p=row.local
++        if(vector(p))actual=[...p]
++        need(row.scene===scene&&row.parent==='0'&&row.cell==='0'&&row.posture===0&&
++          near(p,row.world)&&near(p,row.world_xyz)&&near(row.world,row.world_xyz)&&near(p,[row.x,row.y,row.z]),'pose')
++        if(back){
++          need(row.action==='done'&&row.next_xyz===null&&near(p,v.home)&&near(a.position,p),'home')
++          home=true
++          break
++        }
++        need(!pose||Math.hypot(...p.map((v,i)=>v-pose[i]))<=1.5,'step')
++        pose=[...p]
++        need(row.ground===true&&p[1]!==0,'ground')
++        const [x,z]=target(index)
++        need(near(p,[x,p[1],z])&&(index===0?near(a.position,p):near(last,p))&&io.corrected()===false,'detour')
++        if(stops.includes(index)){
++          const point=route[points.length]
++          if(point==='C')need(Math.hypot(p[0]-425,p[2]+3000)<=400,'city')
++          points.push({point,xyz:[...p],city:null})
++        }
++        if(index===106){
++          need(row.action==='return'&&row.next_xyz===null,'return')
++        }else{
++          const q=structuredClone(row.next_xyz),stop=stops.includes(index+1)
++          need(vector(q)&&q[1]!==0,'height')
++          const [tx,tz]=target(index+1)
++          const dx=q[0]-p[0],dz=q[2]-p[2],distance=Math.hypot(dx,dz)
++          need(stop?row.action==='stop'&&q.every((v,i)=>v===p[i]):
++            row.action==='walk'&&Math.fround(q[0])===tx&&Math.fround(q[2])===tz&&distance>0&&Math.hypot(dx,dz,q[1]-p[1])<=1.5,'target')
++          const duration=stop?100:Math.ceil(1000*distance/1.35),start=performance.now()
++          await io.delay(duration+2)
++          check(2,'talus')
++          const t=io.clock()
++          need(io.corrected()===false&&performance.now()-start>=duration&&Number.isSafeInteger(t)&&
++            t>=0&&t<=0xffffffff&&(stamp===undefined||t-stamp>=duration),'clock')
++          stamp=t
++          if(!stop)yaw=Math.atan2(dx,dz)
++          last=q
++          await io.move(t,[...q],yaw,stop?0:1.35)
++        }
++        check(2,'talus')
++        used=['A766',v.request_sha,v.nonce,createHash('sha256').update(packet.raw).digest('hex'),index+1].join('|')
++        need(io.corrected()===false&&await io.arm(index+1,used)===true,'arm')
++      }
++    }catch(e){
++      held={index,reason:e instanceof Hold?e.message:'unverified',xyz:actual}
++    }
++    return {build:v.build,generation:v.generation,points,held:held??null,home,
++      pedestrianOnly:points.length===5&&home&&!held,meetingArea:null,foliage:null,placementApproved:false}
++  }
++  return Object.freeze({run})
++}
+--- /dev/null
++++ b/test_dearic1335.mjs
+@@ -0,0 +1,86 @@
++import test from 'node:test'
++import assert from 'node:assert/strict'
++import {survey,source,target} from './survey.mjs'
++import {observer} from './observer.mjs'
++import {createHash} from 'node:crypto'
++test('only home, Talus, home',()=>{
++  for(const bad of [false,true]){
++    let scene
++    const o=observer('1',{EntityIndex:class{clear(){}get(){}},reader:{opcode:()=>-1},
++      messages:{parseWorld:()=>({type:'scene',scene})}})
++    for(const s of ['tatooine',bad?'corellia':'talus','tatooine']){
++      scene='terrain/'+s+'.trn'
++      o.receive(Buffer.alloc(6))
++    }
++    assert.equal(o.hazard(),bad?'self-scene':null)
++    if(!bad)assert.equal(o.current().epoch,3)
++  }
++})
++function fixture(t,change=()=>{}){
++  let ms=10000,used,actor,prev,moves=0,arms=0
++  t.mock.method(performance,'now',()=>ms)
++  t.mock.method(Date,'now',()=>ms)
++  const peer={},home=[100,6,200]
++  const id={actor:'1',recipe:'dearic1194',attempt:'1'.repeat(32),nonce:'2'.repeat(32),generation:'3'.repeat(64),request_sha:'4'.repeat(64)}
++  const v={...id,source,home,id:'Controller-P16-1194',tester:'W3',fresh:true,actors:1,kind:'ordinary',
++    authorization:'a'.repeat(64),build:'b'.repeat(64),start:9000,end:609000,scenes:['tatooine','talus']}
++  function xyz(n){const [x,z]=target(n);return [x,4,z]}
++  const self={current:()=>actor??{actor:'1',peer},hazard:()=>null}
++  const io={current:()=>true,quiet:()=>true,verified:()=>true,corrected:()=>false,delay:n=>{ms+=n},clock:()=>ms,
++    receive(index){
++      const back=index===107,scene=back?'tatooine':'talus',p=back?home:xyz(index)
++      const action=back?'done':index===106?'return':[34,61,78,105].includes(index)?'stop':'walk'
++      actor={actor:'1',peer,connected:true,epoch:back?3:2,scene:'terrain/'+scene+'.trn',parent:'0',exterior:true,
++        ready:true,position:p,ordinary:true,combat:false,piloting:false,posture:0}
++      const r={...id,status:'ready',observed_ms:++ms,index,scene,parent:'0',cell:'0',posture:0,local:p,world:p,
++        world_xyz:p,x:p[0],y:p[1],z:p[2],home_xyz:home,action,next_xyz:index>=106?null:xyz(index+1),
++        quiet:true,cleared:true,ground:true,obstruction:false,visibility:null}
++      change(r,actor,io)
++      prev=JSON.stringify(r)
++      return {raw:prev,used}
++    },
++    move(t,q,yaw,speed){assert.deepEqual(q,xyz(++moves));assert.equal(speed,[35,62,79,106].includes(moves)?0:1.35)},
++    arm(i,line){
++      assert.equal(i,++arms)
++      assert.equal(line,['A766',id.request_sha,id.nonce,createHash('sha256').update(prev).digest('hex'),i].join('|'))
++      used=line
++      return true
++    }}
++  return {v,self,io,count:()=>[moves,arms]}
++}
++test('106 exact movement frames then a separate return, no visual inference',async t=>{
++  const {v,self,io,count}=fixture(t)
++  for(const change of [{tester:'W7'},{scenes:['tatooine']},{end:609001}])
++    assert.throws(()=>survey({...v,...change},self,io))
++  const client=survey(v,self,io),r=await client.run()
++  assert.equal(r.held,null)
++  assert.equal(r.points.map(p=>p.point).join(''),'ADCBD')
++  assert.equal(r.home,true)
++  assert.equal(r.meetingArea,null)
++  assert.deepEqual(count(),[106,107])
++  await assert.rejects(client.run(),/spent/)
++})
++for(const [label,change] of Object.entries({
++  quiet:r=>r.quiet=false,ground:r=>r.next_xyz[1]=null,actor:r=>r.actor='2',order:r=>r.index++,
++  blocked:r=>r.obstruction=true,skip:r=>r.next_xyz[0]++,peer:(r,a)=>a.peer={},drift:r=>r.x++,
++  stale:r=>r.observed_ms=10000,interrupted:(r,a,io)=>io.move=()=>{throw Error('private')},
++  wrongScene:r=>r.scene='tatooine',unsafe:(r,a)=>a.combat=true,correction:(r,a,io)=>io.corrected=()=>true
++}))test(label,async t=>{
++  const {v,self,io,count}=fixture(t,(...args)=>{if(args[0].index===8)change(...args)})
++  const r=await survey(v,self,io).run()
++  assert.equal(r.held.index,8)
++  assert.equal(r.home,false)
++  assert.equal(count()[1],8)
++  assert.ok(!JSON.stringify(r).includes('private'))
++})
++for(const [name,index,edit] of [
++  ['early return',35,r=>r.action='return'],['missing D',106,r=>r.action='walk'],
++  ['wrong home',107,r=>r.home_xyz=[0,0,0]],['unknown shape',0,r=>r.spare=true],
++  ['hold',17,r=>r.status='hold'],['movement during stop',34,r=>r.next_xyz[0]++]
++])test(name,async t=>{
++  const {v,self,io,count}=fixture(t,r=>{if(r.index===index)edit(r)})
++  const r=await survey(v,self,io).run()
++  assert.equal(r.held.index,index)
++  assert.equal(r.pedestrianOnly,false)
++  assert.equal(count()[1],index)
++})
+--- /dev/null
++++ b/qa_launcher/current1335.py
+@@ -0,0 +1,57 @@
++"""Resolve only the measured M29 service. No discovery, actor creation or queue writes."""
++import os
++from pathlib import Path
++import pwd
++import time
++from swg_test_studio.pull_board import require, fingerprint, verify, sha
++from swg_test_studio import pull_realm as realm, parity
++from swg_test_studio.store import read_json
++import fresh_volume
++
++
++def health(root, state, generation, report):
++    now = int(time.time())
++    live = state["realm"]
++    appointment = state["jobs"]["Controller-iter30-maintenance"]
++    require(appointment["report_sha256"] == report == fingerprint(appointment["report"])
++            and appointment["report"]["outcome"] == "pass"
++            and not state.get("paused") and state["now"] <= now
++            and realm.healthy(dict(state, now=now))
++            and live["generation"] == generation
++            and live["instance"] == state["instance"], "current health")
++    ref = verify(root, live["receipt"], {"evidence"})
++    data = read_json(root / ref["path"])
++    verify(root, ref, {"evidence"})
++    require(fingerprint([state["instance"], data["started_utc"]]) == generation
++            and all(data.get(k) == live[k] for k in (*realm.BASE, "instance", "generation", "observed"))
++            and all(data.get(k) is True for k in realm.HEALTH), "health receipt")
++
++
++def inputs(root, role, generation):
++    from recovery import private_dir
++    home = Path(pwd.getpwuid(os.getuid()).pw_dir).resolve(strict=True)
++    base = home / ".swg-test-studio"
++    private_dir(base)
++    directory = base / "qa220"
++    private_dir(directory)
++    descriptor = directory / (generation + ".json")
++    def fixed(name, path):
++        require(os.environ.get(name, str(path)) == str(path), "different local input")
++        os.environ[name] = str(path)
++    fixed("SWG_QA220_VOLUME", descriptor)
++    require(fresh_volume._descriptor(root)["generation"] == generation, "descriptor")
++    if role == "W1":
++        return
++    lib = home / "SWGProjects" / "swg-web-client"
++    require(lib.resolve(strict=True) == lib and all(
++        sha((lib / name).read_bytes()) == expected for name, expected in parity.HASHES.items()), "library")
++    fixed("SWG_C1212_LIBRARY", lib)
++    parity.runtime()
++    work = base
++    for part in ("runs",fingerprint(str(root)),role,generation):
++        work /= part
++        private_dir(work, True)
++    require(root not in work.parents and root != work, "work directory")
++    fixed("SWG_C1212_WORK", work)
++
++
+--- /dev/null
++++ b/qa_launcher/jobs1335.py
+@@ -0,0 +1,59 @@
++"""Three independent, assigned M30 fresh paths only."""
++import os,sys,time,json,traceback
++from pathlib import Path
++sys.path.insert(0,str(Path(__file__).resolve().parent))
++import driver1250 as driver
++
++def main():
++    driver.engine()
++    import managed,beta264,service1335 as v,fresh_operator,current1335 as local
++    from fresh_peer import _grant
++    root=Path(sys.argv[1])
++    who,key=managed.select(root)
++    ctx=root,who,key
++    op,k,*rest=sys.argv[2:]
++    driver.check(k in (v.b.SHOP,v.b.MARKET,v.WALK))
++    tester,version,*_=v.ROUTES[k]
++    driver.check(who=="W1" and (op in ("review","result") and not rest or op=="offer" and len(rest)==1
++       or op=="collect" and len(rest)==3) or who==tester and op=="launch" and not rest)
++    def current():
++        s=beta264.snapshot(*ctx)
++        j=s["fresh766"].get(k)
++        m=s["jobs"][v.c.MAINTENANCE]
++        v.c.view(root,s)
++        past=v.rewind(root,s)
++        if op in ("offer","launch"):
++            local.health(root,s,s["realm"]["generation"],m["report_sha256"])
++            local.inputs(root,who,s["realm"]["generation"])
++        if j is None:
++            driver.check(k==v.WALK and op in ("review","offer"))
++            return {"request_sha":v.identity(root,s)["request_sha"]}
++        if j.get("phase1335"):
++            driver.check(_grant(s,j)["group"]==m["review1335"]["group"])
++            if op=="launch":v.q._check(root,dict(s,now=int(time.time())),j)
++        return j
++    j=current()
++    if op in ("review","result"):
++        print(json.dumps(j if set(j)=={"request_sha"} else v.q.public(j)))
++    elif op=="collect":
++        driver.check(j.get("phase1335") is True)
++        v.q.collect(ctx,k,*rest)
++        print("Collected",k)
++    elif op=="offer":
++        print(tester,k,v.offer(ctx,k,*rest)["attempt"][:10])
++    else:
++        driver.check(j.get("phase1335") is True and j["version"]==version+2 and j["tester"]==who
++            and j["status"]=="assigned" and j["stage"]=="offered" and j["started"] is None
++            and not j["events"] and j["driver_active"] is j["action"] is False and "birth" not in j)
++        fresh_operator._local()
++        prefix=input("New W1 prefix, or Return to cancel: ").strip()
++        if not prefix:return
++        driver.check(current()==j and j["attempt"][:10]==prefix)
++        fresh_operator.run(ctx,k,j["attempt"],os.environ["SWG_C1212_WORK"],os.environ["SWG_C1212_LIBRARY"])
++        print("Operator returned. Verify signed result.")
++
++if __name__=="__main__":
++    try:main()
++    except Exception as exc:
++        f=next(f for f in reversed(traceback.extract_tb(exc.__traceback__)) if f.name not in ("require","check"))
++        sys.exit(f"Preserve state. {type(exc).__name__} at {Path(f.filename).name}:{f.lineno}")
+--- a/tests/test_market769.mjs
++++ b/tests/test_market769.mjs
+@@ -127,5 +127,5 @@
+ test('stand, same observer lifetime, epoch and capacity are bounded, with no controls',()=>{
+   const g=survey();assert.equal(g.obs.begin('court',[-6111,22,1855]),false)
+-  assert.deepEqual(Object.keys(g.obs),['receive','begin','end','report'])
++  assert.deepEqual(Object.keys(g.obs),['receive','begin','end','report','covered'])
+   for(const [change,issue] of [
+     [f=>f.motion(actor,-6144,1),'market-observer'],
+@@ -181,2 +181,10 @@
+   assert.equal(f.end().issue,'market-observer')
+ })
++test('lost west coverage blocks a 15 second result even when restored in the same millisecond',()=>{
++  const f=survey()
++  f.west();f.east();assert.equal(f.obs.covered(),false)
++  f.produce();assert.equal(f.obs.covered(),true)
++  f.begin();f.tick(10000);f.drop('-10003');f.produce();f.tick(6000)
++  const s=f.end()
++  assert.equal(s.measured,false);assert.equal(s.issue,'market-overlap')
++})
+--- /dev/null
++++ b/pins1335.json
+@@ -0,0 +1,11 @@
++{
++  "enabled": [
++    "Controller-P13-219"
++  ],
++  "entertainer": "W3",
++  "maintenance": "Controller-iter30-maintenance",
++  "player_utility": "a61bbc6b16d4f319dfef9d1f1f1b3fdd8c752ec38c116631365e050a5ee3c17a",
++  "auto766": "f9442c6476a65cd236ba98a4a9dcd12e0e9c717f4cdeeffb8b6374d3d66d7053",
++  "manifest": "e3a66177f94f29e64e974e83c9bdbf6c9fac56780fe89a318912fafd271005f5",
++  "bindings": "a27cfde469fd414627a70e90f561f7d62718ed815b3ebc0d73caca3cfe5cc132"
++}
+\ No newline at end of file
