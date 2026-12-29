@@ -69,3 +69,11 @@ scan guarantee. Use only with a matched implementation of scan1447 and
 refusal1447, which checks all three exact IDs, inventory and bank, requires
 room and performs one ordinary uniqueness attempt. Only pass refused
 after the received checkpoint is committed. No denial follows from absence.
+
+Use port1640(grant, channel) only inside the authenticated worker. The channel
+provides monotonic wall-clock now, current original ownership, independent
+exit retention and the private supervisor exchange for reserve, issue, arm
+and commit. The supervisor must validate the actual session and durable
+reservation on every operation and return the exact seal bytes as an octet
+array. The local snapshot is for synchronous comparisons only. On any broken
+exchange preserve the spent reservation and both exits. No restart or retry.

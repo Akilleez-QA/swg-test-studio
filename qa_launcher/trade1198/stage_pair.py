@@ -10,7 +10,7 @@ def stage(directory, *, generation, build):
     source = Path(__file__).resolve().parent
     root = Path(directory)
     root.mkdir(mode=0o700)
-    for name in ("host1627", "bind1628", "lifetime1622", "container1619", "resolver1627",
+    for name in ("port1640", "host1627", "bind1628", "lifetime1622", "container1619", "resolver1627",
                  "pair1574", "setup1594", "host1504", "buses1574", "joint1590", "ordinary1617",
                  "lifecycle1621", "out1615", "prefix1613", "inventory1613", "worker1613", "transcript1198", "receipt1198"):
         module = name + ".mjs"
