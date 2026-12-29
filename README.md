@@ -1353,3 +1353,56 @@ departure. For the destination, repeat after arrival with the local actor.
   exterior endpoints and resolved ground at both horizontal locations.
   It reports the stock ray to the requested XYZ. Null regions and missing
   sight stay unknown. No clearance field alone grants permission to move.
+
+### One ordinary learned ability
+
+Use `abilityCatalog` and `ordinaryAbility` from
+`disposable/ordinary_ability.mjs` inside the authenticated registered World.
+Construct one observer before the scene and owner baselines. Forward
+`ability.raw(packet, event)` once per packet from the existing receiver,
+including controller packets that return no decoded World event.
+
+```js
+const catalog = abilityCatalog(orderedCommandRows, verifiedRanks)
+const ability = ordinaryAbility({
+  client, peer, current, authorize, catalog, signal, onObservation
+})
+// After the owner is ready, for one caller-selected authorized action
+const grant = ability.learned(commandName)
+const removal = await ability.activate(commandName, target)
+const observations = ability.read()
+```
+
+* Supply trusted matching command rows in native load order with effective
+  column names, including server-only, visibility, disabled and privilege
+  flags. Later overrides supersede earlier grants. `verifiedRanks` is an
+  optional Map keyed by exact command name from independently verified game
+  data. Missing rank stays null. The live command map's grant count is a
+  reference count. The adapter requires a positive exact characterAbility
+  grant and rejects privileged or hidden commands.
+* Use the matching client Reader, opcode, readPool and mergePool. The peer
+  provides actor, nextCommand() and the existing synchronous send(packet).
+  Synchronous current() must return actor, scene, session, connected,
+  ordinary and current. The host must verify the original ready actor
+  and lifetime, serialize commands and authorize the exact request via
+  authorize(request). Stop on disconnect, abort, actor loss or scene change.
+* Choose `self`, `none` or an authorized target object ID. Untargeted
+  commands send a zero target even for self-directed use. Required and
+  all-target commands require an explicit subject. Location payloads,
+  free-form command arguments and server-only actions are unsupported.
+  The registered Node client has no bound toolbar UI. This is a protocol
+  enqueue only. The row's toolbarOnly flag is retained for host policy.
+  Require a real client binding when toolbar interaction is required.
+* The promise resolves on the matching queue removal, including rejection.
+  Inspect the raw sequence, wait, result and detail. Timers require both
+  sequence and command CRC. Primary and secondary cooldowns report group
+  CRC and current and maximum seconds. A name appears only on CRC match.
+  Failure and retry flags never trigger another send.
+* Read observations until the caller's genuine completion event, then
+  call `ability.close()`. The optional synchronous onObservation receives
+  ordered copies. Health and Action changes, maxima, learned skills,
+  modifier base and bonus values, flytext references and combat proc flags
+  are owner-stream observations. They can precede or follow removal.
+  No sequence links those changes to the command. Regeneration modifiers
+  are reported when replicated. Actual regeneration amounts, proc causes
+  and unseen notifications cannot be inferred from pool changes or silence.

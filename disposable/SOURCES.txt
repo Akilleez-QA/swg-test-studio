@@ -58,6 +58,7 @@ medic725.mjs
 medic725.py
 medic_measure725.mjs
 operator838.mjs
+ordinary_ability.mjs
 ordinary_actions.mjs
 ordinary_worker727.mjs
 owners838.mjs
