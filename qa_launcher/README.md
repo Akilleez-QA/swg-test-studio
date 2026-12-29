@@ -103,3 +103,30 @@ never confer authority. The operator still verifies assignment, full
 attempt, signed release, current health, foreground input, lease group,
 resource isolation and actual account and actor admission. A changed or
 started offer is ineligible. No membership or lease is rewritten by match.
+
+### M27 vendor entry correction
+
+Apply entry1256.patch once to a separate copy of the approved
+registered1230-studio host named entry1256-studio beside it. Keep the
+original common1198-studio engine and registered1230-studio launcher
+intact. The copy references the existing routing labels in place. It
+requires the original managed role and verified current service.
+The patch is an overlay for that distribution, not a standalone host.
+
+    python3 -B -m unittest test_cr1256 test_holds1258 test_entry1256
+    python3 -IB qa_launcher/holds1258.py "$BOARD"
+    python3 -IB qa_launcher/entry1256.py "$BOARD" review
+
+The last two commands are manager-only reads. The historical test uses
+a temporary synthetic board. Only the collected pre-entry vendor failure
+qualifies. Keep the other terminal case retired. On dispatch W8 stages
+the launch command in its approved interactive terminal. W1 offers only
+after current health and the staged operator are ready.
+
+    python3 -IB qa_launcher/entry1256.py "$BOARD" launch
+    python3 -IB qa_launcher/entry1256.py "$BOARD" offer
+
+W8 submits the new offer prefix at the line prompt. At the separate raw
+Enter World prompt send one carriage return (0x0D) only. LF, CRLF,
+unrelated input and stale authorization stop the operation. Preserve
+all outcomes and use the same copy for managed result and collection.
