@@ -1279,3 +1279,37 @@ unknown, as does sight across scenes. Sphere collision can include the
 actor and cannot establish path clearance. The stock constant-return
 location validity check is unused. A new destination survey precedes each
 warp and detected collision or water blocks it.
+
+#### Expected outdoor scene changes on the ordinary Node World
+
+After checking the supported client module hashes, apply
+`installSceneTravel(source)` from `swg_test_studio/scene_travel.mjs` after
+the normal sync handling and before loading World. Bind once before start.
+
+```js
+const travel = world.bindSceneTravel({
+  session, galaxy, initial, signal, current, authorize, verified
+})
+// Arm before submitting the approved leg through the operator.
+const after = travel.expect({from, to, purpose, use})
+// Supply the separately verified request receipt once.
+const event = await after(receipt)
+```
+
+Use the exact terrain paths, authenticated session, galaxy and unique
+one-use commitment. The synchronous protected host checks
+`current(world,peer,actor,session,galaxy,leg)`, `authorize(leg)` and
+`verified(leg,receipt)` must return true only for the original connection
+and exact approved identity and request. The initial scene has no leg.
+Outbound leaves the initial scene. Return targets that same initial scene.
+The original receiver handles CmdStartScene, actor baselines, server ready
+and client ready. Early arrival is retained until receipt verification.
+The event position and yaw are the scene start values. Require a fresh
+independent connected observation to verify actual arrival and restoration.
+
+Wire existing scene observers to the same authorized leg. A stale observer
+that rejects all second scenes will still stop the client. Keep the host
+in exclusive control because the wire carries no grant ID. Abort the
+signal or call `travel.stop()` on loss of authority, interrupted submission
+or closure. No second receiver or elapsed scene-loading cutoff is used.
+Same-scene transforms and heading changes need their own event evidence.
