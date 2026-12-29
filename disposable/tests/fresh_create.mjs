@@ -1,8 +1,8 @@
 // Synthetic pinned-library packets only. No socket or game connection.
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {load,enroll} from '../fresh_create.mjs'
-const {opcode,Reader,authenticate,LoginSnapshot}=await load(process.env.STUDIO_TEST_LIBRARY)
+import {load,enroll,createOrdinary,observeOrdinary} from '../fresh_create.mjs'
+const {opcode,Reader,authenticate,LoginSnapshot,parseWorld}=await load(process.env.STUDIO_TEST_LIBRARY)
 const u=(n,len=4)=>{const b=Buffer.alloc(len);b.writeUIntLE(n,0,len);return b}
 const cat=(...args)=>Buffer.concat(args)
 const str=s=>cat(u(s.length,2),Buffer.from(s))
@@ -16,18 +16,18 @@ const template='object/creature/player/human_male.iff'
 const success=msg('ClientCreateCharacterSuccess',id)
 const permitted=(fields=[1,1,0,1,0])=>msg('ClientPermissionsMessage',...fields.map(i=>Buffer.of(i)))
 
-function snapshot({station=37,user=username,actors=[]}={}) {
+function snapshot({station=37,user=username,actors=[],body=template}={}) {
   const r=new LoginSnapshot()
   r.receive(msg('LoginClientToken',cat(u(token.length),Buffer.from(token)),u(station),str(user)))
   r.receive(msg('LoginEnumCluster',cat(u(1),u(7),str('swg'),u(0)),u(8)))
   r.receive(msg('LoginClusterStatus',cat(u(1),u(7),str('not-a-target'),u(44463,2),u(49153,2),
     u(1),u(0),u(8),u(0),u(2),Buffer.of(0),u(100),u(10))))
   r.receive(msg('EnumerateCharacterId',cat(u(actors.length),
-    ...actors.map(s=>cat(wide(s),u(opcode(template)),id,u(7),u(1))))))
+    ...actors.map(s=>cat(wide(s),u(opcode(body)),id,u(7),u(1))))))
   return r
 }
 
-async function run({initial,confirmation={actors:[name]},permission=permitted(),reply=success,task=ticket}={}) {
+async function run({initial,confirmation={actors:[name]},permission=permitted(),reply=success,task=ticket,custom}={}) {
   const sent=[],selections=[]
   let closes=0
   class Peer {
@@ -50,7 +50,9 @@ async function run({initial,confirmation={actors:[name]},permission=permitted(),
     selections.push(selection)
     return snapshot(selection==='empty'?initial:confirmation).enrollment(username,selection==='empty')
   }
-  const out=await enroll({username,name,ticket:task},{exchange,GamePeer:Peer,authenticate,opcode,Reader})
+  const client={exchange,GamePeer:Peer,authenticate,opcode,Reader,parseWorld}
+  const out=custom?await createOrdinary({username,name,role:'first',expires:task.expires,
+    settings:custom.settings},client,custom):await enroll({username,name,ticket:task},client)
   return {out,sent,selections,closes}
 }
 
@@ -121,4 +123,67 @@ test('CommonAPI maximum is 15 ASCII bytes including prefix, bad shapes never rea
     assert.deepEqual(out,{status:'blocked',reason:'unsupported'})
   }
   assert.equal(calls,0)
+})
+
+const settings={species:'twilek',sex:'female',profession:'trader_structures',expectedLevel:1}
+const catalog={species:{twilek:['male','female']},levels:[1,2],
+  professions:{trader_structures:{roadmap:'trader_0b',starter:'crafting_artisan',skill:'class_structures_phase1_novice'}}}
+const custom={catalog,settings,current:g=>g.role==='first'&&g.username===username}
+const confirmation={actors:[name],body:'object/creature/player/twilek_female.iff'}
+function verify(out,roadmap,level){
+  const reader=observeOrdinary(out,{opcode,Reader,parseWorld})
+  const player=Buffer.alloc(8,2)
+  const baseline=(who,type,pack,data)=>msg('BaselinesMessage',who,Buffer.from(type),Buffer.of(pack),cat(u(data.length),data))
+  for(const packet of [
+    msg('CmdStartScene',Buffer.of(0),id,str('terrain/example.trn'),Buffer.alloc(16)),
+    msg('SceneCreateObjectByName',player,Buffer.alloc(28),str('object/player/shared_player.iff')),
+    baseline(player,'YALP',3,cat(u(20,2),Buffer.alloc(46),str(roadmap),Buffer.alloc(38))),
+    msg('SceneEndBaselines',player),
+    baseline(id,'OERC',6,cat(u(9,2),Buffer.alloc(49),u(level,2))),
+    msg('SceneEndBaselines',id)
+  ])assert.equal(reader.raw(packet).status,'pending')
+  return reader.raw(msg('UpdateContainmentMessage',player,id))
+}
+test('role settings reach creation and require owner-bound World readback',async()=>{
+  const {out,sent}=await run({custom,confirmation})
+  assert.equal(out.status,'created')
+  assert.equal(out.verified,false)
+  for(const field of [confirmation.body,...Object.values(catalog.professions.trader_structures)])
+    assert.ok(sent[1].includes(str(field)))
+  assert.equal(verify(out,'trader_0b',1).verified,true)
+  assert.throws(()=>observeOrdinary(out,{opcode,Reader,parseWorld}))
+  for(const [path,lvl] of [['trader_0a',1],['trader_0b',2]])
+    assert.equal(verify((await run({custom,confirmation})).out,path,lvl).status,'mismatch')
+  assert.equal((await run({custom})).out.status,'uncertain')
+})
+test('unsupported inputs and revoked grants never open an account',async()=>{
+  for(const change of [{settings:{...settings,level:2}},{settings:{...settings,sex:'x'}},
+    {settings:{...settings,profession:'trader'}},{current:()=>false},{signal:AbortSignal.abort()}]){
+    const {out,selections}=await run({custom:{...custom,...change}})
+    assert.equal(out.status,'blocked')
+    assert.deepEqual(selections,[])
+  }
+})
+
+test('ordinary World handoff module stays independent of the enrollment adapter',async()=>{
+  const stock=await import(process.env.STUDIO_TEST_LIBRARY+'/lib/login.js')
+  assert.equal(stock.LoginSnapshot.prototype.enrollment,undefined)
+  assert.equal(typeof stock.LoginSnapshot.prototype.handoff,'function')
+})
+
+if(process.env.STUDIO_TEST_CATALOG)test('all matched source choices',async()=>{
+  const options=JSON.parse(process.env.STUDIO_TEST_CATALOG)
+  let count=0
+  for(const [species,sexes] of Object.entries(options.species))for(const sex of sexes)
+    for(const [profession,choice] of Object.entries(options.professions)){
+      const body='object/creature/player/'+species+'_'+sex+'.iff'
+      const {sent,out}=await run({custom:{...custom,catalog:options,settings:{species,sex,profession}},
+        confirmation:{body,actors:[name]}})
+      assert.equal(out.status,'created')
+      for(const value of [body,choice.roadmap,choice.skill,choice.starter])assert.ok(sent[1].includes(str(value)))
+      assert.equal(verify(out,choice.roadmap,1).verified,true)
+      count++
+    }
+  assert.ok(count>0)
+  console.log('Source combinations checked',count)
 })

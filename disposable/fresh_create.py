@@ -94,7 +94,7 @@ def _invoke(library,data):
     payload = dict(username=data["username"], name=data["name"], library=str(lib),
                    ticket={k:t[k] for k in fields})
     out = subprocess.run([node,str(WORKER)],input=json.dumps(payload).encode("ascii"),
-                         stdout=subprocess.PIPE,stderr=subprocess.DEVNULL,timeout=49,
+                         stdout=subprocess.PIPE,stderr=subprocess.DEVNULL,timeout=max(0, t["expires"]-time.time()),
                          env={},cwd=WORKER.parent,check=True)
     require(0 < len(out.stdout) <= 1024, ERR)
     return json.loads(out.stdout.decode("ascii"))

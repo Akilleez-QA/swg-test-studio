@@ -1,5 +1,5 @@
-// One C766 ordinary enrollment on the pinned local service. This worker
-// has no World, SelectCharacter, commands, movement or retry path.
+// Ordinary enrollment on the pinned local service. World verification is
+// passive. The worker never selects a character or retries a submission.
 import {createHash} from 'node:crypto'
 import {createSocket} from 'node:dgram'
 import {readFileSync} from 'node:fs'
@@ -60,15 +60,31 @@ export async function load(library) {
     }
     files.set(url.href,source)
   }
-  const hooks=registerHooks({load(url,ctx,next) {
-    if(url.startsWith('node:'))return next(url,ctx)
-    need(files.has(url))
-    return {format:'module',source:files.get(url),shortCircuit:true}
-  }})
-  const [{exchange},{GamePeer},{authenticate},{opcode,Reader,LoginSnapshot}]=await Promise.all(
-    ['exchange','game-peer','world-messages','login'].map(f=>import(new URL('lib/'+f+'.js',base))))
-  hooks.deregister()
-  return {exchange,GamePeer,authenticate,opcode,Reader,LoginSnapshot}
+  // Keep the enrollment adapter out of the stock World module cache.
+  const tag='?studio-enrollment'
+  const hooks=registerHooks({
+    resolve(specifier,ctx,next){
+      const resolved=next(specifier,ctx)
+      if(ctx.parentURL?.endsWith(tag)&&!resolved.url.startsWith('node:')){
+        need(files.has(resolved.url))
+        return {...resolved,url:resolved.url+tag}
+      }
+      return resolved
+    },
+    load(url,ctx,next){
+      if(!url.endsWith(tag))return next(url,ctx)
+      const source=files.get(url.slice(0,-tag.length))
+      need(source)
+      return {format:'module',source,shortCircuit:true}
+    }
+  })
+  try{
+    const [{exchange},{GamePeer},{authenticate,parseWorld},{opcode,Reader,LoginSnapshot}]=await Promise.all(
+      ['exchange','game-peer','world-messages','login'].map(f=>import(new URL('lib/'+f+'.js'+tag,base))))
+    need(typeof LoginSnapshot.prototype.enrollment==='function')
+    return {exchange,GamePeer,authenticate,opcode,Reader,LoginSnapshot,parseWorld}
+  }finally{hooks.deregister()}
+
 }
 
 const human='object/creature/player/human_male.iff'
@@ -102,12 +118,12 @@ function starter(ticket) {
 
 // ClientCentralMessages.cpp (d0cd99e) uses registration order, not the
 // constructor argument order. All are regular, non-tutorial starters.
-function request(ticket,name,opcode) {
-  const [template,profession,skill]=starter(ticket)
+function request(ticket,name,opcode,choice) {
+  const [template,profession,skill]=choice ? [choice.roadmap,choice.starter,choice.skill] : starter(ticket)
   need(template===ticket.profession && /^[A-Z][a-z]{9}$/.test(name))
   const scale=Buffer.alloc(4);scale.writeFloatLE(1)
   return Buffer.concat([le(14,2),le(opcode('ClientCreateCharacter')),text(''),wide(name),
-    text(human),text('mos_eisley'),text(''),text(''),text(profession),Buffer.of(0),
+    text(choice?.body??human),text('mos_eisley'),text(''),text(''),text(profession),Buffer.of(0),
     scale,wide(''),Buffer.of(0),text(template??'commando_1a'),text(skill)])
 }
 
@@ -116,18 +132,167 @@ const uncertain=reason=>({status:'uncertain',reason})
 const valid=({expires})=>Number.isSafeInteger(expires)&&expires*1000>Date.now()
 
 // Exactly one submission per authorized owner. Never select a character.
-export async function enroll({username,name,ticket},{exchange,GamePeer,authenticate,opcode,Reader}) {
+export function enroll(data,client) {
+  return submit(data,client,null,()=>true)
+}
+
+// The existing host owns authorization and one-shot account allocation. Never
+// allow a queue field to change the legacy enrollment branch or its grants.
+export async function createOrdinary(input, client, {catalog,current,signal}={}) {
+  let choice,grant
+  try {
+    const {username,name,expires,role,settings}=input
+    if(Object.hasOwn(settings,'level'))return blocked('level-setting-unavailable')
+    need(Object.keys(settings).every(k=>['profession','species','sex','expectedLevel'].includes(k)))
+    const {species,sex,profession,expectedLevel}=settings
+    const key=x=>typeof x==='string'&&/^[a-z][a-z0-9_]{0,47}$/.test(x)
+    const path=profession==='jedi'?'force_sensitive':profession
+    need(typeof role==='string'&&/^[A-Za-z][A-Za-z0-9_-]{0,47}$/.test(role)&&key(path)&&key(species)&&['male','female'].includes(sex)&&
+      Object.hasOwn(catalog.species,species)&&catalog.species[species].includes(sex)&&
+      Object.hasOwn(catalog.professions,path)&&typeof current==='function')
+    need(expectedLevel===undefined||(Number.isInteger(expectedLevel)&&catalog.levels.includes(expectedLevel)))
+    const {roadmap,starter,skill}=catalog.professions[path]
+    need([roadmap,starter,skill].every(key))
+    choice=Object.freeze({body:'object/creature/player/'+species+'_'+sex+'.iff',roadmap,starter,skill})
+    grant=Object.freeze({username,name,role,expires,species,sex,profession,expectedLevel,...choice})
+  }catch{return blocked('unsupported')}
+  const {username,name,expires}=grant
+  const authorized=()=>{
+    try{return !signal?.aborted && current(grant)===true}catch{return false}
+  }
+  const outcome=await submit({username,name,ticket:{profession:choice.roadmap,expires}},client,choice,authorized,signal)
+  if(outcome.status!=='created')return outcome
+  const receipt=Object.freeze({status:'created',characterId:outcome.characterId,created_ms:outcome.created_ms,
+    species:grant.species,sex:grant.sex,rosterConfirmed:true,requestedRoadmap:choice.roadmap,
+    expectedLevel:grant.expectedLevel,verified:false})
+  receipts.add(receipt)
+  return receipt
+}
+
+const receipts=new WeakSet()
+
+// PlayerObject baseline 3, including the inherited Object and Intangible fields.
+function readRoadmap(r,delta){
+  const n=r.u16(),seen=new Set()
+  need(delta?n>0&&n<=20:n===20)
+  let roadmap
+  for(let i=0;i<n;i++){
+    const f=delta?r.u16():i
+    need(f<20&&!seen.has(f));seen.add(f)
+    if(f===0)r.float()
+    else if(f===1){r.text();r.u32();r.text()}
+    else if(f===2)r.take(2*r.u32())
+    else if(f===5||f===6){
+      const size=r.int()
+      need(size>=0&&size<=Math.floor((r.packet.length-r.pos)/4))
+      r.take(4*size)
+    }else if(f===7)r.text()
+    else if(f===11){
+      const name=r.text()
+      need(/^[a-z0-9_]+$/.test(name))
+      roadmap=name
+    }else if(f===14)r.take(8)
+    else if(f===16||f===17){
+      const bytes=r.int(),bits=r.int()
+      need(bits>=0&&bytes===Math.ceil(bits/8))
+      r.take(bytes)
+    }else if(f>=18)need(r.byte()<=1)
+    else r.int()
+  }
+  need(r.pos===r.packet.length)
+  return roadmap
+}
+
+// Attach before scene start to the host's separately approved World stream.
+// This reader is passive. It never initiates a selection or sends a packet.
+export function observeOrdinary(receipt,{Reader,opcode,parseWorld}) {
+  need(receipts.delete(receipt))
+  const actor=receipt.characterId, players=new Map()
+  const path='object/player/shared_player.iff', crc=opcode(path)
+  const base=opcode('BaselinesMessage'),delta=opcode('DeltasMessage')
+  let scene=false,ready=false,owner,level,result
+  function receive(packet){
+    const e=parseWorld(packet,{id:actor})
+    if(e?.type==='scene'){
+      need(!scene)
+      scene=true
+    }
+    if(e?.type==='logout')need(false)
+    if(!scene)return
+    if(e?.id===actor){
+      if(e.type==='object')need(e.present)
+      if(e.type==='baselines')ready=true
+    }
+    if(e?.type==='object'&&(players.has(e.id)||e.template===path||e.template===crc)){
+      need(e.id!==owner&&e.id!==actor&&players.size<512)
+      players.set(e.id,{invalid:players.has(e.id)||!e.present})
+    }
+    const player=players.get(e?.id)
+    if(player&&e.type==='parent'){
+      if(e.parent===actor){
+        need(!player.invalid&&(!owner||owner===e.id)&&(!player.parent||player.parent===actor))
+        owner=e.id
+      }else need(e.id!==owner)
+      player.parent=e.parent
+    }
+    if(player&&e.type==='baselines')player.ready=true
+    const op=packet.readUInt32LE(2)
+    if(op!==base&&op!==delta)return
+    const id=String(packet.readBigInt64LE(6)),p=players.get(id)
+    if(id===actor&&packet[18]===6){
+      need(packet.readUInt16LE(0)===5&&packet.toString('latin1',14,18)==='OERC'&&
+        packet.readUInt32LE(19)===packet.length-23)
+      const value=e?.fields?.level
+      if(op===base||value!==undefined){
+        need((op===base)===(level===undefined)&&Number.isInteger(value)&&value>=1&&value<=90)
+        level=value
+      }
+    }
+    if(!p||p.invalid||p.parent&&p.parent!==actor||packet[18]!==3)return
+    try{
+      need(packet.readUInt16LE(0)===5&&packet.toString('latin1',14,18)==='YALP'&&
+        packet.readUInt32LE(19)===packet.length-23&&(op===base)===(p.roadmap===undefined))
+      const value=readRoadmap(new Reader(packet.subarray(23)),op===delta)
+      if(value!==undefined)p.roadmap=value
+    }catch{
+      p.invalid=true
+      need(id!==owner)
+    }
+  }
+  function read(){
+    if(result)return result
+    const p=players.get(owner)
+    if(!ready||!level||!p?.ready||!p.roadmap)return {status:'pending',verified:false}
+    const verified=p.roadmap===receipt.requestedRoadmap&&
+      (receipt.expectedLevel===undefined||receipt.expectedLevel===level)
+    return result=Object.freeze({...receipt,status:verified?'verified':'mismatch',verified,
+      level,roadmap:p.roadmap})
+  }
+  return {read,raw(packet){
+    if(!result){
+      try{receive(packet)}catch{result=Object.freeze({status:'invalid',verified:false})}
+    }
+    return read()
+  },close(){
+    return result??=Object.freeze({status:'incomplete',verified:false})
+  }}
+}
+
+async function submit({username,name,ticket},{exchange,GamePeer,authenticate,opcode,Reader},choice,current,signal) {
   let packet,login
+  if(!current())return blocked('permission')
   if (!valid(ticket))return blocked('expired')
   try {
     need(/^qa[0-9a-z]{13}$/.test(username))
-    packet=request(ticket,name,opcode)
+    packet=request(ticket,name,opcode,choice)
   } catch {return blocked('unsupported')}
   try {
-    login=await exchange(target,{username},{selection:'empty'})
-    if(login.characters.length)return blocked('account-not-empty')
-    if(![44463,44464].includes(login.gamePort)||!login.token?.length||!login.station)
+    login=await exchange(target,{username},{selection:'empty',signal})
+    if(login.characters.length){login.token?.fill(0);return blocked('account-not-empty')}
+    if(![44463,44464].includes(login.gamePort)||!login.token?.length||!login.station){
+      login.token?.fill(0)
       return blocked('authentication')
+    }
   } catch(e) {
     const code=e?.code
     if(['account-not-empty','account-mismatch','galaxy'].includes(code))return blocked(code)
@@ -139,6 +304,7 @@ export async function enroll({username,name,ticket},{exchange,GamePeer,authentic
   let started=false
   const fail=reason=>started?uncertain(reason):blocked('authentication')
   try {
+    if(!current())return blocked('permission')
     if(!valid(ticket))return blocked('expired')
     const ack=await new Promise(resolve=>{
       let peer,done=false,authenticated=false,terminal=false
@@ -146,6 +312,7 @@ export async function enroll({username,name,ticket},{exchange,GamePeer,authentic
         if(done)return
         done=true
         clearTimeout(timer)
+        signal?.removeEventListener('abort',cancel)
         try{peer?.close()}catch{value=fail('peer')}
         resolve(value)
       }
@@ -155,12 +322,24 @@ export async function enroll({username,name,ticket},{exchange,GamePeer,authentic
         // Complete the current reliable delivery batch before accepting it.
         setImmediate(()=>end(value))
       }
-      const timer=setTimeout(()=>end(fail('timeout')),Math.min(18000,ticket.expires*1000-Date.now()))
+      // Authorization expiry is a hard boundary. A responsive GamePeer
+      // completes on its reply, transport failure or explicit cancellation.
+      const cancel=()=>end(started?uncertain('peer'):blocked('permission'))
+      let timer
+      function expire(){
+        const left=ticket.expires*1000-Date.now()
+        if(left<=0)return end(started?uncertain('timeout'):blocked('expired'))
+        timer=setTimeout(expire,Math.min(left,2147483647))
+      }
+      expire()
+      if(done)return
+      if(signal?.aborted)return cancel()
+      signal?.addEventListener('abort',cancel,{once:true})
       try {
         peer=new GamePeer({host:target.host,gamePort:login.gamePort},{
           open() {
             if(done)return
-            if(authenticated||!valid(ticket))return end(fail('protocol'))
+            if(authenticated||!current()||!valid(ticket))return end(fail('protocol'))
             authenticated=true
             peer.send(authenticate(login.token))
             login.token.fill(0)
@@ -176,12 +355,13 @@ export async function enroll({username,name,ticket},{exchange,GamePeer,authentic
                 const [allowed,regular,jedi,skip,admin]=r.take(5)
                 if(allowed!==1||regular!==1||jedi>1||skip!==1||admin!==0)
                   return end(blocked('permission'))
+                if(!current())return cancel()
                 started=true
                 peer.send(packet)
               }else if(op===opcode('ClientCreateCharacterSuccess')){
                 need(started&&count===2&&packetIn.length===14)
                 const id=r.id()
-                need(BigInt(id)>1n)
+                need(BigInt(id)>1n&&BigInt(id)<2n**63n)
                 response({id,at:Date.now()})
               }else if(op===opcode('ClientCreateCharacterFailed')){
                 need(started&&count===3&&r.wide()===name)
@@ -197,13 +377,14 @@ export async function enroll({username,name,ticket},{exchange,GamePeer,authentic
       }catch{end(fail('peer'))}
     })
     if(ack.status)return ack
-    if(!valid(ticket))return uncertain('timeout')
-    const next=await exchange(target,{username},{selection:'confirm'})
+    if(!valid(ticket)||!current())return uncertain('timeout')
+    const next=await exchange(target,{username},{selection:'confirm',signal})
     const actor=next.characters[0]
-    if(!valid(ticket)||next.station!==login.station||next.galaxy!==login.galaxy||
+    const body=choice?.body??human
+    if(!valid(ticket)||!current()||next.station!==login.station||next.galaxy!==login.galaxy||
         next.characters.length!==1||actor.id!==ack.id||actor.galaxyId!==next.galaxy||
-        actor.name!==name||actor.type!=='Normal'||actor.species!=='Human'||
-        ![opcode(human),opcode(human.replace('/human_', '/shared_human_'))].includes(actor.template))
+        actor.name!==name||actor.type!=='Normal'||(!choice&&actor.species!=='Human')||
+        ![opcode(body),opcode(body.replace('/player/', '/player/shared_'))].includes(actor.template))
       return uncertain('roster')
     return {status:'created',verified:true,characterId:actor.id,created_ms:ack.at}
   } catch {return fail('roster')}
