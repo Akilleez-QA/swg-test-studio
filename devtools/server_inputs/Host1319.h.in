@@ -1,0 +1,86 @@
+#pragma once
+#include "Pair1315.h"
+
+namespace qa1315 {
+// Private integration boundary. Implemented only by the trusted in-process
+// supervisor. Never construct a Dispatch from a transport projection.
+struct Simulation1319 {
+    // Returns the original immutable admission only while the signed dispatch,
+    // both live receipts, epochs, master and independent process measurement
+    // still agree. Permanently retire a revoked admission between callbacks.
+    virtual std::shared_ptr<Dispatch const> currentAdmission() const = 0;
+    // Must check the approved successor allowlist independently of the lease.
+    // No historic or unmeasured builds qualify. No default implementation.
+    virtual bool measuredSuccessor(Dispatch const &) const = 0;
+protected:
+    ~Simulation1319() = default;
+};
+
+class Host1319 final : public Host {
+    using Live = std::shared_ptr<Dispatch const>;
+    Simulation1319 const &owner;
+    std::thread::id const thread;
+    Live const original;
+    mutable std::atomic<bool> retired{false};
+    mutable bool busy=false;
+    Live reject() const noexcept { retired.store(true); return {}; }
+public:
+    explicit Host1319(Simulation1319 const &s)
+        :owner(s),thread(std::this_thread::get_id()),original(s.currentAdmission()) {}
+    Host1319(Host1319 const &)=delete;
+    Host1319 &operator=(Host1319 const &)=delete;
+    Live verified() const noexcept override {
+        if(retired.load() || thread!=std::this_thread::get_id() || busy || !original)
+            return reject();
+        busy=true;
+        bool ok=false;
+        try {
+            auto const &d=*original;
+            if(thread==d.simulation && Clock::now()<d.expires &&
+               d.caseId=="Controller-P11-292" && d.lease.recipe=="guild292" &&
+               d.lease.tester=="W2" && d.measuredBuild==d.lease.build &&
+               d.measuredGeneration==d.lease.generation &&
+               d.measuredBuild!=@@RETIRED_1223@@ &&
+               d.measuredBuild!=@@RETIRED_1268@@ &&
+               owner.measuredSuccessor(d)) {
+                Live live=owner.currentAdmission();
+                ok=live && live.get()==original.get() && !live.owner_before(original) &&
+                   !original.owner_before(live) && !d.founders[0].lifetime.expired() &&
+                   !d.founders[1].lifetime.expired() && Clock::now()<d.expires;
+            }
+        } catch(...) { ok=false; }
+        busy=false;
+        return ok && !retired.load()?original:reject();
+    }
+    void invalidate() noexcept { retired.store(true); }
+};
+
+// The supervisor owns one of these per consumed observer_port_once. It must
+// create, use and destroy it on its simulation thread before releasing owner.
+class Binding1319 final {
+    Host1319 host;
+    std::unique_ptr<Pair1315> pair;
+public:
+    explicit Binding1319(Simulation1319 const &s):host(s) {
+        auto live=host.verified();
+        if(live)pair.reset(new Pair1315(host,live->lease));
+    }
+    Binding1319(Binding1319 const &)=delete;
+    Binding1319 &operator=(Binding1319 const &)=delete;
+    void close() noexcept {
+        host.invalidate();
+        if(pair)pair->native.close();
+    }
+    ~Binding1319() noexcept { close(); }
+    bool attach() noexcept {
+        auto live=host.verified();
+        return live && pair && pair->native.attach(live->lease);
+    }
+    template<class Enable> bool afterUpdate(Enable &&allow) noexcept {
+        return host.verified() && pair && pair->native.afterUpdate(allow);
+    }
+    template<class Sink> bool project(std::string const &role,std::string const &kind,Sink &out) noexcept {
+        return host.verified() && pair && pair->native.project(role,kind,out);
+    }
+};
+}

@@ -1,3 +1,4 @@
+import {creditGate} from "./credit1315.mjs"
 import {port1223} from './port1223.mjs'
 // Isolated inactive E1222 World lifecycle, narrowed to the authenticated E1223 observer.
 import {ordinary1222} from '../guild1222-studio/runtime1222.mjs'
@@ -10,7 +11,7 @@ import {extend292} from '../W8/a1221/guild1221.mjs'
 // Guarded by the measured release inside ordinary1222. openStreams is the
 // trusted client-side decoder for the two worlds, never a generic packet sender.
 export async function launch1223(job,host){
-  let g,streams,ledger,session,inputs,hooks,report
+  let credit,port,g,streams,ledger,session,inputs,hooks,report
   const {task,tasks,events,approval}=job
   const runtime=await ordinary1222({...job,guard:host.guard,fail:host.fail,end:host.end,
     async bind(lib){
@@ -42,17 +43,21 @@ export async function launch1223(job,host){
   try{
     await runtime.start()
     const proof=await host.bothReceipts()
-    const port=port1223(host.observe(proof))
+    const native=host.observe(proof)
+    port=port1223(native)
     const active=()=>runtime.current()&&host.guard()===true
     session=owners1223(task,port.scope,streams,active)
     const guard=()=>session.current()
     ledger=observer1223(task,session,port,()=>g.snapshot())
+    credit=creditGate(guard)
+    need(native.onApplied(credit.allow)===true,"missing afterUpdate binding")
     const {wire,opcode,roomSelf,sui,emit}=streams
     g=guild1221({task,tasks,events,approval,guard,now:Date.now,wire,opcode,roomSelf,sui,emit,
       consent:host.consent,verify:host.verify,view:session.view,
       subscribe:(r,fn)=>streams.subscribe(r,f=>{
         need(guard(),'expired')
         try{
+          if(f.event?.type==="credit")credit.take(r)
           session.frame(r,f)
           if(f.event.type==='credit'){ledger.credit(r,f);return}
           if(f.event.type==='mutual')f={...f,event:ledger.mutual(r,f)}
@@ -73,8 +78,9 @@ export async function launch1223(job,host){
   }finally{
     let partial,server
     try{partial=g?.snapshot();server=ledger?.evidence()}finally{
+      credit?.close()
       session?.stop()
-      try{ledger?.close()}finally{
+      try{if(ledger)ledger.close();else port?.close()}finally{
         const exits=await runtime.leave()
         host.retain(report??{snapshot:partial,server,credit:null,rendered:null},exits)
       }

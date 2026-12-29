@@ -40,3 +40,16 @@ Offline checks from this folder
 
     PYTHONPATH=../guild1222-studio:../schedule1210-studio:../dispatch1221-studio python3 -B -m unittest test_port
     node --test client.test.mjs
+
+The prospective managed1313.launch(root) entry takes only the original
+board root and resolves the current W2 selection through managed.select.
+No generic W2 launcher or deployment is enabled. Use only with measured
+release support in intake1222, including the W2 foreground host, the
+real two clients, current UI, room stream and authenticated native port.
+The bound native onApplied callback must be installed exactly once and
+called only from Binding1319.afterUpdate on the simulation thread. Only
+the post-flush winner can advance a credit frame. Any early, stale or
+wrong-owner frame stops before consuming its cursor. No rendered result
+can be inferred from this path. Both retired executable exclusions in
+Host1319.h.in are mandatory. The old observer pins cannot authorize a
+successor. The measured build must be coordinated with all observers.
