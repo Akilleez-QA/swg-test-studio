@@ -7,14 +7,22 @@ export function link1663(data,send){
  const ids=structuredClone(data.identities)
  let busy,serial=0,stopped=false,release,roots,grant,controls=structuredClone(data.decisions)
  const end=new Set()
+ let lost=null
+ function loss(name,field){
+   lost??={name,field,expected:true,actual:false}
+   return null
+ }
  function decision(k){
    const d=controls?.[k],id=ids[k],now=Date.now()
-   if(stopped||end.size||!d||!id||now<id.openedAt||now>=id.expiresAt||
-      !same(d,{...id,current:true,ordinary:true,clear:true}))return null
+   if(stopped||end.size)return null
+   if(!d||!id)return loss(k,'decision')
+   if(now<id.openedAt||now>=id.expiresAt)return loss(k,'window')
+   if(!same(d,{...id,current:true,ordinary:true,clear:true}))return loss(k,'decision')
    return structuredClone(d)
  }
  function valid(){return roles.every(k=>decision(k))}
  function fail(){
+   loss('pair','stopped')
    stopped=true
    busy?.reject(Error('gift-link-stop'))
    busy=null
@@ -63,11 +71,14 @@ export function link1663(data,send){
    },
    exchange:(op,data)=>ask(op,data),
    tick:()=>pause(15),
+   loss:()=>structuredClone(lost),
+   baseline(row){send({op:'baseline',row})},
    issue(k,phase){send({op:'issue-close',role:k,phase})},
-   close(k,row){
+   close(k,row,trace){
      check(roles.includes(k)&&!end.has(k),'duplicate-close')
+     loss(k,'closed')
      end.add(k)
-     send({op:'close',role:k,row})
+     send({op:'close',role:k,row,trace})
      if(busy)fail()
    },
    retainExit(k,row){check(roles.includes(k)&&row===null,'child-exit')},

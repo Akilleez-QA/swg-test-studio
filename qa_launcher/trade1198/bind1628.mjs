@@ -22,5 +22,5 @@ export function bind1628(snapshot,port,wire,hosts,inputs) {
   const evidence=install1627(bound.grant,hosts,{combatEvent,tradeEvent:wire.tradeEvent},lifetime)
   trusted.boundPair=evidence.boundPair
   trusted.verifyFreshPair=lifetime.verifyFreshPair
-  return container1619(bound.grant,Object.freeze(trusted),wire,hosts)
+  return container1619(bound.grant,Object.freeze(trusted),wire,hosts,evidence)
 }

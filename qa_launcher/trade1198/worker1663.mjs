@@ -38,7 +38,7 @@ export async function worker1663(source,data,pipe){
  const timeout=setTimeout(channel.fail,Math.max(1,data.identities.actor.expiresAt-Date.now()))
  try{
    const answer=await startup1656(data,edition,channel,inputs,{tradeEvent,tradePacket,tradeFlow})
-   pipe.send({op:'result',answer})
+   if(answer!==null)pipe.send({op:'result',answer})
  }finally{
    clearTimeout(timeout)
    channel.fail()

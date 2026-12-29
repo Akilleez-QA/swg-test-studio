@@ -37,6 +37,6 @@ def stage(directory, *, generation, build):
     with (root / 'protected1656.py').open("xb") as out:
         out.write((source / 'protected1656.py').read_bytes())
 
-    for module in ('pipe1663.py', 'service1663.py', 'check_link1663.mjs', 'check1656.mjs'):
+    for module in ('close1717.py', 'pipe1663.py', 'service1663.py', 'check_link1663.mjs', 'check1656.mjs'):
         with (root / module).open("xb") as out:
             out.write((source / module).read_bytes())

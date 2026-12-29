@@ -103,7 +103,8 @@ export function attach1613(worker,grant,lane,host){
  worker.attach(Object.freeze({view,leave}))
  function available(){
    if(!ready||!bound||stopped||ended||first||requested)return false
-   try{return view(true)?.complete===true}catch{return false}
+   try{return view(true)?.complete===true}
+   catch{first??={field:'view-provider',epoch,revision,at:last};return false}
  }
  return Object.freeze({
    ready:available,valid:available,

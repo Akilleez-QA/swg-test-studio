@@ -121,3 +121,23 @@ Use only inside the protected operator with its admission, signed ledger
 and private store. Keep an incomplete reservation consumed. Do not infer
 a successful exit from a worker response. This source package cannot
 authorize, schedule or independently run a live test.
+
+### Paired startup and exit diagnostics
+
+Stage this worker and supervisor together. Include close1717.py in the
+operator source seal. Earlier close messages lack the two send records
+and the phase at receipt of the first logout reply. Mixing versions fails
+validation. Use check1656.mjs and check_link1663.mjs in the matched
+staging directory before signing.
+
+A terminal observation stops both lanes before another typed action.
+A baseline stop has no worker result and cannot pass. In the protected
+parent, retain worker.conn.diagnostics() after finish even on a partial
+result. Sign the baseline, both closes, traces and returncode alongside
+the original attempt. Subtract the parent's start clock from baseline_at
+when available for elapsed milliseconds. A null sample was not evaluated.
+The actor and partner counters are index revisions. Range is a maximum
+in metres. Missing root or child baselines may still be pending when
+current ownership ends. Preserve those as incomplete. Send returns are
+local observations only. Use the verified parent exit projection for
+logout and keep identity and process evidence separate.

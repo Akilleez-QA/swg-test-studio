@@ -45,7 +45,7 @@ export function prepare1650(host,inputs,valid){
    stop(){stop=true;target?.game.stop()},
    disconnect(){stop=true;target?.game.disconnect()}
  })
- const ready=world.attach1619(actor,Object.freeze({game,active:()=>!!target&&target.active(),
+ const ready=world.attach1619(actor,Object.freeze({game,trace:host.trace,active:()=>!!target&&target.active(),
    input:{connect(w,...args){
      guard()
      fail(!connected&&w===world&&args[0]==='terrain/tatooine.trn','entry')

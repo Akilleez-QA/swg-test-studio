@@ -85,17 +85,19 @@ class Worker:
                 pipe.send(dict(source=self.source,data=data))
                 self.stage='two-world-baselines'
                 while True:
-                    try:m=pipe.read((p.end+36000) if c.result or c.closes else p.end)
+                    try:m=pipe.read((p.end+36000) if c.result or c.closes or c.baseline else p.end)
                     except EOFError:break
                     if m['op']=='error':
                         self.issue=m['code']
                         raise ValueError(ERR)
                     if m['op']=='issue-close':
-                        self.issue='gift-leave'
+                        self.issue=self.issue or 'gift-leave'
                         continue
                     if m['op'] in ('reserve','commit','arm','issue'):
                         self.stage=m['op']+'-'+m['payload']['request']['kind']
                     c.handle(m)
+                    if c.baseline:
+                        self.issue='gift-start-'+c.baseline['lane']+'-'+c.baseline['field']
                     if c.result is not None:self.stage='ordinary-exit'
             finally:
                 if proc.poll() is None:
@@ -106,6 +108,7 @@ class Worker:
                     while proc.poll() is None or pipe.buf:
                         m=pipe.read(limit)
                         if m['op']=='close':c.closed(m)
+                        elif m['op']=='baseline':c.handle(m)
                         elif m['op']=='error':self.issue=m['code']
                 except (EOFError,ValueError):pass
                 try:proc.wait(timeout=3)

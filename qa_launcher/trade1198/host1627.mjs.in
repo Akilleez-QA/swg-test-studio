@@ -23,6 +23,7 @@ export function pair1627(grant,providers,{combatEvent,tradeEvent}){
    // Only event sequence watermarks and direct IDs. All actual rows, template
    // names and lifetimes come from the sole original World index.
    let epoch=0,revision=0,ready=false,previous=g.openedAt,firstRoots,missing=null,hostility=null
+   let samples=null
    const motions=new Map(),ends=new Set(),direct=new Set(),roots=new Set([p.actor,q.actor,p.bag])
    const fail=(field,expected=true,actual=null)=>{
      failure??={name,field,expected,actual,epoch,revision}
@@ -32,7 +33,8 @@ export function pair1627(grant,providers,{combatEvent,tradeEvent}){
      if(failure)return false
      try{
        if(refs[name])refs[name].complete=false
-       if(host.observe(Buffer.from(packet),structuredClone(e))!==true)return fail('owner-veto')
+       const approved=host.observe(Buffer.from(packet),structuredClone(e))
+       if(approved!==true)return fail('owner-veto',true,approved===false?false:null)
        if(!handed&&tradeEvent(packet))return fail('preexisting-trade',false,true)
        const combat=combatEvent(packet,p.actor)
        if(combat?.kind==='pvp'&&combat.target===q.actor){
@@ -89,6 +91,8 @@ export function pair1627(grant,providers,{combatEvent,tradeEvent}){
        missing=null
        const actors=[index.get(p.actor),index.get(q.actor)],bag=index.get(p.bag)
        const root=[...actors,bag]
+       samples={self:live(actors[0])&&ends.has(p.actor),other:live(actors[1])&&ends.has(q.actor),
+         bag:live(bag)&&ends.has(p.bag),distance:null,children:0,incomplete:0}
        if(!root.every(o=>live(o)&&ends.has(o.id)))missing='root-baselines'
        else{
          const lives=root.map(o=>o.life)
@@ -100,13 +104,15 @@ export function pair1627(grant,providers,{combatEvent,tradeEvent}){
              o.position.length===3&&[0,1,2].every(i=>Number.isFinite(o.position[i]))))
            return fail('ground')||null
          const distance=Math.hypot(...actors[0].position.map((n,i)=>n-actors[1].position[i]))
+         samples.distance=Number.isFinite(distance)&&distance<=1e7?distance:null
          if(distance>6)return fail('range','<=6 m',Number.isFinite(distance)?distance:null)||null
          const children=new Set()
          for(const o of index.children(p.bag)){
            if(o.parent!==p.bag||index.get(o.id)!==o||children.has(o.id)||!direct.has(o.id))
              return fail('direct-link')||null
            children.add(o.id)
-           if(!ends.has(o.id)||!live(o))missing='child-baselines'
+           samples.children++
+           if(!ends.has(o.id)||!live(o)){missing='child-baselines';samples.incomplete++}
          }
          if(children.size!==direct.size)return fail('direct-count',direct.size,children.size)||null
          for(const o of index.values()){
@@ -122,6 +128,7 @@ export function pair1627(grant,providers,{combatEvent,tradeEvent}){
    }
    return Object.freeze({observe,state,issue:()=>failure?{...failure}:missing?
      {name,field:missing,epoch,revision,expected:true,actual:null}:null,
+     sample:()=>structuredClone(samples),
      facts:()=>({epoch,revision,hostility,direct:direct.size})})
  }
  const actor=lane('actor','partner',g.a,g.b),partner=lane('partner','actor',g.b,g.a)

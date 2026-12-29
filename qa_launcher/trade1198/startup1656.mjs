@@ -47,9 +47,22 @@ export function close1656(role,id,retain){
    exit:()=>null
  }
 }
+// Send only enumerated predicates and bounded counters. Never serialize a
+// control decision, grant, object, peer, provider exception or raw packet.
+const fields=new Set(('current closed decision stopped window observer owner-veto preexisting-trade partner-hostile interference logout scene event-scope root-change index-bound supervisor-clear current-owner clock scene-ready revision peer-binding root-life bag ground range direct-link direct-count missing-child bag-alias state-unavailable root-baselines child-baselines index index-declined phase owner peer-change roots lifetimes inventory child-missing inventory-alias ready bind view-provider worker-raw worker-receive worker-applied1613 worker-ready1613 worker-bind ordinary-frame combat notice blocked-page receive-provider owner-provider role-elevated combat-active piloting posture-unsafe ground-unsafe self-frame self-ended self-scene combat-frame posture-frame frame page clear ordinary').split(' '))
+export function baseline1713(joint,controls,valid,loss=null){
+ const d=joint.diagnostic(),issue=d.fault?joint.cause():loss??joint.cause()
+ const lane=roles.includes(issue?.name)?issue.name:'pair'
+ const cause=controls[lane]?.issue()??issue
+ const field=fields.has(cause?.field)?cause.field:issue?'provider':'current'
+ const value=x=>typeof x==='boolean'||(Number.isFinite(x)&&Math.abs(x)<=1e7)?x:null
+ return {lane,field,samples:joint.samples(),current:valid()===true,terminal:!!d.fault,
+   expected:field==='range'?6:value(cause?.expected??true),actual:value(cause?.actual),
+   actor:value(d.actor.revision),partner:value(d.partner.revision)}
+}
 export async function startup1656(data,edition,channel,inputs,wire){
  const {tasks,events,identities,profiles}=structuredClone(data)
- const actors={},lanes={},tickets={},controls={},states={}
+ const traces={},actors={},lanes={},tickets={},controls={},states={}
  const valid=()=>roles.every(k=>{
    const id=identities[k],c=channel.decision(k)
    return c?.current===true&&c.clear===true&&c.ordinary===true&&
@@ -66,13 +79,18 @@ export async function startup1656(data,edition,channel,inputs,wire){
  for(const k of roles){
    const id=identities[k]
    const c=controls[k]=owner1647(id,edition,{now:()=>channel.now(),current:()=>channel.decision(k)})
-   const s=states[k]=close1656(k,id,(key,row)=>channel.close(key,row))
+   traces[k]={sit:false,logout:false,reply:null}
+   const s=states[k]=close1656(k,id,(key,row)=>channel.close(key,row,traces[key]))
    lanes[k]={identity:id,slot:tasks[k].slot,ticket:tickets[k],input:approvals[k],control:c,...s}
  }
  const hosts=worlds1647(edition.World,lanes),roots={}
  for(const k of roles){
    const h=hosts[k],leave=h.leave.bind(h)
    h.leave=()=>{states[k].request();return leave()}
+   h.trace=(kind,phase)=>{
+     if(kind==='reply')traces[k].reply??=phase
+     else if(kind==='sit'||kind==='logout')traces[k][kind]=true
+   }
    roots[k]=prepare1650(h,inputs,valid)
  }
  const leave=()=>{
@@ -102,7 +120,11 @@ export async function startup1656(data,edition,channel,inputs,wire){
    }
    const joint=bind1628(snapshot,port1640(g,channel),wire,hosts,inputs)
    while(!joint.ready()){
-     need(valid()&&!joint.diagnostic().fault,'ready')
+     if(joint.diagnostic().fault||!valid()){
+       const row=baseline1713(joint,controls,valid,channel.loss())
+       channel.baseline(row)
+       return null // terminal observation, never an actionable result
+     }
      await channel.tick()
    }
    return await joint.run()
