@@ -1,0 +1,76 @@
+    // Private, release-sealed primary roadmap only. No scheduling or public entry.
+    private static boolean p1591Road(obj_id s,java.util.Map<String,String> r,String template,
+            String[] path,String pool,int level,int maxLevel) throws Exception {
+        jedi501Require(Thread.holdsLock(a766Runs) && a766Runs.get(s.toString())==r &&
+            "setup".equals(r.get("channel")) && !r.containsKey("ready") && !r.containsKey("arm") &&
+            !r.containsKey("p1583.after"),"road-scope");
+        String[] p=a766Bound(s,r);
+        String seal=jedi501Seal(r.get("permit"));
+        jedi501Require(p[3].equals(s.toString()) && seal.equals(r.get("sha")) &&
+            seal.equals(r.get("p1583.before")) && r.containsKey("p1583.progression.before"),"road-binding");
+        jedi501Require(isPlayerActive(s) && s.isInitialized() && isInWorld(s) && !isGod(s) &&
+            getGodLevel(s)==0 && !isUsingAdminLogin(s) && !hasObjVar(s,"npe.skippingTutorial") &&
+            !combat.isInCombat(s) && getCurrentCommand(s)==0 && !buff.hasBuff(s),"road-ordinary");
+        jedi501Require(template!=null && template.equals(getSkillTemplate(s)) &&
+            p1583Key(template).equals(r.get("p1583.template")) && p1583Row(template)>=0 &&
+            !"null".equals(p1583Class(template)) && p1583Class(template).equals(r.get("p1583.profession")),"road-template");
+        jedi501Require(path!=null && path.length>0 && java.util.Arrays.equals(path,skill_template.getSkillTemplateSkills(s)),"road-path");
+        String nativePool=template.startsWith("trader")?"crafting":template.startsWith("entertainer")?"entertainer":"combat_general";
+        jedi501Require(nativePool.equals(pool),"road-pool");
+        String levels="datatables/player/player_level.iff",table="datatables/skill/skills.iff";
+        jedi501Require(level>0 && level<=maxLevel && maxLevel<=90 &&
+            dataTableGetInt(levels,level-1,"level")==level && dataTableGetInt(levels,maxLevel-1,"level")==maxLevel,"road-level");
+        int target=dataTableGetInt(levels,level-1,"xp_required");
+        StringBuilder plan=new StringBuilder(String.join("|",p[1],p[2],template,pool,
+            Integer.toString(level),Integer.toString(maxLevel),Integer.toString(target)));
+        int learned=0,wanted=0,cap=0;
+        long spent=0,cost=0,rest=target;
+        for(int i=0;i<path.length;i++){
+            String k=path[i];
+            dictionary req=getSkillPrerequisiteExperience(k);
+            jedi501Require(req!=null && req.size()==1 && req.containsKey(pool),"road-skill-pool");
+            int n=req.getInt(pool),limit=dataTableGetInt(table,k,"XP_CAP");
+            jedi501Require(n>0 && n==respec.getSkillXpCost(s,k) && limit>=0,"road-cost");
+            String[] prev=getSkillPrerequisiteSkills(k);
+            jedi501Require(i==0?(prev==null||prev.length==0):(prev!=null&&prev.length==1&&path[i-1].equals(prev[0])),"road-chain");
+            plan.append('|').append(k).append('|').append(n).append('|').append(limit);
+            cost+=n;
+            if(cost<=target){wanted++;rest=target-cost;cap=limit;}
+            if(hasSkill(s,k)){
+                jedi501Require(learned==i,"road-gap");
+                learned++;spent+=n;
+            }
+        }
+        jedi501Require("@PIN@".equals(jedi501Seal(plan.toString())),"road-plan");
+        jedi501Require(learned>0 && wanted>=learned && rest>=0 && rest<=cap,"road-budget");
+        dictionary ledger=getExperiencePoints(s);
+        jedi501Require(ledger!=null && ledger.containsKey(pool),"road-bank-missing");
+        int bank=getExperiencePoints(s,pool),cl=getLevel(s),total=respec.getCurrentXpTotal(s);
+        jedi501Require(bank>=0 && ledger.getInt(pool)==bank && spent+bank==total,"road-total");
+        jedi501Require(bank<=getExperienceCap(s,pool),"road-live-cap");
+        jedi501Require(cl>0 && cl<=maxLevel,"road-current-level");
+        jedi501Require(learned==path.length || path[learned].equals(getWorkingSkill(s)),"road-working");
+        String once="p1591Road.used";
+        jedi501Require((r.containsKey(once)?"m915-settle":"start").equals(r.get("phase")),"road-phase");
+        if(r.containsKey(once)){
+            jedi501Require(seal.equals(r.get(once)) && "yes".equals(r.get("p1591Road.returned")),"road-spent");
+            jedi501Require(learned==wanted,"road-learned");
+            jedi501Require(total>=target,"road-xp-short");
+            jedi501Require(cl>=level,"road-level-short");
+            return true;
+        }
+        if(cl>=level){
+            jedi501Require(learned==wanted && total>=target,"road-existing-path");
+            jedi501Require(r.putIfAbsent(once,seal)==null,"road-spent");
+            r.put("p1591Road.returned","yes");
+            return true;
+        }
+        // Exclude the stock downward branch AND negative remainder adjustments.
+        jedi501Require(total<target && bank<=rest,"road-decrease");
+        jedi501Require(template.equals(getSkillTemplate(s)) && total==respec.getCurrentXpTotal(s) &&
+            getExperiencePoints(s,pool)==bank && getLevel(s)==cl,"road-drift");
+        jedi501Require(r.putIfAbsent(once,seal)==null,"road-spent");
+        jedi501Require(respec.autoLevelPlayer(s,level,false),"road-advance");
+        r.put("p1591Road.returned","yes");
+        return false;
+    }

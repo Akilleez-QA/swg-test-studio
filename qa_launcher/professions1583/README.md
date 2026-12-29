@@ -49,3 +49,19 @@ Use only players for ordinary creation. Pass the local ordinary1591.json path
 to selector1591.selection with a resolved registry entry. The sealed runtime
 bound check expects this generated file alongside the staged selector.
 Neither inventory authorizes a launch. Keep all generated data local.
+
+### Offline progression and expertise compilation
+
+Run from this directory against the same matched tables used by generate.py.
+
+```sh
+python3 -IB check_road1605.py "$SHARED" "$COMPILED"
+python3 -IB check_train1605.py "$SHARED" "$COMPILED"
+```
+
+Use road1605.resolve(shared, compiled, requested) for the primary road.
+train1605.resolve(shared, compiled, progression_path, requested) returns
+training arguments or None for no ranks. Use the same registry request.
+Only the reviewed Medic road has a release specialization. The server must
+support the corresponding authenticated setup and read back actual ranks,
+level and equipment before use. Keep observed effects separate.
