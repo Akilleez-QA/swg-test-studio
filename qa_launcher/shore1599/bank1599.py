@@ -45,6 +45,10 @@ def project(data,reason,labels):
     return out
 
 EXPECTED={
+ 'area':'both nearby object and creature queries available',
+ 'interference':'no other player, unresolved, hostile, aggressive or fighting creature nearby',
+ 'landing':'dry nonswimming terrain with local and world pose within 0.12 m of measured ground',
+ 'unresolved':'every neighboring object local and initialized',
  'scene':'Corellia exterior with a valid world cell',
  'position':'horizontal distance from selected bank point at most 0.12 m',
  'radius':'nonnegative collision radius and finite body extent',

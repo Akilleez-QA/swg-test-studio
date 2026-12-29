@@ -20,3 +20,11 @@ class Bank(TestCase):
         for v in [dict(d,selected=True),dict(d,selected=None),dict(d,last=None),
                   dict(d,first=dict(r,wet=0)),dict(d,last=dict(r,reason='other'))]:
             self.assertRaises(ValueError,check,v)
+
+    def test_nested_site_reasons(self):
+        from bank1599 import LABELS
+        for name in ('area','interference','landing','unresolved'):
+            r=dict.fromkeys('x z radius body y valid wet rect dx dz sample top'.split())
+            r.update(index=1,phase='landed',reason='617-'+name)
+            proof=dict(first=r,last=r,selected=1)
+            project(proof,r['reason'],LABELS)
