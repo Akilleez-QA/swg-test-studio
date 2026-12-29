@@ -1,0 +1,50 @@
+--- a/fresh_exchange.py
++++ b/fresh_exchange.py
+@@ -317,6 +317,7 @@
+               and serial==0 and last is None and op in ("begin","arm","poll") and phase in ("setup","bank","cast"))
+     elif recipe=="medic404":
+-        _need(permit.split("|")[:3]==["A766","W9","medic404"] and phase=="setup" and op in ("begin","poll")
+-              and serial==0 and prior is None and arm is None and last is None)
++        _need(permit.split("|")[:3]==["A766","W9","medic404"] and permit.split("|")[5]==target["generation"]
++              and serial==0 and last is None and ((phase=="setup" and op in ("begin","poll") and prior is None and arm is None)
++              or binding and prior and arm and (phase=="burst404" and op in ("arm","poll","end") or phase=="burst404result" and op=="poll")))
+     elif recipe=="medic403":
+         _need(permit.split("|")[1]=="W8" and phase=="setup" and op in ("begin","poll") and not serial)
+@@ -403,5 +404,5 @@
+                     complete = data.endswith("}")
+                     if complete and (leaf=="result.json" or
+-                                     recipe=="chronicles219" and leaf=="setup.json"):
++                                     recipe in ("chronicles219","medic403","medic404") and leaf=="setup.json"):
+                         # A short first write can end at the nested observer.
+                         try: json.loads(data)
+@@ -419,4 +420,6 @@
+         _need(identity() == stamp and leaf in ("creation.proof","request.permit","cast.arm","bonus.arm",
+                                                "read.%d.arm" % serial,"read.end") or
++              recipe=="medic404" and phase=="burst404" and identity()==stamp and
++              (op,leaf) in (("arm","burst404.arm"),("end","burst404.end")) or
+               recipe=="entertainer367" and phase=="result" and op=="end" and identity()==stamp and leaf=="terminal.done" or
+               recipe=="smuggler687" and phase=="area" and identity()==stamp and leaf=="final.arm" or
+@@ -440,4 +443,8 @@
+         os.fsync(inner)
+         _need(read(leaf) == body)
++    if recipe=="medic404" and phase=="burst404":
++        return channel1577(inner,identity,stamp,op,permit,proof,prior,arm,read,incoming,publish)
++    if recipe=="medic404" and phase=="burst404result":
++        return result1577(inner,identity,stamp,permit,proof,prior,arm,read,incoming)
+     initial = {"creation.proof","request.permit"}
+     if op=="terminal":
+@@ -680,4 +687,7 @@
+     # Reuse the private file checks without importing the package into the child.
+     source = "import os, stat, time, fcntl, json, re, hashlib\n_LIMIT=16384\n"
++    if payload and payload[4].split("|")[2]=="medic404":
++        import strike1577
++        source+=inspect.getsource(strike1577.channel1577)+"\n"+inspect.getsource(strike1577.result1577)+"\n"
+     if payload and payload[4].split("|")[2]=="fishing617":
+         from fish1518 import channel1518
+@@ -880,5 +890,5 @@
+         try:
+             parsed = loads(out.stdout.decode("ascii"), max_bytes=32768)
+-            if self._ticket["recipe"]=="medic404" and op=="poll":
++            if self._ticket["recipe"]=="medic404" and op=="poll" and phase=="setup":
+                 _check(type(parsed) is list and len(parsed)==4)
+                 pair=parsed.pop()

@@ -134,3 +134,13 @@ use trace, burst = witness.receive(u1611=True) only with the extended
 producer. Keep burst private. Call selection1618.project1618 with the
 trusted original loader, result1584 and verified combat inputs above.
 Missing selection stays unknown. A selected action does not prove a hit.
+
+### Compose the combined reader
+
+Run join1625.join(shore, exchange_bytes, professions_path, bridge).
+Use the verified shore module map including its intermediate diagnostic,
+the exact observer exchange bytes and exchange1577.patch bytes.
+For a host already at the verified strike exchange, omit bridge.
+Use the returned exchange, diagnostic, receipt and reason modules together.
+The intermediate shoreline diagnostic must never overwrite the final one.
+No live configuration or generation is selected by this function.
