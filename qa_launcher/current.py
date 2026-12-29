@@ -27,7 +27,7 @@ def health(root, state, generation, report):
             and all(data.get(k) is True for k in realm.HEALTH), "health receipt")
 
 
-def inputs(root, role, generation):
+def inputs(root, role, generation, mark=lambda _: None):
     from recovery import private_dir
     home = Path(pwd.getpwuid(os.getuid()).pw_dir).resolve(strict=True)
     base = home / ".swg-test-studio"
@@ -42,11 +42,14 @@ def inputs(root, role, generation):
     require(fresh_volume._descriptor(root)["generation"] == generation, "descriptor")
     if role == "W1":
         return
+    mark("client library")
     lib = home / "SWGProjects" / "swg-web-client"
     require(lib.resolve(strict=True) == lib and all(
         sha((lib / name).read_bytes()) == expected for name, expected in parity.HASHES.items()), "library")
     fixed("SWG_C1212_LIBRARY", lib)
+    mark("pinned Node runtime")
     parity.runtime()
+    mark("private work directory")
     work = base
     for part in ("runs",fingerprint(str(root)),role,generation):
         work /= part
@@ -59,6 +62,9 @@ def prepare(ctx):
     import beta264, phase1210, intake1176
     root, role, _ = ctx
     stage = "current signed health"
+    def mark(name):
+        nonlocal stage
+        stage = name
     try:
         state = beta264.snapshot(*ctx)
         health(root, state, phase1210.a.GEN, phase1210.a.REPORT)
@@ -68,13 +74,16 @@ def prepare(ctx):
             phase1210.a.r.enabled(case)
             require(intake1176.core.SOURCES[case][0] == phase1210.a.OFFERS[case][0],stage)
         stage = "operator descriptor"
-        inputs(root, role, phase1210.a.GEN)
+        inputs(root, role, phase1210.a.GEN, mark)
+        stage = "current signed health"
         health(root,beta264.snapshot(*ctx),phase1210.a.GEN,phase1210.a.REPORT)
         print(role,"M27 service inputs verified. No claim or client.",flush=True)
     except Exception as e:
-        import traceback
-        fn=traceback.extract_tb(e.__traceback__)[-1].name
-        if fn=="runtime":stage="pinned Node runtime"
-        if str(e) in ("descriptor","current health","health receipt","library","different local input","work directory"):
-            stage=str(e)
-        raise SystemExit("Readiness stopped at "+stage+". No claim or client.") from None
+        if str(e) in ("current health","health receipt","different local input"):
+            stage = str(e)
+        hint = ""
+        if isinstance(e, PermissionError):
+            hint = " Access denied. Use the approved local application context."
+        elif isinstance(e, FileNotFoundError):
+            hint = " Required input missing."
+        raise SystemExit("Readiness stopped at " + stage + "." + hint + " No claim or client.") from None

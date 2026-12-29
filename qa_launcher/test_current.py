@@ -1,9 +1,10 @@
+import importlib.util
 import json,os,sys,tempfile,unittest,time
 from unittest.mock import patch
 from types import SimpleNamespace
 from pathlib import Path
 HERE=Path(__file__).resolve().parent
-@unittest.skipUnless((HERE.parent/"fresh_volume.py").exists(),"requires C1210 host")
+@unittest.skipUnless(importlib.util.find_spec("fresh_volume") is not None,"requires C1210 host")
 class Inputs(unittest.TestCase):
  def setUp(self):
     sys.path.insert(0,str(HERE))
@@ -64,6 +65,17 @@ class Inputs(unittest.TestCase):
              sys,"argv",["managed.py",str(self.root),"ready"]),redirect_stdout(io.StringIO()) as out:
             managed.main()
             self.assertIn(role+" M27 service inputs verified",out.getvalue())
+    import recovery
+    original=recovery.private_dir
+    def denied(path,create=False):
+        if create:raise PermissionError("private location")
+        return original(path,create)
+    with patch.object(beta264,"snapshot",return_value=state),patch.object(
+         phase1210.a,"GEN",self.gen),patch.object(phase1210.a,"REPORT",args[-1]),patch.object(
+         recovery,"private_dir",side_effect=denied):
+        with self.assertRaisesRegex(SystemExit,"private work directory.*approved local application") as result:
+            c.prepare((self.root,"W8",Path("/synthetic")))
+        self.assertNotIn("private location",str(result.exception))
     with patch.object(time,"time",return_value=now+900):
         self.assertRaises(ValueError,c.health,*args)
     f.write_text("{}")
