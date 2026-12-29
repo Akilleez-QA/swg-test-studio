@@ -34,7 +34,7 @@ def run(argv, **kwargs):
 
 def target_root(value):
     root = Path(value).resolve(strict=True)
-    if root.parent != Path('/tmp') or not re.fullmatch(r'swg-cold-test-[a-f0-9]{8}', root.name):
+    if root.parent != Path('/tmp').resolve(strict=True) or not re.fullmatch(r'swg-cold-test-[a-f0-9]{8}', root.name):
         raise ValueError('Requires an existing labelled Linux-native test root')
     compose = json.loads((root / 'compose.json').read_text())
     volume = root.name + '_oracle26_data'

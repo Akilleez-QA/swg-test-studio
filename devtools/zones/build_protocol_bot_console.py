@@ -8,15 +8,24 @@ from test_login_recovery import main, REPO
 if __name__ == '__main__':
     source = Path(__file__).with_name('capacity_console.cpp').read_text()
     commands = '''
-    if(argc==3 && command=="botCharacterVersion"){std::cout<<"character-v1";return 0;}
-    if(argc==10 && (command=="botCharacterSetup" || command=="botCharacterRead") &&
+    if(argc==3 && command=="botCharacterVersion"){std::cout<<"character-v2";return 0;}
+    std::string ratingTarget,initialSetup;
+    if(argc==15 && (command=="botCharacterSetup" || command=="botCharacterRead") &&
        number(argv[3]) && number(argv[4]) && number(argv[5]) && number(argv[9])) {
         std::string name=argv[6],body=argv[7],road=argv[8],level=argv[9];
         if(name.size()!=15 || name.substr(0,3)!="Cap" || name.substr(3).find_first_not_of("abcdefghijklmnopqrstuvwxyz")!=std::string::npos)return 2;
         if(body.empty() || road.empty() || body.size()>48 || road.size()>48 || level.size()>2 ||
            (body+road).find_first_not_of("abcdefghijklmnopqrstuvwxyz0123456789_")!=std::string::npos)return 2;
+        std::string tree=argv[10],side=argv[12],items=argv[14];
+        if(!number(argv[11]) || !number(argv[13]) || tree.empty() || tree.size()>48 ||
+           (side!="none" && side!="imperial" && side!="rebel") ||
+           tree.find_first_not_of("abcdefghijklmnopqrstuvwxyz0123456789_")!=std::string::npos ||
+           items.empty() || items.size()>5200 ||
+           (items!="-" && items.find_first_not_of("abcdefghijklmnopqrstuvwxyz0123456789_/.,")!=std::string::npos))return 2;
+        if(command=="botCharacterSetup" && std::string(argv[13])!="0")
+            ratingTarget="game "+std::string(argv[3])+" pvp adjustCurrentGcwRating "+argv[4]+" ";
         std::string method=command=="botCharacterSetup" ? "studioCharacterSetup" : "studioCharacterRead";
-        command="game "+std::string(argv[3])+" runScript fixture.studio_character "+method+" "+argv[4]+":"+argv[5]+":"+name+":"+body+":"+road+":"+level;
+        command="game "+std::string(argv[3])+" runScript fixture.studio_character "+method+" "+argv[4]+":"+argv[5]+":"+name+":"+body+":"+road+":"+level+":"+tree+":"+argv[11]+":"+side+":"+argv[13]+":"+items;
         argc=3;valid=true;
     }
     std::string heroicMethod;
@@ -122,6 +131,33 @@ if __name__ == '__main__':
     source, count = re.subn(r'#ifdef SWG_FALCON_FIXTURE.*?#endif', commands, source, flags=re.S)
     if count != 1:
         raise RuntimeError('Expected one fixture command block')
+    # The rating command is internal. It can only follow the server helper's
+    # fresh, identity-checked setup reply on the same private connection.
+    old = 'std::cout<<response.getMsg()<<"\\n";close(fd);return 0;'
+    if source.count(old)!=1:
+        raise RuntimeError('Unexpected console response path')
+    source = source.replace(old, r'''
+        std::string const reply=response.getMsg();
+        if(!ratingTarget.empty() && reply.find("protocol_bot=character ")==0) {
+            std::string const marker=" adjustment=";
+            std::string::size_type const pos=reply.find(marker);
+            if(pos==std::string::npos){close(fd);return 1;}
+            std::string delta=reply.substr(pos+marker.size());
+            while(!delta.empty() && (delta[delta.size()-1]=='\r'||delta[delta.size()-1]=='\n'))delta.erase(delta.size()-1);
+            if(!number(delta.c_str()) || delta.size()>5 || (delta.size()==5 && delta>"59999")){close(fd);return 1;}
+            if(delta!="0"){
+                ConGenericMessage adjust(ratingTarget+delta,1);
+                Archive::ByteStream content,outgoing;adjust.pack(content);
+                Archive::put(outgoing,static_cast<int>(content.getSize()));
+                outgoing.put(content.getBuffer(),content.getSize());
+                if(!transfer(fd,reinterpret_cast<char*>(const_cast<unsigned char*>(outgoing.getBuffer())),outgoing.getSize(),true)){
+                    close(fd);return 1;
+                }
+                initialSetup=reply;ratingTarget.clear();continue;
+            }
+        }
+        if(!initialSetup.empty() && reply.find("adjusting current GCW rating")==std::string::npos){close(fd);return 1;}
+        std::cout<<(initialSetup.empty()?reply:initialSetup)<<"\n";close(fd);return 0;''')
     shared = REPO / 'src/engine/shared/library'
     roots = [shared / name / 'include/public' for name in ('sharedFoundation', 'sharedFoundationTypes',
         'sharedMemoryManager', 'sharedDebug', 'sharedNetworkMessages', 'sharedMessageDispatch',

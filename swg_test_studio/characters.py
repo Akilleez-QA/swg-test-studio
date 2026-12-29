@@ -15,8 +15,10 @@ def catalog(root):
 
 
 def requests(args):
+    extra = {k:getattr(args,k) for k in ("base_profession","skill_tree","through_skill","faction","gcw_rank","items")
+             if getattr(args,k,None)}
     if args.file:
-        if any(value is not None for value in (args.level, args.profession, args.species, args.sex)):
+        if extra or any(value is not None for value in (args.level, args.profession, args.species, args.sex)):
             raise ValueError("Use the character settings in the selected run")
         queue = parity.prepare_node(args.file)
         matches = [j for j in queue.jobs if args.run is None or j["id"] == args.run]
@@ -26,10 +28,10 @@ def requests(args):
     if args.run:
         raise ValueError("--run requires a queue")
     return {args.role: dict(level=args.level, profession=args.profession,
-                            species=args.species, sex=args.sex or "male")}
+                            species=args.species, sex=args.sex or "male", **extra)}
 
 
-def resolve(options, bindings, roles):
+def resolve(options, bindings, roles, source=None):
     resolver = load_tool("zones/character_options.py")
     result = {}
     for role, spec in roles.items():
@@ -39,17 +41,23 @@ def resolve(options, bindings, roles):
         if not all(spec.get(k) is not None for k in ("level", "profession", "species")):
             raise ValueError("Creation requires level, profession and species for every role")
         sex = spec.get("sex", "male")
-        settings = resolver.resolve(options, spec["level"], spec["profession"], spec["species"], sex)
-        result[slot] = (role, settings, [str(spec["level"]), spec["profession"], spec["species"], sex])
+        settings = resolver.profile(options, spec, source)
+        fields = [str(spec["level"]), spec["profession"].lower(), spec["species"].lower(), sex]
+        for key in ("base_profession","skill_tree","through_skill","faction","gcw_rank"):
+            if spec.get(key):
+                fields.extend(["--"+key.replace("_","-"), spec[key]])
+        for item in settings["items"]:
+            fields.extend(["--item",item])
+        result[slot] = (role, settings, fields)
     return result
 
 
 def provision(env, workspace, roles, emit):
-    if os.getenv("SWG_PULL_BOARD") or sys.platform != "linux":
-        raise ValueError("Use an independent Linux/WSL Stage 5 fixture for character creation")
+    if os.getenv("SWG_PULL_BOARD") or sys.platform not in ("linux", "darwin"):
+        raise ValueError("Use an prepared independent Stage 5 Docker fixture for character creation")
     env = backend.validate_environment(env)
     source = source_folder(env["server_checkout"])
-    selected = resolve(catalog(source), env["bindings"], roles)
+    selected = resolve(catalog(source), env["bindings"], roles, source)
     folder = Path(env["folder"])
     base = folder / "protocol-driver"
     command = [sys.executable, str(verified_tool_root() / "zones/protocol_driver.py"),
@@ -77,7 +85,9 @@ def provision(env, workspace, roles, emit):
                         "Running character fixture differs from the staged helper",
                         "Rebuild the isolated character fixture console",
                         "Dedicated character setup refused or species/profession differs",
-                        "Requested character level did not settle",
+                        "Requested character level or GCW rank did not settle",
+                        "Incomplete character profile",
+                        "Unexpected starting GCW rating",
                         "Retained station identity changed",
                         "Character registry changed before readback",
                         "No matching fresh creation receipt",
@@ -86,4 +96,5 @@ def provision(env, workspace, roles, emit):
                 if phase == "create":
                     receipt = hashlib.sha256(registry.read_bytes()).hexdigest()
             emit(dict(event="character_saved", role=role, registry=slot, level=settings["level"],
-                      body=settings["body"], roadmap=settings["roadmap"]))
+                      body=settings["body"], roadmap=settings["roadmap"],skills=settings["skills"],
+                      faction=settings["faction"],gcw_rank=settings["rank"],items=settings["items"]))

@@ -79,10 +79,10 @@ export async function load(library) {
     }
   })
   try{
-    const [{exchange},{GamePeer},wire,{opcode,Reader,LoginSnapshot},sui]=await Promise.all(
-      ['exchange','game-peer','world-messages','login','sui'].map(f=>import(new URL('lib/'+f+'.js'+tag,base))))
+    const [{exchange},{GamePeer},{authenticate,parseWorld},{opcode,Reader,LoginSnapshot}]=await Promise.all(
+      ['exchange','game-peer','world-messages','login'].map(f=>import(new URL('lib/'+f+'.js'+tag,base))))
     need(typeof LoginSnapshot.prototype.enrollment==='function')
-    return {exchange,GamePeer,authenticate:wire.authenticate,opcode,Reader,LoginSnapshot,parseWorld:wire.parseWorld,wire,sui}
+    return {exchange,GamePeer,authenticate,opcode,Reader,LoginSnapshot,parseWorld}
   }finally{hooks.deregister()}
 
 }
@@ -205,7 +205,7 @@ function readRoadmap(r,delta){
 
 // Attach before scene start to the host's separately approved World stream.
 // This reader is passive. It never initiates a selection or sends a packet.
-export function observeOrdinary(receipt,{Reader,opcode,parseWorld},{continuous=false}={}) {
+export function observeOrdinary(receipt,{Reader,opcode,parseWorld}) {
   need(receipts.delete(receipt))
   const actor=receipt.characterId, players=new Map()
   const path='object/player/shared_player.iff', crc=opcode(path)
@@ -265,10 +265,8 @@ export function observeOrdinary(receipt,{Reader,opcode,parseWorld},{continuous=f
     if(!ready||!level||!p?.ready||!p.roadmap)return {status:'pending',verified:false}
     const verified=p.roadmap===receipt.requestedRoadmap&&
       (receipt.expectedLevel===undefined||receipt.expectedLevel===level)
-    const observed=Object.freeze({...receipt,status:verified?'verified':'mismatch',verified,
+    return result=Object.freeze({...receipt,status:verified?'verified':'mismatch',verified,
       level,roadmap:p.roadmap})
-    if(!continuous||!verified)result=observed
-    return observed
   }
   return {read,raw(packet){
     if(!result){

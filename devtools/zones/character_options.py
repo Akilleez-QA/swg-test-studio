@@ -34,7 +34,8 @@ def catalog(root):
         raise ValueError('Invalid player level table')
     starters = {row['profession'] for row in table(shared, 'creation/profession_mods')}
     professions = {}
-    for row in table(shared, 'skill_template/skill_template'):
+    templates = table(shared, 'skill_template/skill_template')
+    for row in templates:
         skill = row['template'].split(',')[0]
         match = re.fullmatch('class_([a-z0-9_]+)_phase1_novice', skill)
         if not match or row['levelBased'] != '1':
@@ -53,7 +54,8 @@ def catalog(root):
         professions[name] = dict(roadmap=key(row['templateName']), skill=key(skill), starter=base)
     if not species or not professions:
         raise ValueError('No creation options in selected server data')
-    return dict(species=species, professions=professions, levels=levels)
+    return dict(species=species, professions=professions, levels=levels,
+                **supplemental(shared, actors.parents[2], templates))
 
 
 def resolve(options, level, profession, species, sex):
@@ -63,3 +65,75 @@ def resolve(options, level, profession, species, sex):
     if name not in options['professions'] or sex not in options['species'].get(key(species), []):
         raise ValueError('Choose a supported profession, species and sex from character-options')
     return dict(level=level, body=species+'_'+sex, **options['professions'][name])
+
+
+def supplemental(shared, server, templates):
+    trees = {}
+    skills_file = shared / 'datatables/skill/skills.tab'
+    if skills_file.is_file():
+        ordinary = {r['NAME'] for r in table(shared, 'skill/skills') if r['GOD_ONLY'] == '0'}
+        for row in templates:
+            if row['levelBased'] == '1' or row['strClassName'] or not row['template']:
+                continue
+            skills = row['template'].split(',')
+            if set(skills) <= ordinary:
+                trees[key(row['templateName'])] = [key(s) for s in skills]
+    ranks = {}
+    if (server / 'datatables/gcw/gcw_rank.tab').is_file():
+        for row in table(server, 'gcw/gcw_rank'):
+            for side in ('imperial', 'rebel'):
+                title = key(row[side.title()+'Title'])
+                if not title.startswith(side+'_'):
+                    raise ValueError('Unexpected GCW rank title')
+                ranks.setdefault(side, {})[title[len(side)+1:]] = {
+                    'rank': int(row['Rank']), 'rating': int(row['MinRating'])}
+    return dict(skill_trees=trees, gcw_ranks=ranks)
+
+
+def profile(options, spec, root):
+    """Resolve one complete setup before spending any registry."""
+    profession = key(spec['profession'].lower())
+    tree = spec.get('skill_tree')
+    if profession in options['skill_trees']:
+        if tree:
+            raise ValueError('Select one supplemental skill tree')
+        tree = profession
+        profession = spec.get('base_profession') or 'commando'
+    elif spec.get('base_profession'):
+        raise ValueError('Use base_profession only with a supplemental profession')
+    setup = resolve(options, spec['level'], profession, spec['species'].lower(), spec.get('sex','male'))
+    skills = options['skill_trees'].get(tree, [])
+    if tree and not skills:
+        raise ValueError('Unknown supplemental tree')
+    through = spec.get('through_skill')
+    if through:
+        if through not in skills:
+            raise ValueError('Unknown skill in requested tree')
+        skills = skills[:skills.index(through)+1]
+    title = (spec.get('gcw_rank') or '').lower().replace(' ', '_')
+    side = spec.get('faction')
+    if title and not side:
+        matches = [s for s, names in options['gcw_ranks'].items() if title in names]
+        if not matches:
+            raise ValueError('Unknown GCW rank')
+        side = 'imperial' if 'imperial' in matches else matches[0]
+    if side and side not in ('imperial','rebel'):
+        raise ValueError('Unknown faction')
+    if tree and tree.startswith('space_pilot_') and side and tree not in ('space_pilot_neutral','space_pilot_'+side):
+        raise ValueError('Pilot and GCW faction differ')
+    rank = options['gcw_ranks'].get(side, {}).get(title)
+    if title and rank is None:
+        raise ValueError('Unknown rank for this faction')
+    items = spec.get('items', [])
+    if not isinstance(items, list) or len(items)>32:
+        raise ValueError('Use up to 32 inventory objects')
+    server = Path(root or '.')/'dsrc/sku.0/sys.server/compiled/game'
+    for item in items:
+        if not isinstance(item,str) or len(item)>160 or not re.fullmatch(
+                r'object/(?:tangible|weapon|armor|clothing)/[a-z0-9_/]+\.iff', item):
+            raise ValueError('Invalid inventory object template')
+        if not (server / item).with_suffix('.tpf').is_file():
+            raise ValueError('Inventory template missing from selected server data')
+    setup.update(tree=tree or 'none', skills=skills, items=items, faction=side or 'none',
+                 rank=rank['rank'] if rank else 0, rating=rank['rating'] if rank else 0)
+    return setup

@@ -47,7 +47,7 @@ Keep filled fixtures private and regenerate approvals for changed drafts.
 
 ## Create dedicated characters
 
-Use an isolated, prepared **Linux/WSL Stage 5** fixture. Set `server_checkout`
+Use a prepared **Stage 5 Docker fixture** on Linux, WSL or macOS. Set `server_checkout`
 in the environment JSON to the matching source tree with both `src` and
 `dsrc`. Choose an unused lower-case registry name (3–16 letters) per role
 in `bindings`, for example `{"first":"left","second":"right"}`. Inspect
@@ -95,65 +95,46 @@ driver checks the console version and running helper bytes before creation.
 This command makes no deployment changes. Shared-board sessions and the Mac
 Node backend use separate identities and cannot import Stage 5 characters.
 
-## Create and level characters with the Mac Node client
+## Direct character preparation from Node or the CLI
 
-Use the Studio source distribution and Node 24 with the matching shared
-client. The authorized host loads the library once and supplies the
-`character-options` output from the matching checkout as trusted `catalog`.
-Use a distinct fresh disposable grant for each role. Supply the role's
-own level, profession (including a specific Trader path), species and sex.
+The Mac Node API calls the same Studio fixture provider as the CLI. It
+requires Python 3, Docker access to the prepared isolated project, and
+the matching fixture helper and console (character-v2). The Linux peer runs
+inside the game container. No terminal, menu interaction, XP grind, trading
+or manual training is involved. The provider opens the fresh identity for
+server-side setup and reconnects to verify persistence. It logs out before
+handing back the registry. Use that registry on the same fixture.
 
 ```js
-import {load} from './disposable/fresh_create.mjs'
 import {createCharacter} from './swg_test_studio/character_builder.mjs'
 
-const client = await load(library)
-const setup = await createCharacter({
-  role, username, name, expires,
-  settings: {species, sex, profession, level}
-}, client, {catalog, current, authorizeBuilder, signal})
+const saved = await createCharacter({role, settings}, {environment, workspace})
+// Both paths are absolute. Bind saved.registry for the tester's later login.
 ```
 
-`current(grant)` must synchronously approve the exact reservation, including
-account, name, role, settings and expiry in Unix seconds. The client checks
-ordinary creation permission, tutorial skip permission and an empty roster.
-It submits once and confirms the new identity and body on a fresh roster.
-Only continue from `created`. Never retry an uncertain submission.
+Use the same settings keys in a role's `characters` entry. For individual
+requests the equivalent CLI flags are shown below.
 
-For that character's separately authorized World session, attach
-`setup.raw(packet)` to the client's incoming raw hook before scene start.
-Use `setup.read()` for the current result. Studio verifies the attached
-player's profession roadmap and the actor's level. If the level already
-matches, setup completes without opening a terminal.
+* `--profession` accepts a primary roadmap or a supplemental tree listed
+  by `character-options`. A supplemental profession such as Politician
+  grants its full skill sequence on a Commando base by default.
+  `--base-profession` selects a different primary. Alternatively select
+  the primary and add `--skill-tree`. Use `--through-skill` to stop at
+  a particular skill in that tree.
+* `--gcw-rank` accepts the rank name from the matched GCW data.
+  `--faction imperial` or `--faction rebel` chooses the side. Without a
+  faction the provider uses the matching side, preferring Imperial for
+  shared titles. The server must accept membership. The provider checks
+  the actual faction and current rank after reconnect.
+* Repeat `--item` once per requested object, or use an `items` array.
+  Supply server template paths ending in `.iff` under `object/tangible`,
+  `object/weapon`, `object/armor` or `object/clothing`. Up to 32 objects
+  can be placed directly into available inventory space. Studio verifies
+  each saved object by identity, template and inventory parent.
 
-For a different level the server must offer a Test Center Terminal with
-`CharacterBuilder.builderEnabled` and `CharacterBuilder.skillsEnabled`.
-**Set Level resets and reallocates expertise.** Use only for approved fresh
-characters. When `ready`, choose the intended reachable terminal from
-`setup.read().targets`. Some other terminals share its appearance. Studio
-also checks the returned menu, prompts and choices. The host must reserve
-a fresh menu sequence and provide the existing World sender.
-
-```js
-setup.start({target, sequence, send(packet) {
-  peer.send(packet)
-  return true
-}})
-```
-
-Call start once and keep forwarding incoming packets. Before each send,
-`authorizeBuilder(grant)` must confirm the exact current character, target,
-sequence, range, level and expertise reset permission. Both authorization
-callbacks require explicit true. Studio requests Use and selects Skills,
-Set Level and the requested number through the server's controls. Only
-`verified` confirms the observed result. A sent input alone remains pending.
-Use an AbortSignal for cancellation and call `setup.close()` at disconnect.
-No terminal, inaccessible controls or missing readback cannot establish success.
-
-For enrollment with passive verification only, use `createOrdinary` and
-`observeOrdinary` in `disposable/fresh_create.mjs` with optional
-`expectedLevel` instead of a level change. For a separate isolated fixture,
-the Stage 5 command above supports setup without a terminal.
+The shared ordinary login service alone cannot perform fixture operations.
+The setup provider never falls back to gameplay or changes a running server.
+A failed setup can leave a partial registry. Preserve it for inspection.
 
 ## Inspect inventory and ships
 

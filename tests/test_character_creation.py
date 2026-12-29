@@ -50,6 +50,27 @@ class CharacterCreation(unittest.TestCase):
         with self.assertRaises(ValueError):
             characters.resolve(opts, dict(first="same",second="same"),dict(first=spec,second=spec))
 
+    def test_direct_profile(self):
+        opts=characters.catalog(self.root)
+        opts['skill_trees']={'secondary':['social_a','social_b']}
+        opts['gcw_ranks']={'rebel':{'officer':dict(rank=3,rating=200)}}
+        item='object/tangible/kit.iff'
+        path=self.root/'dsrc/sku.0/sys.server/compiled/game/object/tangible/kit.tpf'
+        path.parent.mkdir(parents=True)
+        path.touch()
+        spec=dict(level=2,profession='secondary',base_profession='medic',species='human',
+                  gcw_rank='officer',through_skill='social_a',items=[item,item])
+        def resolve(**change):
+            return characters.resolve(opts,{'actor':'fresh'},{'actor':dict(spec,**change)},self.root)['fresh'][1]
+        profile=resolve()
+        self.assertEqual(profile['skills'],['social_a'])
+        self.assertEqual(profile['items'],[item,item])
+        self.assertEqual((profile['faction'],profile['rating']),('rebel',200))
+        for bad in [dict(through_skill='invalid'),dict(items=['object/tangible/../kit.iff']),
+                    dict(items=['object/tangible/absent.iff']),dict(faction='imperial')]:
+            with self.assertRaises(ValueError):
+                resolve(**bad)
+
     def test_queue_preflight_and_two_separate_creation_and_readback_sessions(self):
         data = capabilities.compose([dict(id="draft",suite="peer_menu",
             characters=dict(first=dict(level=2,profession="medic",species="human",sex="female"),
@@ -97,17 +118,17 @@ def probe(root):
     binary.write_bytes(b'fixture')
     helper = root / 'fixture/classes/script/fixture/studio_character.class'
     helper.parent.mkdir(parents=True)
-    helper.write_bytes(b'synthetic')
+    helper.write_bytes(b'fixture.studio.loadoutV2')
     reads = []
     def dispatch(argv, **kwargs):
         if 'sha256sum' in argv:
             return hashlib.sha256(helper.read_bytes()).hexdigest()
         if 'botCharacterVersion' in argv:
-            return 'character-v1'
+            return 'character-v2'
         if 'botCharacterSetup' in argv or 'botCharacterRead' in argv:
             reads.append(argv[5])
-            assert argv[-3:] == ['human_female','medic_1a','2']
-            return 'protocol_bot=character body=object/creature/player/human_female.iff roadmap=medic_1a level=2'
+            assert argv[-8:] == ['human_female','medic_1a','2','none','0','none','0','-']
+            return 'protocol_bot=character body=object/creature/player/human_female.iff roadmap=medic_1a level=2 skills=0 items=0 faction=none rating=-1 rank=0 adjustment=0'
         return ''
     class Peer:
         def __init__(self,*args):
@@ -139,6 +160,21 @@ def probe(root):
     assert len(configs)==2
     assert any('body=human_female' in c.read_text() and 'roadmap=medic_1a' in c.read_text() for c in configs)
     assert reads==['botCharacterSetup','botCharacterRead']
+    # A fresh, approved change is followed only by reads, including on reconnect.
+    calls=[]
+    def profile_reply(argv,**kw):
+        calls.append(argv[5])
+        assert argv[-5:]==['secondary','1','rebel','3','object/tangible/kit.iff']
+        rank = '1 rating=0 adjustment=200' if len(calls)==1 else '3 rating=200 adjustment=0'
+        return ('protocol_bot=character body=object/creature/player/human_female.iff roadmap=medic_1a '
+                'level=2 skills=1 items=1 faction=rebel rank='+rank)
+    d.run=profile_reply
+    spec=dict(tree='secondary',skills=['social_a'],faction='rebel',rank=3,rating=200,
+              items=['object/tangible/kit.iff'],level=2,body='human_female',roadmap='medic_1a')
+    for apply in (True, False):
+        assert d.character_state('isolated',dict(player='123',station=12,character='Capabcdefghijkl'),
+                                 spec,apply)['rank']=='3'
+    assert calls==['botCharacterSetup','botCharacterRead','botCharacterRead']
 
 
 if __name__ == '__main__' and sys.argv[1:2] == ['probe']:

@@ -379,21 +379,30 @@ def validate_binary(binary):
 def character_state(project, bot, spec, apply=False):
     """Only a confirmed new identity may be leveled, once. Poll reads only."""
     deadline = time.monotonic() + 30
+    extras = [spec['tree'],str(len(spec['skills'])),spec['faction'],str(spec['rank']),','.join(spec['items']) or '-']
     while True:
         worker = settled(project, bot, timeout=30)['worker']
         method = 'botCharacterSetup' if apply else 'botCharacterRead'
         reply = run(['docker', 'exec', project+'-central-1', '/fixture/protocol-bot-console',
                      '127.0.0.1', method, str(worker), bot['player'], str(bot['station']),
-                     bot['character'], spec['body'], spec['roadmap'], str(spec['level'])], timeout=15)
-        apply = False
+                     bot['character'], spec['body'], spec['roadmap'], str(spec['level']), *extras], timeout=15)
+        creating, apply = apply, False
         fields = dict(pair.split('=', 1) for pair in reply.split())
         if (fields.get('protocol_bot') != 'character' or fields.get('body') !=
                 'object/creature/player/'+spec['body']+'.iff' or fields.get('roadmap') != spec['roadmap']):
             raise RuntimeError('Dedicated character setup refused or species/profession differs')
-        if fields.get('level') == str(spec['level']):
+        if (fields.get('skills') != extras[1] or fields.get('items') != str(len(spec['items']))
+                or fields.get('faction') != spec['faction']):
+            raise RuntimeError('Incomplete character profile')
+        if creating and spec['rank'] and int(fields['rank'])!=spec['rank']:
+            # The guarded setup console handled any adjustment. Re-read only.
+            if int(fields['adjustment']) != spec['rating'] - int(fields['rating']):
+                raise RuntimeError('Unexpected starting GCW rating')
+            continue
+        if fields.get('level') == str(spec['level']) and (not spec['rank'] or int(fields['rank'])==spec['rank']):
             return fields
         if time.monotonic() >= deadline:
-            raise RuntimeError('Requested character level did not settle')
+            raise RuntimeError('Requested character level or GCW rank did not settle')
         time.sleep(1)
 
 
@@ -417,19 +426,27 @@ def main():
     parser.add_argument('--require-hosted-public-instance', action='store_true', help='require explicit complete positive-host fixture and independently current native world evidence for this saved login')
     parser.add_argument('--studio-locks', nargs=2, type=int, help=argparse.SUPPRESS)
     parser.add_argument('--verify-registry', help=argparse.SUPPRESS)
+    for field in ('base-profession','skill-tree','through-skill','faction','gcw-rank'):
+        parser.add_argument('--'+field)
+    parser.add_argument('--item', action='append', default=[])
     parser.add_argument('--character-options', nargs=4, metavar=('LEVEL','PROFESSION','SPECIES','SEX'))
     args = parser.parse_args()
     spec = None
     if args.verify_registry and (args.create or not args.character_options):
         parser.error('Registry verification is reserved for character readback')
+    extras = {key:getattr(args,key) for key in ('base_profession','skill_tree','through_skill','faction','gcw_rank')
+              if getattr(args,key)}
+    if not args.character_options and (args.item or extras):
+        parser.error('Profile options require a dedicated character')
     if args.character_options:
-        from character_options import catalog, resolve
+        from character_options import catalog, profile
         level, profession, species, sex = args.character_options
         if (not re.fullmatch('[1-9][0-9]?',level) or args.studio_locks or args.disconnect
                 or args.clone_scene or args.stage_station or args.prepare_terminal or args.terminal
                 or args.position_terminal_only or args.require_hosted_public_instance):
             parser.error('Character provisioning requires a separate, normal logout session')
-        spec = resolve(catalog(REPO), int(level), profession, species, sex)
+        spec = profile(catalog(REPO),dict(level=int(level),profession=profession,species=species,sex=sex,
+                                          items=args.item,**extras), REPO)
     if args.studio_locks and (args.create or args.clone_scene or args.terminal or
                               args.position_terminal_only or args.require_hosted_public_instance):
         parser.error('Unsupported coordinated session')
@@ -473,14 +490,14 @@ def main():
             # Refuse incompatible overlays before allocating a permanent registry.
             script = 'script/fixture/studio_character.class'
             local = args.folder / 'fixture/classes' / script
-            if not local.is_file():
+            if not local.is_file() or b"fixture.studio.loadoutV2" not in local.read_bytes():
                 parser.error('Missing character fixture helper')
             actual = run(['docker','exec',project+'-game-1','sha256sum',
                           '/opt/whitengold/data/sku.0/sys.server/compiled/game/'+script], timeout=10)
             if actual.split()[0] != hashlib.sha256(local.read_bytes()).hexdigest():
                 parser.error('Running character fixture differs from the staged helper')
             if run(['docker','exec',project+'-central-1','/fixture/protocol-bot-console',
-                    '127.0.0.1','botCharacterVersion'], timeout=10).strip() != 'character-v1':
+                    '127.0.0.1','botCharacterVersion'], timeout=10).strip() != 'character-v2':
                 parser.error('Rebuild the isolated character fixture console')
         if registry.exists():
             bot = identity(json.loads(registry.read_text()))

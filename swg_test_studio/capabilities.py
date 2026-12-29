@@ -22,7 +22,7 @@ def catalog():
     return {"suites": {name: {"roles": gameplay.lookup(name)["roles"],
                               "mode": "actions" if name in actions.CATALOG else "gameplay"}
                        for name in sorted(set(gameplay.CASES) | set(actions.CATALOG))},
-            "character_fields": ["level", "profession", "species", "sex"],
+            "character_fields": ["level", "profession", "species", "sex", "base_profession", "skill_tree", "through_skill", "faction", "gcw_rank", "items"],
             "protocol_inspections": ["city", "ship"]}
 
 
@@ -71,13 +71,19 @@ def attach(jobs, entries):
                     "Describe each character role separately")
             for spec in profiles.values():
                 require(isinstance(spec, dict) and spec and
-                        spec.keys() <= {"level", "profession", "species", "sex"}, "Unknown character requirement")
+                        spec.keys() <= {"level", "profession", "species", "sex", "base_profession", "skill_tree", "through_skill", "faction", "gcw_rank", "items"}, "Unknown character requirement")
                 if "level" in spec:
                     require(type(spec["level"]) is int and 1 <= spec["level"] <= 90,
                             "Level must be an integer from 1 to 90")
                 if "sex" in spec:
                     require(spec["sex"] in ("male", "female"), "Invalid character sex")
-                for field in ("profession", "species"):
+                if "items" in spec:
+                    require(isinstance(spec["items"],list) and len(spec["items"])<=32 and all(
+                        isinstance(i,str) and re.fullmatch(r"object/(tangible|weapon|armor|clothing)/[a-z0-9_/]+[.]iff",i)
+                        for i in spec["items"]), "Use inventory template paths")
+                if "faction" in spec:
+                    require(spec["faction"] in ("imperial","rebel"), "Invalid faction")
+                for field in ("profession", "species", "base_profession", "skill_tree", "through_skill", "gcw_rank"):
                     if field in spec:
                         require(isinstance(spec[field], str) and re.fullmatch("[a-z][a-z0-9_]{0,63}", spec[field]),
                                 "Use a game data key for " + field)

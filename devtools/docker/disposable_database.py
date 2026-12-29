@@ -8,7 +8,7 @@ def validate(metadata, deployment, volume):
     if not match:
         raise ValueError("Expected a uniquely named disposable cold-start volume")
     root=Path(deployment).resolve()
-    if str(root).startswith('/mnt/') or not str(root).startswith('/tmp/') or root.name!=match.group(1):
+    if str(root).startswith('/mnt/') or Path('/tmp').resolve(strict=True) not in root.parents or root.name!=match.group(1):
         raise ValueError("Disposable schema inputs must use their matching Linux-native test root")
     labels=metadata.get('Config',{}).get('Labels') or {}
     if labels.get('com.docker.compose.project')!=match.group(1) or labels.get('whitengold.test.kind')!='cold-start':
