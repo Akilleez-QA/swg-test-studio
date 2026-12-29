@@ -118,3 +118,19 @@ and install receipt1611.py beside fresh_exchange.py. Preserve the original
 envelope. Use the first view for strict setup checks and the second for the
 private evidence join. Preserve partial observations and missing values.
 This decoder alone cannot establish readiness or authorize a command.
+
+### Matched Medic host
+
+On the compatible inactive successor, apply receipt1611.patch first and
+setup1620.patch second. Stage holds1620.py and receipt1611.py with the
+exchange. Run python3 -IB render1620.py "$SOURCE" "$VERIFIED_GENERATION"
+"$NEW_DIRECTORY" and check both generated deltas against that release.
+Only the independently verified successor may accept measured stable levels
+40 through 43. Never use the requested level in place of the observed value.
+
+Place strike1577.py and selection1618.py together on the host import path
+with the compatible fresh_exchange. At the single original receive site,
+use trace, burst = witness.receive(u1611=True) only with the extended
+producer. Keep burst private. Call selection1618.project1618 with the
+trusted original loader, result1584 and verified combat inputs above.
+Missing selection stays unknown. A selected action does not prove a hit.

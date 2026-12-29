@@ -1,0 +1,21 @@
+--- a/fresh_exchange.py
++++ b/fresh_exchange.py
+@@ -834,4 +834,6 @@
+ m404-worn
+ """.split())
++from holds1620 import HOLDS as _SETUP1620
++_M404_HOLDS = _M404_HOLDS | _SETUP1620
+ _M404_STAGES=frozenset("entry road train skills supply equip site arrival spawn target clear receipt".split())
+
+--- a/diagnostic1561.py
++++ b/diagnostic1561.py
+@@ -102,4 +102,9 @@
+             actual['error']=issue
+             correction='Compare verified ranks and command readback. Never send an unavailable ability.'
++        if (hold is None or stage=='setup') and j.get('tester')=='W9':
++            from holds1620 import detail
++            setup1620=detail(hold,actual.get('training'),issue)
++            if setup1620 is not None:
++                stage,expected,actual['setup1620'],correction=setup1620
+     if not any(v is not None for v in actual.values()):actual['error']='unclassified'
+     return dict(ticket=j['id'],attempt=cut(j.get('attempt')),build=cut(j.get('baseline',{}).get('build')),
