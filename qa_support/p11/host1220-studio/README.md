@@ -1,0 +1,21 @@
+# E1220 offline host handoff
+
+Run `node --test checkPair.mjs checkCross.mjs` in this directory. Uses W8's local pair292 and W3's score247 reader with synthetic events and in-memory packet sinks. Nothing here opens a session or admits a job. Tests supply dummy approval, clock, guards and views. They must never be used as operational inputs.
+
+## Founders
+
+The normal C766 host must verify the signed assignment, measured binaries, client, generation, setup, lease and locks first. Pass its immutable approval including cluster and approved per-role names to founders in guild.mjs. admission.mjs adapts the ordinary runtime838 checks for the two distinct births, slots, profiles, events and current scope. Inject W8's pair292 factory directly, the matched sui namespace, message encoder, opcode, two subscriptions, current views and the authenticated C766 exchange verifier. Verify the raw receipt digest, matching setup.used, time window, request, nonce, owner and permitted slot before returning {row,receipt_sha}. Objects in view.index use canonical server templates resolved from checked client data. No inference from an unknown template or absent bag.
+
+Call ready once per verified W4 receipt in either order, then begin. The two subscriptions must remain live. Route membership, mutual war, departure, room messages and UI as specified by W8 with attempt and generation added. Keep both normal chat and GuildWar intact. Process unrelated traffic through the ordinary host, never drop a possible replacement, ambiguous notice or stale page. The adapter never chooses a tester or grants membership.
+
+Call menu(role,action,sequence) for a current approved request. Only dispatch(role,pending(role)) synchronously on real consent. The host consent guard must revalidate the actual page, command, permissions, item, target, revision, challenge, and war eligibility. emit must address just the bound peer, exactly once. Only the five W8 radial kinds have encoders. Use the ordinary table UI to close a display-only result. Preserve actual closure before advancing. Use record only after paired evidence is ready, snapshot for partials. close only detaches listeners. Real logout is owned by the existing supervisor. A new epoch cannot inherit a pending operation.
+
+Missing live dependencies include W1's actual tester binding, inclusion of W4's disabled supply in a future matched package, signed guild292 dispatch with both channels, compatible client and authenticated membership, room path, war and reconnect records. No guild combat invoked here. A confirmed shared kill requires actual credit.
+
+## GCW
+
+Call bindMeasured247 in duty.mjs with an approved Tatooine gcw247pad248 binding including W7's measured path, chosen sign and observer248 fields. Feed the settled combatant observation, actual single pvp send, confirmed declared state and one measured placement to observe. These are normalized authenticated host observations. No timer or outgoing command is substituted for duty status. Pass selected and receive the real radial and page events in order. After the outside page has closed call cross once with dense measured exterior samples including every W7 point exactly. The 15 plan points alone do not prove continuous ground. The existing walk pacer uses smaller measured edges, a bound sequence, fresh self read at each send, and zero-speed final confirmation. The host verifies actual site, physical clearance, neutral category, ordinary eligibility and complete award cursor throughout. Stop on drift.
+
+Read the second populated page before another contribution. display preserves the independent display comparison. Pass scoreInput output as private JSON to W3's score247.py only with inclusive intervals from the same bounded award stream. Keep each original record independently on any hold. Incomplete evidence stays incomplete. Actual solo PvE credit and scheduled presence must be independently observed in their respective windows. No score, identity, private row or membership is published by these modules.
+
+The route has no transport by default. The approved site and live coverage, eligible targets, duty and server-side self observations, one-use placement, score hooks, and signed recipe are still required. W7's isolated fragment has no dispatch on the current seal.
