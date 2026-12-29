@@ -1,0 +1,3 @@
+# W8 Endor observation
+
+Install beside the matching ordinary client and C766 host before computing a signed release. The source-only adapter requires the original owner stream, stock login notice parser, trade wire reader and matching protected exchange. Test with python3 -B -m unittest test_endor1438 and node test_endor1438.mjs in the assembled offline host. Only the assigned fresh W8 tester can use the signed route. Preserve each server-supplied next height, the two stops and the distinct return. The evidence concerns measured terrain and anchor geometry only. Wider landing suitability, activity and foliage stay unknown without independent evidence. No raid or event action.

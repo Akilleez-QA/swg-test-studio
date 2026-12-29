@@ -1,0 +1,336 @@
+--- a/auto766.java.inc.in
++++ b/auto766.java.inc.in
+@@ -9,7 +9,7 @@
+     private static String[] a766Parse(String raw,String certificate,String actor,long now) throws Exception {
+         String[] p=raw.split("[|]",-1), proof=certificate.split("[|]",-1);
+         jedi501Require(p.length==12 && "A766".equals(p[0]) && p[1].matches("W[2378]")
+-            && p[2].matches("wayfar1163|dearic1194|entertainer367|chronicles219|events1081|hunt79|smuggler687|medic403|launcher846|medic407|medic727|market769|palace77|jedi89|scout1002|burst400|burst400out|cache68imperial|cache68rebel")
++            && p[2].matches("beast718|fishing617|wayfar1163|dearic1194|entertainer367|chronicles219|events1081|hunt79|smuggler687|medic403|launcher846|medic407|medic727|market769|palace77|jedi89|scout1002|burst400|burst400out|cache68imperial|cache68rebel")
+             && actor.equals(p[3]) && p[3].matches("[1-9][0-9]{0,18}") && Long.parseLong(p[3])>1
+             && p[4].matches("[0-9a-f]{32}") && !p[4].matches("0{32}")
+             && a766Digest(p[5]) && !p[5].equals(a766Parent) && !p[5].equals(j745M717)
+@@ -36,6 +36,8 @@
+         if("hunt79".equals(p[2]))jedi501Require("W8".equals(p[1]),"hunt-role");
+         if("events1081".equals(p[2]))jedi501Require("W7".equals(p[1]),"events-role");
+         if("wayfar1163".equals(p[2]))jedi501Require("W2".equals(p[1]),"wayfar-role");
++        if("beast718".equals(p[2]))jedi501Require("W8".equals(p[1]),"718-role");
++        if("fishing617".equals(p[2]))jedi501Require("W7".equals(p[1]),"617-role");
+         e1162Scope(p);
+         c838Scope(p);
+         return p;
+@@ -102,6 +104,7 @@
+         return body+",\"reason\":\""+(hold.matches("[a-z0-9-]{1,48}")?hold:"unavailable")+"\"}";
+     }
+     private static void a766Close(obj_id s,java.util.Map<String,String> r,Exception cause) {
++        if(r!=null && r.remove("bound617")!=null)minigame.qa1368Take(s,r.get("sha"));
+         if(r!=null && r==t1391Run){
+             if(!r.containsKey("t1391.destroy"))r.put("t1391.end","abort");
+             return;
+@@ -239,7 +242,7 @@
+                     why=null;
+                 }
+                 if(r.containsKey("u898.since"))jedi501Require(why==null,why);
+-                if("start".equals(phase) && ("wayfar1163".equals(p[2]) || "chronicles219".equals(p[2]) || "entertainer367".equals(p[2]) || "events1081".equals(p[2]) || "hunt79".equals(p[2]) || "smuggler687".equals(p[2]) || "market769".equals(p[2]) || "medic403".equals(p[2]) || "launcher846".equals(p[2]) || "medic407".equals(p[2]) || p[2].startsWith("cache68") || b875Recipe(p[2]))
++                if("start".equals(phase) && ("beast718".equals(p[2]) || "fishing617".equals(p[2]) || "wayfar1163".equals(p[2]) || "chronicles219".equals(p[2]) || "entertainer367".equals(p[2]) || "events1081".equals(p[2]) || "hunt79".equals(p[2]) || "smuggler687".equals(p[2]) || "market769".equals(p[2]) || "medic403".equals(p[2]) || "launcher846".equals(p[2]) || "medic407".equals(p[2]) || p[2].startsWith("cache68") || b875Recipe(p[2]))
+                     && hasObjVar(self,"npe.skippingTutorial")) {
+                     a766Queue(self,r,phase,.5f);return SCRIPT_CONTINUE;
+                 }
+@@ -274,6 +277,7 @@
+                     case "entertainer367":t367Tick(self,r,phase);break;
+                     case "chronicles219":v219Out(self,r,phase);break;
+                     case "events1081":e1084Once(self,r,"start".equals(phase));break;
++                    case "beast718":case "fishing617":dispatch1437(self,r,phase);break;
+                     case "wayfar1163":w1394Once(self,r);break;
+                     case "hunt79":h1049Out(self,r,phase);break;
+                     case "smuggler687":sm1040Host(self,r,phase);break;
+@@ -4404,3 +4408,290 @@
+             +",\"active\":"+active+",\"pending_seconds\":"+pending;
+         a766Ready(self,run,fields);
+     }
++
++// For Studio's signed, one-shot private disposable setup only.
++// Private methods in the trusted QA host with script.* and script.library.* imports.
++// Host supplies a newly born assigned actor and audited clear exterior spawn point.
++// Keep the four slots in the host's cleanup ledger even on partial failure.
++// Never expose these methods through an actor-controlled command.
++private static boolean ordinary718(obj_id p) throws InterruptedException {
++    return isIdValid(p) && isPlayer(p) && isPlayerConnected(p) && !isGod(p)
++        && !isDead(p) && !isIncapacitated(p) && !isIdValid(getGroupObject(p))
++        && "tatooine".equals(getCurrentSceneName()) && !isIdValid(getLocation(p).cell)
++        && getLevel(p)==28 && hasSkill(p,"expertise_bm_incubation_base_1")
++        && beast_lib.isBeastMaster(p) && getSkillStatisticModifier(p,"expertise_bm_base_mod")==100
++        && getEnhancedSkillStatisticModifierUncapped(p,"bm_xp_mod_boost")==0
++        && !bonus_everything.isActive(p);
++}
++private static boolean setup718(obj_id p, location point, obj_id[] ledger, java.util.Map<String,String> r) throws Exception {
++    if (!ordinary718(p) || point==null || !"tatooine".equals(point.area) || isIdValid(point.cell)
++        || ledger==null || ledger.length!=4 || isIdValid(beast_lib.getBeastOnPlayer(p))
++        || callable.hasMaxStoredCombatPets(p)) return false;
++    for (obj_id item : ledger) if (item!=null) return false;
++    int hash=incubator.getHashType("bm_dewback");
++    if (hash==0 || !"bm_dewback".equals(incubator.convertHashTypeToString(hash))) return false;
++    obj_id bag=utils.getInventoryContainer(p);
++    if (!isIdValid(bag) || !isIdValid(utils.getPlayerDatapad(p))) return false;
++    obj_id egg=ledger[0]=createObject("object/tangible/item/beast/bm_egg.iff",bag,"");
++    a766Track(p,r,egg,"egg718");
++    if (!isIdValid(egg)) return false;
++    incubator.setUpEggWithDummyData(p,egg,hash);
++    obj_id cd=ledger[1]=beast_lib.createBCDFromEgg(p,egg);
++    a766Track(p,r,cd,"cd718");
++    if (!beast_lib.isValidBCD(cd) || !"bm_dewback".equals(beast_lib.getBCDBeastType(cd))
++        || !utils.getPlayerDatapad(p).equals(getContainedBy(cd))) return false;
++    if (!bag.equals(getContainedBy(a766Object(r,"egg718"))) || !destroyObject(egg)) return false;
++    beast_lib.setBCDBeastLevel(cd,27);
++    obj_id b=ledger[2]=beast_lib.createBeastFromBCD(p,cd);
++    a766Track(p,r,b,"beast718");
++    if (!beast_lib.isValidBeast(b) || !p.equals(getMaster(b)) || !cd.equals(beast_lib.getBeastBCD(b))
++        || !b.equals(beast_lib.getBCDBeastCalled(cd)) || !b.equals(beast_lib.getBeastOnPlayer(p))
++        || beast_lib.getBeastLevel(b)!=27 || !beast_lib.getBeastCanLevel(b)
++        || beast_lib.getBeastExperience(b)!=0 || beast_lib.getBCDBeastExperience(cd)!=0) return false;
++    obj_id target=ledger[3]=create.object("dewback",point,28,true,false);
++    a766Track(p,r,target,"target718");
++    return isIdValid(target) && getLevel(target)==28 && "dewback".equals(ai_lib.getCreatureName(target))
++        && !isIdValid(getMaster(target)) && !beast_lib.isBeast(target) && !pet_lib.isPet(target);
++}
++// Read back after stock initialization and again immediately before the attack.
++// Avoid applyGroupXpModifier here as it writes groupBonus. Solo uses raw XP.
++private static boolean ready718(obj_id p,obj_id cd,obj_id b,obj_id t) throws InterruptedException {
++    return ordinary718(p) && beast_lib.isValidBeast(b) && beast_lib.isValidBCD(cd)
++        && isIdValid(t) && exists(t) && !isDead(t) && !isDead(b)
++        && p.equals(getMaster(b)) && cd.equals(beast_lib.getBeastBCD(b))
++        && b.equals(beast_lib.getBeastOnPlayer(p)) && b.equals(beast_lib.getBCDBeastCalled(cd))
++        && beast_lib.getBeastCanLevel(b) && beast_lib.getBeastLevel(b)==27 && beast_lib.getBCDBeastLevel(cd)==27
++        && beast_lib.getBCDBeastHappiness(cd)==0 && !buff.hasBuff(b,"bm_beast_steroid")
++        && beast_lib.getBeastExperience(b)==0 && beast_lib.getBCDBeastExperience(cd)==0
++        && getDistance(p,b)>=0 && getDistance(p,b)<xp.MAX_DISTANCE
++        && getDistance(p,t)>=0 && getDistance(p,t)<xp.MAX_DISTANCE
++        && getLevel(t)==28 && xp.getRawCombatXP(p,t)>1 && !utils.hasScriptVar(t,xp.VAR_DAMAGE_TALLY);
++}
++private static int damage718(obj_id t,obj_id p) throws InterruptedException {
++    String key=xp.VAR_ATTACKER_LIST+"."+p+".damage";
++    return isIdValid(t) && exists(t) && utils.hasScriptVar(t,key) ? utils.getIntScriptVar(t,key) : -1;
++}
++// Called only under the trusted host's a766Runs lock. No command or timer exposed here.
++private static void link718(obj_id p,obj_id cd,obj_id b) throws Exception {
++    jedi501Require(beast_lib.isValidBCD(cd) && beast_lib.isValidBeast(b)
++        && utils.getPlayerDatapad(p).equals(getContainedBy(cd))
++        && p.equals(getMaster(b)) && b.equals(beast_lib.getBeastOnPlayer(p))
++        && b.equals(beast_lib.getBCDBeastCalled(cd)) && cd.equals(beast_lib.getBeastBCD(b))
++        && "bm_dewback".equals(beast_lib.getBCDBeastType(cd)),"718-link");
++}
++private static String sample718(obj_id p,java.util.Map<String,String> r,boolean after) throws Exception {
++    obj_id cd=a766Object(r,"cd718"), b=a766Object(r,"beast718"), t=a766Object(r,"target718");
++    link718(p,cd,b);
++    jedi501Require(!p.equals(t) && !b.equals(t) && "dewback".equals(ai_lib.getCreatureName(t))
++        && !isIdValid(getMaster(t)) && !pet_lib.isPet(t) && !beast_lib.isBeast(t),"718-npc");
++    obj_id w=getCurrentWeapon(p);
++    jedi501Require(jedi501Local(w) && p.equals(getContainedBy(w))
++        && w.equals(getObjectInSlot(p,"hold_r")) && weapons.getNewWeaponData(w)!=null
++        && combat.checkWeaponCerts(p,weapons.getNewWeaponData(w),false),"718-equipped");
++    int raw=xp.getRawCombatXP(p,t);
++    float db=getDistance(p,b), dt=getDistance(p,t);
++    jedi501Require(Float.isFinite(db) && Float.isFinite(dt) && db>=0 && dt>=0,"718-distance");
++    if (!after) {
++        jedi501Require(ready718(p,cd,b,t) && !combat.isInCombat(p) && !combat.isInCombat(b)
++            && !combat.isInCombat(t) && getHealth(t)==getMaxHealth(t)
++            && dt<=weapons.getNewWeaponData(w).maxRange && !hasObjVar(t,xp.VAR_TOP_GROUP)
++            && !exists(obj_id.getObjId(Long.parseLong(r.get("egg718")))),"718-prior");
++    }
++    String mult=getConfigSetting("GameServer","xpMultiplier");
++    jedi501Require(mult!=null && mult.matches("[0-9]{1,9}"),"718-rate");
++    String ids=p+"|"+cd+"|"+b+"|"+t+"|"+w;
++    if (after) jedi501Require(ids.equals(r.get("ids718")),"718-drift");
++    else jedi501Require(r.putIfAbsent("ids718",ids)==null,"718-repeat");
++    obj_id[] attackers=utils.getObjIdBatchScriptVar(t,xp.VAR_ATTACKER_LIST+".attackers");
++    StringBuilder hits=new StringBuilder();
++    if (attackers!=null) for (obj_id a:attackers) {
++        jedi501Require(p.equals(a) || b.equals(a),"718-contested");
++        if (hits.length()>0) hits.append(",");
++        hits.append(a).append(":").append(damage718(t,a));
++    }
++    obj_id top=hasObjVar(t,xp.VAR_TOP_GROUP)?getObjIdObjVar(t,xp.VAR_TOP_GROUP):null;
++    int bonus=utils.hasScriptVar(b,"beastBuff.beastXpBonusPercent")
++        ?utils.getIntScriptVar(b,"beastBuff.beastXpBonusPercent"):0;
++    return String.join("|","718",after?"after":"prior",r.get("sha"),after?r.get("prior718"):"-",
++        Long.toString(System.currentTimeMillis()),ids,""+getLevel(p),""+beast_lib.getBeastLevel(b),
++        ""+beast_lib.getBCDBeastLevel(cd),""+getLevel(t),""+beast_lib.getBeastExperience(b),
++        ""+beast_lib.getBCDBeastExperience(cd),""+beast_lib.getBCDBeastLoyalty(cd),
++        ""+beast_lib.getBCDBeastHappiness(cd),""+buff.hasBuff(b,"bm_beast_steroid"),""+bonus,
++        ""+getEnhancedSkillStatisticModifierUncapped(p,"bm_xp_mod_boost"),mult,
++        ""+bonus_everything.isActive(p),""+db,""+dt,""+raw,""+beast_lib.getBeastCanLevel(b),
++        ""+isDead(b),""+isDead(t),""+damage718(t,p),""+top,hits.toString());
++}
++private static String phase718(obj_id p,java.util.Map<String,String> r,String phase,location point) throws Exception {
++    jedi501Require(Thread.holdsLock(a766Runs) && a766Runs.get(p.toString())==r && r!=null,"718-host");
++    String[] permit=a766Bound(p,r);
++    jedi501Require("beast718".equals(permit[2]) && jedi501Seal(r.get("permit")).equals(r.get("sha"))
++        && "tatooine".equals(getCurrentSceneName()) && !isIdValid(getLocation(p).cell)
++        && !isIdValid(getGroupObject(p)) && !isDead(p) && !isIncapacitated(p),"718-scope");
++    String[] order={"start","teach","create","prior","after","store","device","released"};
++    int i=Integer.parseInt(r.getOrDefault("step718","0"));
++    jedi501Require(i>=0 && i<order.length && order[i].equals(phase),"718-order");
++    r.put("step718","-1"); // Any exception after consumption terminates this fixture.
++    String evidence="";
++    String rank="expertise_bm_incubation_base_1";
++    if (i==0) {
++        jedi501Require(!expertise.hasExpertiseAllocated(p) && !hasSkill(p,rank)
++            && !beast_lib.isBeastMaster(p) && !isIdValid(beast_lib.getBeastOnPlayer(p))
++            && !combat.isInCombat(p) && !bonus_everything.isActive(p)
++            && getLevel(p)<=28 && (getLevel(p)==28 || setLevel(p,28)) && getLevel(p)==28,"718-level");
++    } else if (i==1) {
++        jedi501Require(getLevel(p)==28 && !expertise.hasExpertiseAllocated(p) && !hasSkill(p,rank),"718-starter");
++        if (!hasSkill(p,"expertise")) jedi501Require(grantSkill(p,"expertise"),"718-base");
++        jedi501Require(hasSkill(p,"expertise") && grantSkill(p,rank) && hasSkill(p,rank),"718-grant");
++    } else if (i==2) {
++        jedi501Require(ordinary718(p) && getVolumeFree(utils.getInventoryContainer(p))>0
++            && point!=null && Float.isFinite(point.x) && Float.isFinite(point.y) && Float.isFinite(point.z)
++            && getDistance(p,point)>0 && getDistance(p,point)<xp.MAX_DISTANCE
++            && setup718(p,point,new obj_id[4],r),"718-setup");
++        evidence="created|"+r.get("egg718")+"|"+r.get("cd718")+"|"+r.get("beast718")+"|"+r.get("target718");
++    } else if (i==3 || i==4) {
++        jedi501Require(ordinary718(p),"718-role");
++        evidence=sample718(p,r,i==4);
++        r.put(i==3?"prior718":"post718",jedi501Seal(evidence));
++    } else {
++        obj_id b=obj_id.getObjId(Long.parseLong(r.get("beast718")));
++        obj_id cd=obj_id.getObjId(Long.parseLong(r.get("cd718")));
++        obj_id t=obj_id.getObjId(Long.parseLong(r.get("target718")));
++        jedi501Require(a766Digest(r.get("post718")) && !combat.isInCombat(p),"718-free");
++        if (i==5) {
++            link718(p,a766Object(r,"cd718"),a766Object(r,"beast718"));
++            jedi501Require(!combat.isInCombat(b) && (!exists(t) || isDead(a766Object(r,"target718"))),"718-still-active");
++            beast_lib.storeBeast(cd);
++        } else {
++            jedi501Require(!exists(b) && !isIdValid(beast_lib.getBeastOnPlayer(p)),"718-stored");
++            if (i==6) {
++                jedi501Require(cd.equals(a766Object(r,"cd718")) && utils.getPlayerDatapad(p).equals(getContainedBy(cd))
++                    && "bm_dewback".equals(beast_lib.getBCDBeastType(cd))
++                    && !isIdValid(beast_lib.getBCDBeastCalled(cd)) && destroyObject(cd),"718-device");
++            } else {
++                jedi501Require(!exists(cd) && !exists(t) && !exists(obj_id.getObjId(Long.parseLong(r.get("egg718")))),"718-residue");
++                evidence="released|"+r.get("sha")+"|"+r.get("post718")+"|"+r.get("ids718");
++            }
++        }
++    }
++    r.put("step718",Integer.toString(i+1));
++    return evidence;
++}
++// Only for a failed setup before any ordinary attack authorization.
++// No substitutions or retries. Persist the owned IDs before invoking.
++private static String abort718(obj_id p,java.util.Map<String,String> r) throws Exception {
++    jedi501Require(Thread.holdsLock(a766Runs) && r!=null && a766Runs.get(p.toString())==r
++        && "beast718".equals(a766Bound(p,r)[2]) && jedi501Seal(r.get("permit")).equals(r.get("sha"))
++        && "-1".equals(r.get("step718")) && !r.containsKey("prior718") && !r.containsKey("arm")
++        && !combat.isInCombat(p) && !isIdValid(getGroupObject(p))
++        && r.putIfAbsent("abort718","used")==null,"718-abort");
++    if (r.containsKey("target718")) {
++        obj_id npc=a766Object(r,"target718");
++        jedi501Require("dewback".equals(ai_lib.getCreatureName(npc)) && getLevel(npc)==28
++            && !isIdValid(getMaster(npc)) && !pet_lib.isPet(npc) && !beast_lib.isBeast(npc)
++            && !isDead(npc) && !combat.isInCombat(npc) && !isIdValid(getHateTarget(npc))
++            && !hasObjVar(npc,xp.VAR_TOP_GROUP) && getHealth(npc)==getMaxHealth(npc)
++            && !utils.hasScriptVar(npc,xp.VAR_DAMAGE_TALLY)
++            && !utils.hasScriptVar(npc,xp.VAR_ATTACKER_LIST+".attackers")
++            && destroyObject(npc),"718-uncredited");
++    }
++    if (r.containsKey("cd718")) {
++        obj_id cd=a766Object(r,"cd718");
++        jedi501Require(utils.getPlayerDatapad(p).equals(getContainedBy(cd))
++            && "bm_dewback".equals(beast_lib.getBCDBeastType(cd)),"718-clean-device");
++        if (r.containsKey("beast718")) {
++            obj_id b=a766Object(r,"beast718");
++            link718(p,cd,b);
++            jedi501Require(!combat.isInCombat(b) && !isDead(b),"718-clean-beast");
++            beast_lib.storeBeast(cd);
++            jedi501Require(!exists(b),"718-pending-store");
++        }
++        jedi501Require(!isIdValid(beast_lib.getBCDBeastCalled(cd)) && !isIdValid(beast_lib.getBeastOnPlayer(p))
++            && destroyObject(cd),"718-clean-cd");
++    }
++    if (r.containsKey("egg718") && exists(obj_id.getObjId(Long.parseLong(r.get("egg718"))))) {
++        obj_id egg=a766Object(r,"egg718");
++        jedi501Require(utils.getInventoryContainer(p).equals(getContainedBy(egg))
++            && "object/tangible/item/beast/bm_egg.iff".equals(getTemplateName(egg)) && destroyObject(egg),"718-clean-egg");
++    }
++    return "abort-requested|"+r.get("sha");
++}
++
++    // Trusted fixture provider only. No player-supplied position or default.
++    private static location site1437(obj_id s,java.util.Map<String,String> r) throws Exception {
++        throw new IllegalStateException("718-site-unbound");
++    }
++    private static String evidence1437(obj_id s,java.util.Map<String,String> r,String file,String phase,String payload) throws Exception {
++        String[] p=a766Bound(s,r);
++        String encoded=java.util.Base64.getEncoder().encodeToString(payload.getBytes(java.nio.charset.StandardCharsets.UTF_8));
++        String reply=a766Reply(p,r.get("sha"),",\"phase\":\""+phase+"\",\"payload\":\""+encoded+"\"",null);
++        jedi501Require(reply.length()<=2048,"1437-length");
++        a766Once(p[3],file,reply);
++        return reply;
++    }
++    private static void dispatch1437(obj_id s,java.util.Map<String,String> r,String phase) throws Exception {
++        String[] p=a766Bound(s,r);
++        boolean fish="fishing617".equals(p[2]);
++        jedi501Require(Thread.holdsLock(a766Runs)&&a766Runs.get(s.toString())==r
++            && (fish?"W7".equals(p[1]):"W8".equals(p[1])&&"beast718".equals(p[2]))
++            && !hasObjVar(s,"npe.skippingTutorial")&&!isIdValid(getGroupObject(s))
++            && pvpGetAlignedFaction(s)==0 && pvpGetType(s)==PVPTYPE_NEUTRAL
++            && !isIdValid(getLocation(s).cell)&&!isDead(s)&&!isIncapacitated(s),"1437-scope");
++        if("start".equals(phase)){
++            for(java.util.Map<String,String> other:a766Runs.values())
++                jedi501Require(other==r||!p[2].equals(other.get("1437")),"1437-busy");
++            jedi501Require(r.putIfAbsent("1437",p[2])==null,"1437-repeat");
++        }
++        jedi501Require(p[2].equals(r.get("1437")),"1437-owner");
++        if("await1437".equals(phase)){
++            if(!a766Arm(s,r,"cast")){a766Queue(s,r,phase,.25f);return;}
++            phase=fish?"taken":"after";
++        }
++        String ready;
++        if(fish){
++            jedi501Require("corellia".equals(getCurrentSceneName()),"617-bank");
++            if("taken".equals(phase)){
++                jedi501Require(r.containsKey("arm")&&r.remove("bound617")!=null,"617-unbound");
++                java.util.Map<String,String> m=minigame.qa1368Take(s,r.get("sha"));
++                jedi501Require(m!=null&&p[3].equals(m.get("subject"))&&r.get("sha").equals(m.get("sha"))
++                    &&p[10].equals(m.get("expires"))&&r.get("first617").equals(m.get("cast")),"617-owner");
++                StringBuilder text=new StringBuilder();
++                for(java.util.Map.Entry<String,String> e:new java.util.TreeMap<>(m).entrySet()){
++                    jedi501Require(e.getKey().matches("[a-zA-Z0-9_]+")&&e.getValue()!=null
++                        &&e.getValue().matches("[ -~]*"),"617-wire");
++                    if(text.length()>0)text.append('\n');
++                    text.append(e.getKey()).append('=').append(e.getValue());
++                }
++                evidence1437(s,r,"cast.json",phase,text.toString());
++                a766Close(s,r,null);return;
++            }
++            int id=utils.getIntScriptVar(s,"fishing.castId");
++            if("start".equals(phase)){
++                jedi501Require(id==0&&!utils.hasScriptVar(s,minigame.SCRIPTVAR_STATUS),"617-stale");
++                r.put("first617","1");
++            }else jedi501Require("watch617".equals(phase),"617-phase");
++            if(id==0){a766Queue(s,r,"watch617",.2f);return;}
++            obj_id pole=getObjectInSlot(s,"hold_r");
++            jedi501Require(id==1&&isIdValid(pole)&&minigame.qa1368Bind(s,pole,minigame.getBait(pole),
++                r.get("sha"),Long.parseLong(p[10])),"617-cast");
++            r.put("bound617","1");
++            ready=evidence1437(s,r,"setup.json","bound","bait="+minigame.getBait(pole)+"\ncast="+id
++                +"\nexpires="+p[10]+"\npole="+pole+"\nsha="+r.get("sha")+"\nsubject="+p[3]);
++        }else{
++            location q=("start".equals(phase)||"create".equals(phase))?site1437(s,r):null;
++            if("released".equals(phase) && exists(obj_id.getObjId(Long.parseLong(r.get("target718"))))){
++                a766Queue(s,r,phase,1);return;
++            }
++            String data=phase718(s,r,phase,q);
++            if("start".equals(phase)){a766Queue(s,r,"teach",1);return;}
++            if("teach".equals(phase)){a766Queue(s,r,"create",1);return;}
++            if("create".equals(phase)){evidence1437(s,r,"read.1.json","created",data);a766Queue(s,r,"prior",1);return;}
++            if("after".equals(phase)){evidence1437(s,r,"read.2.json",phase,data);a766Queue(s,r,"store",1);return;}
++            if("store".equals(phase)){a766Queue(s,r,"device",1);return;}
++            if("device".equals(phase)){a766Queue(s,r,"released",1);return;}
++            if("released".equals(phase)){evidence1437(s,r,"cast.json",phase,data);a766Close(s,r,null);return;}
++            jedi501Require("prior".equals(phase),"718-phase");
++            ready=evidence1437(s,r,"setup.json",phase,data);
++        }
++        r.put("ready",ready);r.put("channel","cast");
++        a766Queue(s,r,"await1437",.25f);
++    }

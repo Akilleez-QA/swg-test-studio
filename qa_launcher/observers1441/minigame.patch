@@ -1,0 +1,167 @@
+--- a/sku.0/sys.server/compiled/game/script/library/minigame.java
++++ b/sku.0/sys.server/compiled/game/script/library/minigame.java
+@@ -1355,7 +1355,9 @@
+             sendSystemMessage(target, new string_id(STF_FISH, "inventory_full"));
+             return null;
+         }
+-        dictionary row = getFishData(target, castLoc);
++        java.util.Map<String,String> observer=qa1368Begin(target,inv);
++        java.util.Set<obj_id> before=qa1368Before(observer,inv);
++        dictionary row = qa1368Select(target, castLoc,observer);
+         if (row == null || row.isEmpty())
+         {
+             createVegetation(target, inv, castLoc);
+@@ -1414,6 +1416,7 @@
+                 }
+             }
+         }
++        qa1368End(observer,target,inv,before,fish,fishName,row);
+         return fish;
+     }
+ 
+@@ -1491,7 +1494,104 @@
+             default: return 0;
+         }
+     }
++    // QA only. No command, durable state, RNG, rearm or player write.
++    private static java.util.Map<String,String> qa1368;
++    private static boolean qa1368Ordinary(obj_id s) throws InterruptedException {
++        return isIdValid(s) && s.isAuthoritative() && isPlayer(s) && isPlayerActive(s)
++            && isPlayerConnected(s) && !isGod(s) && !isUsingAdminLogin(s) && getGodLevel(s)==0
++            && !isIdValid(getMountId(s)) && isInWorldCell(s) && !isDead(s) && !isIncapacitated(s)
++            && "corellia".equals(getCurrentSceneName()) && "corellia".equals(getLocation(s).area);
++    }
++    private static boolean qa1368Equipment(obj_id s,obj_id pole,obj_id bait) throws InterruptedException {
++        return isIdValid(pole) && isIdValid(bait) && pole.equals(getObjectInSlot(s,"hold_r"))
++            && pole.equals(utils.getObjIdScriptVar(s,SCRIPTVAR_POLE))
++            && "object/tangible/fishing/fishing_pole.iff".equals(getTemplateName(pole))
++            && bait.equals(getBait(pole)) && pole.equals(getContainedBy(bait))
++            && isSyntheticBait(bait) && hasObjVar(bait,VAR_FISHING_BAIT_STATUS);
++    }
++    // Only called once by the signed disposable host on the player's thread.
++    public static synchronized boolean qa1368Bind(obj_id s,obj_id pole,obj_id bait,String requestSha,long expiresMs) {
++        try {
++            if(qa1368!=null || requestSha==null || !requestSha.matches("[0-9a-f]{64}") || requestSha.matches("0{64}")
++                || System.currentTimeMillis()>=expiresMs || !s.equals(getSelf()) || !qa1368Ordinary(s)
++                || !qa1368Equipment(s,pole,bait) || getIntObjVar(bait,VAR_FISHING_BAIT_STATUS)!=BS_FRESH
++                || utils.getIntScriptVar(s,SCRIPTVAR_STATUS)!=FS_CAST || !utils.hasScriptVar(s,SCRIPTVAR_CAST_ID)
++                || bonus_everything.is2011(s))return false;
++            java.util.Map<String,String> t=new java.util.HashMap<>();
++            t.put("subject",s.toString());t.put("sha",requestSha);t.put("expires",Long.toString(expiresMs));
++            t.put("pole",pole.toString());t.put("bait",bait.toString());t.put("cast",Integer.toString(utils.getIntScriptVar(s,SCRIPTVAR_CAST_ID)));t.put("stage","armed");
++            qa1368=t;return true;
++        }catch(Exception unavailable){return false;}
++    }
++    private static java.util.Set<obj_id> qa1368Items(obj_id inv) throws InterruptedException {
++        obj_id[] contents=getContents(inv);
++        if(contents==null)return null;
++        java.util.Set<obj_id> ids=new java.util.HashSet<>();
++        for(obj_id o:contents)if(!isIdValid(o) || !inv.equals(getContainedBy(o)) || !ids.add(o))return null;
++        return ids;
++    }
++    private static synchronized java.util.Map<String,String> qa1368Begin(obj_id s,obj_id inv) {
++        try {
++            java.util.Map<String,String> t=qa1368;
++            if(t==null || !"armed".equals(t.get("stage")) || !s.toString().equals(t.get("subject")))return null;
++            t.put("stage","unverified");
++            if(System.currentTimeMillis()>=Long.parseLong(t.get("expires")) || !qa1368Ordinary(s)
++                || utils.getIntScriptVar(s,SCRIPTVAR_STATUS)!=FS_CAUGHT || !utils.hasScriptVar(s,SCRIPTVAR_CAST_ID) || !t.get("cast").equals(Integer.toString(utils.getIntScriptVar(s,SCRIPTVAR_CAST_ID))))return null;
++            obj_id marker=utils.getObjIdScriptVar(s,SCRIPTVAR_MARKER);
++            obj_id pole=utils.getObjIdScriptVar(s,SCRIPTVAR_POLE),bait=getBait(pole);
++            if(!isIdValid(marker) || !marker.equals(getSelf()) || !hasScript(marker,"fishing.bobber")
++                || utils.hasScriptVar(marker,"fishing.retrieveUntil") || !qa1368Equipment(s,pole,bait)
++                || !pole.toString().equals(t.get("pole")) || !bait.toString().equals(t.get("bait")))return null;
++            t.put("status",Integer.toString(getIntObjVar(bait,VAR_FISHING_BAIT_STATUS)));
++            t.put("marker",marker.toString());t.put("inventory",inv.toString());
++            t.put("stage","selection");return t;
++        }catch(Exception unavailable){return null;}
++    }
++    private static java.util.Set<obj_id> qa1368Before(java.util.Map<String,String> t,obj_id inv) {
++        try{return t==null?null:qa1368Items(inv);}catch(Exception unavailable){return null;}
++    }
++    private static synchronized void qa1368End(java.util.Map<String,String> t,obj_id s,obj_id inv,
++        java.util.Set<obj_id> prior,obj_id fish,String fishName,dictionary row) {
++        if(t==null || t!=qa1368)return;
++        try {
++            t.put("returned",fishName);
++            if(prior==null || !qa1368Ordinary(s) || !inv.equals(utils.getInventoryContainer(s))
++                || !inv.equals(getContainedBy(fish)) || prior.contains(fish) || !getSelf().toString().equals(t.get("marker"))
++                || !utils.hasScriptVar(s,SCRIPTVAR_CAST_ID) || !t.get("cast").equals(Integer.toString(utils.getIntScriptVar(s,SCRIPTVAR_CAST_ID))))return;
++            java.util.Set<obj_id> after=qa1368Items(inv);
++            if(after==null || !after.remove(fish) || !prior.equals(after))return;
++            String path=getTemplateName(fish);
++            if(path==null || path.isEmpty())return;
++            t.put("item",fish.toString());t.put("template",path);t.put("stage","delivered");
++            if(!"false".equals(t.get("event")) || !"false".equals(t.get("eventConverted"))
++                || !"1".equals(t.get("status")) || !"30".equals(t.get("percent"))
++                || !fishName.equals(t.get("selected")) || fishName.startsWith("col_")
++                || !fishName.endsWith("_corellia") || !fishName.equals(row.getString(COL_NAME))
++                || !path.equals(row.getString("template")) || !hasObjVar(fish,VAR_FISH_NAME)
++                || !fishName.equals(getStringObjVar(fish,VAR_FISH_NAME)))return;
++            int base=Integer.parseInt(t.get("tableChance"));
++            if(base<1 || base>100 || (base<=ROLL_FISH_OR_JUNK && !t.get("original").startsWith("col_"))
++                || !t.get("original").equals(t.get("raw")) || !"corellia".equals(getCurrentSceneName()))return;
++            int roll=Integer.parseInt(t.get("roll"));
++            if(roll>=1 && roll<=30 && System.currentTimeMillis()<Long.parseLong(t.get("expires")))
++                t.put("stage","converted-delivered");
++        }catch(Exception unavailable){ /* partial evidence only */ }
++    }
++    public static synchronized java.util.Map<String,String> qa1368Take(obj_id s,String requestSha) {
++        try{
++            if(qa1368==null || !s.equals(getSelf()) || !s.toString().equals(qa1368.get("subject"))
++                || !qa1368.get("sha").equals(requestSha))return null;
++            java.util.Map<String,String> t=qa1368;qa1368=null;
++            if(!qa1368Ordinary(s) || System.currentTimeMillis()>=Long.parseLong(t.get("expires")))return null;
++            return new java.util.HashMap<>(t);
++        }catch(Exception unavailable){return null;}
++    }
++
+     public static dictionary getFishData(obj_id target, location castLoc) throws InterruptedException
++    {
++        return qa1368Select(target,castLoc,null);
++    }
++    private static dictionary qa1368Select(obj_id target,location castLoc,java.util.Map<String,String> trace) throws InterruptedException
+     {
+         if (!isIdValid(target))
+         {
+@@ -1525,10 +1625,17 @@
+         {
+             name = "fish_generic";
+         }
++        if(trace!=null){
++            trace.put("tableChance",Integer.toString(tableChance));trace.put("table",fishLootTable);
++            trace.put("baseIndex",Integer.toString(idx));trace.put("original",name);trace.put("raw",names[idx]);
++        }
+         if (tableChance > ROLL_FISH_OR_JUNK || name.startsWith("col_"))
+         {
+             boolean eventActive = bonus_everything.is2011(target);
+             int baitPercent = syntheticBaitConversionPercent(target);
++            if(trace!=null){
++                trace.put("event",Boolean.toString(eventActive));trace.put("percent",Integer.toString(baitPercent));
++            }
+             if (!eventActive && baitPercent == 0)
+             {
+                 return dataTableGetRow(fishLootTable, name);
+@@ -1551,10 +1658,20 @@
+                 double p = (ROLL_FISH_OR_JUNK / 100.0) * real.size() / rows.length;
+                 double boosted = eventActive ? bonus_everything.boostChance(p, "bonusEverythingRealFishMultiplier") : p;
+                 boolean eventConverted = boosted > p && (boosted >= 1 || Math.random() * (1 - p) < boosted - p);
+-                if (!real.isEmpty() && (eventConverted || (baitPercent > 0 && rand(1, 100) <= baitPercent)))
++                int actualRoll=0;
++                if(trace!=null)trace.put("eventConverted",Boolean.toString(eventConverted));
++                if (!real.isEmpty() && (eventConverted || (baitPercent > 0 && (actualRoll=rand(1, 100)) <= baitPercent)))
+                 {
+-                    return dataTableGetRow(table, real.get(rand(0, real.size() - 1)));
++                    int pick=rand(0, real.size() - 1);
++                    String selected=real.get(pick);
++                    if(trace!=null){
++                        if(actualRoll!=0)trace.put("roll",Integer.toString(actualRoll));
++                        trace.put("weightedIndex",Integer.toString(pick));trace.put("pool",Integer.toString(real.size()));
++                        trace.put("selected",selected);trace.put("fishTable",table);
++                    }
++                    return dataTableGetRow(table, selected);
+                 }
++                if(trace!=null && actualRoll!=0)trace.put("roll",Integer.toString(actualRoll));
+             }
+         }
+         return dataTableGetRow(fishLootTable, name);
