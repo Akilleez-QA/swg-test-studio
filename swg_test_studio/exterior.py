@@ -3,6 +3,7 @@ import base64
 import hashlib
 import json
 import math
+import re
 import time
 from dataclasses import asdict, dataclass, replace
 from pathlib import Path
@@ -50,6 +51,50 @@ class Point:
 
 
 @dataclass(frozen=True)
+class Clearance:
+    # Center followed by eight perimeter samples starting at +X, toward +Z.
+    heights: tuple
+    max_radial_grade: float | None
+    static_hits: tuple
+    nearby_overlaps: int
+    unresolved: int
+    actor_radius: float | None
+    posture: int | None
+    moving_speed: float | None
+
+    @property
+    def stopped(self):
+        return False if self.moving_speed is not None else None
+
+    @property
+    def loaded_coverage(self):
+        return None  # No buildout or dynamic-world residency proof in this API.
+
+
+def _clearance(extra, point, center, collision):
+    version, heights, hits, nearby, actor = extra
+    require(version == 'F2' and re.fullmatch('[01]{5}', hits))
+    static = tuple(c == '1' for c in hits)
+    require(static[0] == collision)
+    values = tuple(None if h == '-' else float(h) for h in heights.split(','))
+    require(len(values) == 9 and values[0] == center and
+            all(h is None or math.isfinite(h) and h != 0 for h in values))
+    grade = None
+    if None not in values:
+        grade = max(abs(h-center) for h in values[1:])/point.radius
+        require(math.isfinite(grade))
+    count, unresolved = (int(token(v, r'[0-9]{1,9}')) for v in nearby.split(','))
+    radius = posture = moving = None
+    if actor != '-':
+        radius, posture, moving = actor.split(',')
+        radius = None if radius == '-' else float(radius)
+        posture = None if posture == '-' else int(token(posture, r'[0-9]{1,4}'))
+        moving = None if moving == '-' else float(moving)
+        require(all(v is None or math.isfinite(v) and v > 0 for v in (radius, moving)))
+    return Clearance(values, grade, static, count, unresolved, radius, posture, moving)
+
+
+@dataclass(frozen=True)
 class Field:
     point: Point
     height: float | None
@@ -60,6 +105,7 @@ class Field:
     worker: Route
     started_ms: int
     receipt: str
+    clearance: Clearance | None = None
 
 
 @dataclass(frozen=True)
@@ -83,15 +129,20 @@ def _commit(value):
 
 
 def _facts(point, worker, raw, receipt, expiry):
-    start, ground, hit, wet, los, names = raw.decode('ascii').split(':')
+    start, ground, hit, wet, los, names, *extra = raw.decode('ascii').split(':')
     require(0 < int(token(start, r'[1-9][0-9]{0,13}')) < expiry*1000)
     height = None if ground == '-' else float(ground)
     require(height is None or (math.isfinite(height) and height != 0))
     require(hit in ('true', 'false') and wet in ('true', 'false') and los in ('true', 'false', '-'))
     regions = None if names == '-' else tuple(base64.b64decode(n, validate=True).decode() for n in names.split(','))
     require(regions is None or all(regions))
+    clearance = _clearance(extra, point, height, hit == 'true') if extra else None
+    if clearance is None:
+        los = '-'  # Older helpers did not validate the sight endpoints.
+    elif los != '-':
+        require(height is not None and clearance.actor_radius is not None)
     return Field(point, height, hit == 'true', wet == 'true', None if los == '-' else los == 'true',
-                 regions, worker, int(start), receipt)
+                 regions, worker, int(start), receipt, clearance)
 
 
 class Exterior:
@@ -186,7 +237,10 @@ class Exterior:
             after = self.workers()
             require(route(after, sample.scene) == source and route(after, point.scene) == dest and current())
             field = _facts(point, worker, result, receipt, grant.expires)
-            require((field.sight is None) == (sample.scene != point.scene))
+            if point.scene != sample.scene:
+                require(field.sight is None and (field.clearance is None or
+                        (field.clearance.actor_radius, field.clearance.posture,
+                         field.clearance.moving_speed) == (None, None, None)))
             if point.scene == sample.scene:
                 require(field.started_ms == sample.started_ms)
             return field
@@ -200,7 +254,8 @@ class Exterior:
         sample = self._sample(self.actor.scene)
         point = Point(sample.scene, *sample.position, radius)
         field = self._send(sample, point, 'survey')
-        require(not field.water and self.safe(sample, field, 'origin') is True)
+        self._check(field)
+        require(self.safe(sample, field, 'origin') is True)
         return Origin(self.actor, sample, field, self.galaxy)
 
     def move(self, origin, destination):
@@ -211,12 +266,22 @@ class Exterior:
     def restore(self, origin, current_scene):
         return self._warp(self._sample(current_scene, origin), origin, origin.field.point, 'return')
 
+    @staticmethod
+    def _check(field):
+        data = field.clearance
+        require(data is not None and not field.collision and not field.water and
+                not any(data.static_hits) and data.nearby_overlaps == 0 and
+                data.posture in (None, 0) and data.moving_speed is None)
+        # The operator must independently resolve unknowns including residency,
+        # motion, travel bounds, upright dimensions and any unresolved objects.
+
     def _warp(self, sample, origin, point, purpose):
         require(type(point) is Point and type(origin) is Origin)
         require(origin.field.point.xyz == origin.measured.position and
                 origin.field.point.scene == origin.measured.scene == origin.actor.scene)
         field = self._send(sample, point, 'survey')
-        require(not field.collision and not field.water and self.safe(sample, field, purpose) is True)
+        self._check(field)
+        require(self.safe(sample, field, purpose) is True)
         return self._send(sample, point, purpose, origin, field)
 
     def confirm(self, request):

@@ -64,13 +64,18 @@ class ExteriorChecks(unittest.TestCase):
         if fields[3] == 'survey':
             sight = 'true' if fields[13] == fields[18] else '-'
             region = base64.b64encode(b'outside').decode()
-            result = f'123:-:{str(self.hit).lower()}:{str(self.wet).lower()}:{sight}:{region}'
+            actor = '.2,0,-' if sight == 'true' else '-'
+            result = (f'123:2:{str(self.hit).lower()}:{str(self.wet).lower()}:{sight}:{region}'
+                      f':F2:2,2,2,2,2,2,2,2,2:{int(self.hit)}0000:0,0:{actor}')
         return f'EX1:{hashlib.sha256(raw).hexdigest()}:{result}'.encode()
 
     def test_separate_measurement_and_restoration(self):
         origin = self.app.capture(.25)
         self.assertEqual(origin.field.regions, ('outside',))
-        self.assertIsNone(origin.field.height)
+        self.assertEqual(origin.field.height,2)
+        self.assertEqual(origin.field.clearance.max_radial_grade,0)
+        self.assertIsNone(origin.field.clearance.stopped)
+        self.assertIsNone(origin.field.clearance.loaded_coverage)
         self.assertTrue(origin.field.sight)
         outbound = self.app.move(origin, self.dest)
         self.assertEqual(self.sent, [(1,'survey'), (2,'survey'), (1,'outbound')])
@@ -109,3 +114,23 @@ class ExteriorChecks(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.app.move(origin, self.dest)
         self.assertTrue(all(kind == 'survey' for _,kind in self.sent))
+
+    def test_clearance(self):
+        def parse(data):
+            return ex._facts(self.dest, cc.route(self.rows,'second'),data,b'proof',200)
+        legacy = parse(b'123:-:false:false:true:-')
+        self.assertIsNone(legacy.sight)
+        self.assertIsNone(legacy.clearance)
+        raw = b'123:3:false:false:-:-:F2:3,3.25,3,3,3,3,3,3,3:00010:1,2:.5,0,1'
+        f = parse(raw)
+        self.assertEqual(f.clearance.max_radial_grade,1)
+        self.assertEqual(f.clearance.nearby_overlaps,1)
+        self.assertFalse(f.clearance.stopped)
+        self.assertIsNone(f.regions)
+        with self.assertRaises(ValueError):
+            self.app._check(f)
+        self.assertIsNone(parse(raw.replace(b'3.25', b'-')).clearance.max_radial_grade)
+        for bad in [raw.replace(b'3.25', b'0'), raw.replace(b'00010', b'10010'),
+                    raw.replace(b'3.25', b'nan')]:
+            with self.assertRaises(ValueError):
+                parse(bad)

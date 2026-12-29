@@ -1313,3 +1313,43 @@ in exclusive control because the wire carries no grant ID. Abort the
 signal or call `travel.stop()` on loss of authority, interrupted submission
 or closure. No second receiver or elapsed scene-loading cutoff is used.
 Same-scene transforms and heading changes need their own event evidence.
+
+#### Destination-local clearance measurements
+
+Pair the F2 exterior helper with the matching Python adapter. The original
+registered character helper and its observation contract stay unchanged.
+Earlier six-field survey responses have no verified clearance or sight
+and cannot authorize movement with this adapter.
+
+`measure(scene, point).clearance` reports these facts on the addressed
+scene worker. For the source, measure at the occupied position before
+departure. For the destination, repeat after arrival with the local actor.
+
+* `heights` contains the center and eight evenly spaced perimeter samples
+  starting along positive X toward positive Z. Each known value requires
+  a nonzero finite height and an exact same-scene, world-cell hit with
+  matching XYZ from the terrain and clear-sphere query. Equal search and
+  object radii prevent lateral relocation. Missing or shifted hits stay
+  unknown. `max_radial_grade` is the largest absolute center-to-edge rise
+  divided by requested radius, available only for nine resolved points.
+  Water includes the enclosing rectangle and resolved ground samples.
+* `static_hits` contains the original center sphere and four enclosing
+  spheres covering a cylinder of radius r and height 4r above the requested
+  point. The bound is conservative. Require the operator to establish
+  that the requested dimensions cover the actual upright actor.
+* `nearby_overlaps` counts locally observed object and creature candidates
+  within 6r whose position and collision radius intersect that cylinder.
+  The exact attached actor at the sampled point is excluded. Other objects
+  remain included. `unresolved` counts uncertain candidates and unavailable
+  range queries. These aggregates cannot classify every object's mobility,
+  prove dynamic clearance or exclude traffic beyond the local sample.
+* `actor_radius`, `posture` and positive `moving_speed` describe the local
+  attached actor only. Zero velocity also occurs without a controller, so
+  `stopped` is false for measured movement and otherwise unknown. Full body
+  extents, controller presence and complete buildout residency
+  (`loaded_coverage`) require independent evidence. Height queries may
+  load chunks. They cannot establish prior coverage.
+* Local sight requires an attached authorized source, matching scene,
+  exterior endpoints and resolved ground at both horizontal locations.
+  It reports the stock ray to the requested XYZ. Null regions and missing
+  sight stay unknown. No clearance field alone grants permission to move.

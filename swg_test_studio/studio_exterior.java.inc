@@ -131,18 +131,90 @@ public class studio_exterior extends base_script {
         return p;
     }
 
+    // Equal corral and object radii leave exactly zero lateral search.
+    // A result requires successful terrain lookup and a clear static sphere.
+    private static String ground(location q, float radius) throws Exception {
+        float h=getHeightAtLocation(q.x,q.z);
+        if(!Float.isFinite(h) || h==0) return "-";
+        location hit=getValidLocation(q,radius,q,radius);
+        if(hit==null || !q.area.equals(hit.area) || isIdValid(hit.cell) || hit.x!=q.x || hit.z!=q.z || hit.y!=h) return "-";
+        return Float.toString(h);
+    }
+
+    // Only aggregate local candidates. Missing bounds or missing residency
+    // never turn an empty range query into a claim of complete coverage.
+    private static String nearby(location at,float r,obj_id viewer) throws Exception {
+        float range=6*r;
+        obj_id[] objects=getObjectsInRange(at,range), creatures=getCreaturesInRange(at,range);
+        Set<Long> ids=new HashSet<>();
+        int overlaps=0, uncertain=0;
+        for(obj_id[] group:new obj_id[][]{objects,creatures}) {
+            if(group==null){ uncertain++; continue; }
+            for(obj_id other:group) {
+                if(!isIdValid(other)){ uncertain++; continue; }
+                if(!ids.add(other.getValue())) continue;
+                if(!other.isLoaded() || !other.isInitialized() || other.isBeingDestroyed() ||
+                        !isInWorld(other)){ uncertain++; continue; }
+                location pos=getLocation(other);
+                if(pos==null || !at.area.equals(pos.area) || isIdValid(pos.cell) ||
+                        !Float.isFinite(pos.x) || !Float.isFinite(pos.y) || !Float.isFinite(pos.z)){
+                    uncertain++; continue;
+                }
+                if(viewer!=null && other.getValue()==viewer.getValue() &&
+                        pos.x==at.x && pos.y==at.y && pos.z==at.z) continue;
+                float size=getObjectCollisionRadius(other);
+                if(!Float.isFinite(size) || size<=0){ uncertain++; continue; }
+                double dy=Math.max(0,Math.max(at.y-pos.y,pos.y-(at.y+4*r)));
+                if(Math.hypot(Math.hypot(pos.x-at.x,pos.z-at.z),dy)<=r+size) overlaps++;
+            }
+        }
+        return overlaps+","+uncertain;
+    }
+
     private static String survey(location at, float radius, obj_id viewer, long start) throws Exception {
-        float h=getHeightAtLocation(at.x,at.z);
-        boolean collision=getCollidesWithObject(at,radius);
+        require(Float.isFinite(radius*6) && Float.isFinite(at.y+4*radius));
+        StringJoiner heights=new StringJoiner(",");
+        String center=ground(at,radius);
+        heights.add(center);
         boolean water=isWaterInRect(at.x-radius,at.z-radius,at.x+radius,at.z+radius);
+        if(!center.equals("-")) water |= isBelowWater(new location(at.x,Float.parseFloat(center),at.z,at.area));
+        for(int i=0;i<8;i++) {
+            double angle=i*Math.PI/4;
+            float x=at.x+(float)Math.cos(angle)*radius, z=at.z+(float)Math.sin(angle)*radius;
+            require(Float.isFinite(x) && Float.isFinite(z));
+            String h=x==at.x && z==at.z ? "-" : ground(new location(x,at.y,z,at.area),radius);
+            heights.add(h);
+            if(!h.equals("-")) water |= isBelowWater(new location(x,Float.parseFloat(h),z,at.area));
+        }
+        // Keep the original center sphere. Four circumscribed spheres
+        // additionally cover a cylinder of radius r and height 4r.
+        StringBuilder hits=new StringBuilder();
+        for(int i=0;i<=4;i++){
+            location probe=new location(at.x,i==0 ? at.y : at.y+(i-.5f)*radius,at.z,at.area);
+            float bound=i==0 ? radius : Math.nextUp((float)(Math.sqrt(1.25)*radius));
+            hits.append(getCollidesWithObject(probe,bound) ? "1" : "0");
+        }
         region[] regions=getRegionsAtPoint(at);
         StringJoiner names=new StringJoiner(",");
         if(regions!=null) for(region r:regions)
             names.add(Base64.getEncoder().encodeToString(r.getName().getBytes(UTF_8)));
         String encoded=names.toString();
         require(encoded.length()<4096);
-        return start+":"+(Float.isFinite(h) && h!=0 ? Float.toString(h) : "-")+":"+collision+":"+water+
-            ":"+(viewer==null ? "-" : Boolean.toString(canSee(viewer,at)))+":"+(encoded.isEmpty() ? "-" : encoded);
+        String sight="-", actor="-";
+        if(viewer!=null){
+            float size=getObjectCollisionRadius(viewer), speed=getMovementSpeed(viewer);
+            int posture=getPosture(viewer);
+            location from=getLocation(viewer);
+            require(at.area.equals(from.area) && !isIdValid(from.cell) && !isIdValid(at.cell));
+            if(Float.isFinite(size) && size>0 && !center.equals("-") && !ground(from,size).equals("-"))
+                sight=Boolean.toString(canSee(viewer,at));
+            actor=(Float.isFinite(size)&&size>0 ? Float.toString(size) : "-")+","+
+                  (posture<0 ? "-" : Integer.toString(posture))+","+
+                  (Float.isFinite(speed)&&speed>0 ? Float.toString(speed) : "-");
+        }
+        return start+":"+center+":"+(hits.charAt(0)=='1')+":"+water+":"+sight+":"+
+                (encoded.isEmpty() ? "-" : encoded)+":F2:"+heights+":"+hits+":"+
+                nearby(at,radius,viewer)+":"+actor;
     }
 
     private static long check(String[] x) throws Exception {
@@ -183,7 +255,7 @@ public class studio_exterior extends base_script {
                 return reply+facts;
             }
             obj_id p=source(x);
-            require(!isDead(p) && !isIncapacitated(p) && getState(p,STATE_COMBAT)==0 &&
+            require(getPosture(p)==POSTURE_UPRIGHT && !isDead(p) && !isIncapacitated(p) && getState(p,STATE_COMBAT)==0 &&
                     getState(p,STATE_SWIMMING)==0 && getState(p,STATE_RIDING_MOUNT)==0 &&
                     !isIdValid(getMountId(p)) && getMovementSpeed(p)==0 && x[24].matches("[a-f0-9]{64}"));
             if(x[3].equals("heading")) {
