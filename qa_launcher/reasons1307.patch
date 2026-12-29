@@ -1,0 +1,88 @@
+--- a/operator/fresh_exchange.py
++++ b/operator/fresh_exchange.py
+@@ -872,4 +872,8 @@
+             reason = r["reason"] if known else "unknown"
+             self.hold = phase + "-hold-" + reason
++            if phase=="setup" and self._ticket["recipe"]=="medic403":
++                # A766 has no internal phase on this wire. Do not infer it from the label.
++                allowed=reason in _M403_HOLDS or reason.startswith("ordinary-") and reason in _REASONS
++                self.setup_stop=dict(phase=phase,internal_phase="unknown",reason=reason if allowed else "unknown")
+         else:
+             self.hold = None
+--- a/operator/fresh_operator.py
++++ b/operator/fresh_operator.py
+@@ -328,4 +328,6 @@
+                     if j["recipe"]=="medic407" else ("request_sha","setup_sha","cast_sha","bonus_sha"))
+             result["receipts"]={k:getattr(exchange,k,None) for k in fields}
++            if j["recipe"]=="medic403" and getattr(exchange,"setup_stop",None) and exchange.setup_sha:
++                result["setup_stop"]=dict(exchange.setup_stop)
+             hold=getattr(exchange,"hold",None)
+             if hold:
+--- a/draft1040/smuggler_exchange1041.py
++++ b/draft1040/smuggler_exchange1041.py
+@@ -12,4 +12,14 @@
+ from smuggler_hits1040 import join
+
++_SETUP_HOLDS=frozenset("""
++ordinary-authority ordinary-inactive ordinary-privilege ordinary-world ordinary-state
++ordinary-attached ordinary-conflict ordinary-busy ordinary-posture ordinary-combat
++ordinary-condition ordinary-immunity ordinary m908-gear site site-slope cache-ground
++private size short changed unavailable
++""".split()) | frozenset("sm-"+k for k in """
++ability arrival area blocked boxes clean clear conflict eligible equip focus fresh ids
++immunity isolation level missing modifiers object other pair points pool pose prior
++range ranks resources road room root row scope site slope start sword training view wild
++""".split())
+ SETUP="sm_precision_strike"
+ SETUP_CRC=0x3ccac966
+@@ -113,5 +123,9 @@
+             require(set(r)==head|{"reason"} and type(r["reason"]) is str and
+                     re.fullmatch("[a-z0-9-]{1,48}",r["reason"]),"hold-shape")
+-            return dict(measured=False,issue=stage+"-hold")
++            result=dict(measured=False,issue=stage+"-hold")
++            if stage=="setup":
++                reason=r["reason"]
++                result["setup_stop"]=dict(phase=stage,reason=reason if reason in _SETUP_HOLDS else "unknown")
++            return result
+         require(set(r)==head|set(EXTRA[stage].split()) and r["status"]=="ready","receipt-shape")
+         self._last=r["observed_ms"]
+--- a/draft1040/smuggler_operator1041.py
++++ b/draft1040/smuggler_operator1041.py
+@@ -103,4 +103,6 @@
+             out["receipts"][name]=sha256(raw).hexdigest()
+             if reply.get("issue")==name+"-hold":
++                if name=="setup":
++                    out["setup_stop"]=reply["setup_stop"]
+                 out["issue"]=reply["issue"]
+                 return None
+--- /dev/null
++++ b/test_reasons1307.py
+@@ -0,0 +1,28 @@
++import unittest,json
++import fresh_exchange as x
++from test_smuggler_exchange1041 import Trace,wrap
++class Stops(unittest.TestCase):
++ def test_smuggler(self):
++    for reason in ('sm-area','m908-gear','sm-slope','site','cache-ground','not-approved'):
++        t=Trace()
++        raw=wrap(dict(t.head,observed_ms=t.t+1,status='hold',reason=reason))
++        row=t.x.accept('setup',raw,t.t+2,used=t.args['permit'])
++        self.assertEqual(row['setup_stop'],dict(phase='setup',reason=reason if reason!='not-approved' else 'unknown'))
++        self.assertNotIn('not-approved',str(row))
++        self.assertRaises(ValueError,t.x.accept,'setup',raw,t.t+2,used=t.args['permit'])
++    t=Trace()
++    self.assertRaises(ValueError,t.x.accept,'setup',raw,t.t+2,used=None)
++ def test_medic(self):
++    for reason in ('m403-weapon-right','site-slope','not-approved','sm-area'):
++        t=object.__new__(x.Exchange)
++        t._ticket=dict(recipe='medic403',attempt='a',generation='g')
++        t._actor,t._nonce,t.request_sha='b','c','d'
++        t._start=x._ms()-10
++        t._end=t._start+60000
++        raw=json.dumps(dict(t._ticket,actor='b',nonce='c',request_sha='d',observed_ms=t._start,status='hold',reason=reason))
++        t._call=lambda *a:(raw,False)
++        self.assertRaises(ValueError,t._await,'setup',0)
++        self.assertFalse(hasattr(t,'setup_stop'))
++        t._call=lambda *a:(raw,True)
++        t._await('setup',0)
++        self.assertEqual(t.setup_stop,dict(phase='setup',internal_phase='unknown',reason=reason if reason in x._M403_HOLDS else 'unknown'))
