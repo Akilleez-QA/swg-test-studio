@@ -905,46 +905,71 @@
     }
     // Indexed physical candidates and effective collision are independent.
     // An arbitrary marker is insufficient. Preserve live, distinct local sources.
-    private static void m1323Space(obj_id s,location q,boolean before) throws Exception {
+    // U1362. A second sphere encloses the entire first query, not merely an
+    // object's origin. Both queries independently check every physical candidate.
+    private static void m1323Space(obj_id s,java.util.Map<String,String> r,location q,boolean before) throws Exception {
         float size=getObjectCollisionRadius(s);
         jedi501Require(Float.isFinite(size) && size>=0,"market-radius");
         float body=Math.max(.6f,size);
-        obj_id[] near=getObjectsInRange(q,32f);
-        jedi501Require(near!=null,"market-query");
-        java.util.Set<obj_id> seen=new java.util.HashSet<>();
-        boolean indexed=false;
-        for(obj_id o:near){
-            if(s.equals(o))continue;
-            jedi501Require(jedi501Local(o) && o.isInitialized(),"market-unresolved");
-            if(s.equals(getTopMostContainer(o)) || !isInWorldCell(o))continue;
-            location u=getWorldLocation(o);
-            jedi501Require(seen.add(o) && isInWorld(o) && !isIdValid(getContainedBy(o))
-                && u!=null && "tatooine".equals(u.area) && !isIdValid(u.cell)
-                && Float.isFinite(u.x) && Float.isFinite(u.y) && Float.isFinite(u.z),"market-residency");
-            float radius=getObjectCollisionRadius(o);
-            double distance=Math.hypot(u.x-q.x,u.z-q.z);
-            jedi501Require(Float.isFinite(radius) && radius>=0 && distance>body+radius,"market-collision");
-            if(hasObjVar(o,"buildoutObjectId") && distance<=32){
+        String gate=before?"market-site-":"market-arrival-";
+        jedi501Require("tatooine".equals(q.area) && !isIdValid(q.cell) && Float.isFinite(q.y)
+            && Math.hypot(q.x+6142,q.z-1862)<=.12,"market-position");
+        location seam=new location(-6144f,q.y,q.z,q.area);
+        jedi501Require(b825Distance(q,seam)+32d<34.25d,"market-residency");
+        java.util.Set<obj_id> first=null;
+        String pair=null;
+        for(int pass=0;pass<2;pass++){
+            obj_id[] near=pass==0?getObjectsInRange(q,32f):getObjectsInRange(seam,34.25f);
+            jedi501Require(near!=null,"market-query");
+            java.util.Set<obj_id> seen=new java.util.HashSet<>();
+            String west=null,east=null;
+            boolean marked=false;
+            for(obj_id o:near){
+                if(s.equals(o))continue;
+                jedi501Require(jedi501Local(o) && o.isInitialized(),"market-unresolved");
+                if(s.equals(getTopMostContainer(o)) || !isInWorldCell(o))continue;
+                location u=getWorldLocation(o);
+                jedi501Require(seen.add(o) && isInWorld(o) && !isIdValid(getContainedBy(o))
+                    && u!=null && "tatooine".equals(u.area) && !isIdValid(u.cell)
+                    && Float.isFinite(u.x) && Float.isFinite(u.y) && Float.isFinite(u.z),"market-residency");
+                float radius=getObjectCollisionRadius(o);
+                double distance=Math.hypot(u.x-q.x,u.z-q.z);
+                jedi501Require(Float.isFinite(radius) && radius>=0 && distance>body+radius,"market-collision");
+                if(!hasObjVar(o,"buildoutObjectId") || distance>32)continue;
+                obj_var marker=getObjVar(o,"buildoutObjectId");
                 String template=getTemplateName(o);
-                jedi501Require(template!=null && !template.isEmpty(),"market-residency");
+                jedi501Require(marker!=null && marker.getData() instanceof Integer && template!=null && !template.isEmpty(),"market-residency");
                 int source=getIntObjVar(o,"buildoutObjectId");
-                if(!indexed){
-                    obj_id[] local=getObjectsInRange(u,2f);
-                    jedi501Require(local!=null,"market-query");
-                    for(obj_id match:local)if(o.equals(match)){
-                        jedi501Require(!indexed && getIntObjVar(match,"buildoutObjectId")==source
-                            && template.equals(getTemplateName(match)) && b825Distance(getWorldLocation(match),u)==0,
-                            "market-residency");
-                        indexed=true;
-                    }
+                jedi501Require(((Integer)marker.getData()).intValue()==source,"market-residency");
+                marked=true;
+                String measured=o.toString()+"|"+c838XYZ(u)+"|"+radius;
+                if(source==-24147945){
+                    jedi501Require(west==null && u.x==2045.25f-8192f && u.z==1851.63f
+                        && "object/static/structure/tatooine/palette_supply_05.iff".equals(template),gate+"drift");
+                    west=measured;
+                }
+                if(source==-23){
+                    jedi501Require(east==null && u.x==0.290527f-6144f && u.z==1874.23f
+                        && "object/static/structure/general/droid_probedroid_powerdown.iff".equals(template),gate+"drift");
+                    east=measured;
                 }
             }
+            if(pass==0){
+                jedi501Require(!seen.isEmpty(),gate+"empty");
+                jedi501Require(marked,gate+"unmarked");
+                jedi501Require(west!=null && east!=null,gate+"rows");
+                first=seen;
+                pair=west+";"+east;
+            }else{
+                jedi501Require(seen.containsAll(first) && west!=null && east!=null,gate+"nested");
+                jedi501Require(pair.equals(west+";"+east),gate+"drift");
+            }
         }
-        jedi501Require(indexed,before?"market-site-cold":"market-arrival-cold");
         if(before){
             for(float y:new float[]{.7f,1.3f})
                 jedi501Require(!getCollidesWithObject(new location(q.x,q.y+y,q.z,q.area),.65f),"market-sphere");
-        }
+            jedi501Require(r.putIfAbsent("market1362",pair)==null,gate+"drift");
+        }else jedi501Require(pair!=null && pair.equals(r.get("market1362")),gate+"drift");
     }
     private static void m946Market(obj_id s,java.util.Map<String,String> r,String phase) throws Exception {
         m1323Scope(s,r,phase);
@@ -953,7 +978,7 @@
             jedi501Require("setup".equals(label) && !r.containsKey("ready") && !r.containsKey("move"),"market-start");
             location q=m1268Ground(s,-6142f,1862f);
             c838Store(r,"court1323",q);
-            m1323Space(s,q,true);
+            m1323Space(s,r,q,true);
             a766Place(s,r,q);
             return;
         }
@@ -978,7 +1003,7 @@
         }
         jedi501Require(b825Distance(q,m1268Ground(s,-6142f,1862f))<=.12
             && b825Distance(at,m1268Ground(s,at.x,at.z))<=.12,"market-height");
-        m1323Space(s,at,false);
+        m1323Space(s,r,at,false);
         String fields=",\"scene\":\"tatooine\",\"parent\":\"0\""+c838Pose(s)
             +",\"index\":"+(end?1:0)+",\"action\":\""+(end?"done":"survey")
             +"\",\"next_xyz\":null,\"court_xyz\":"+c838XYZ(q);
@@ -3454,7 +3479,10 @@
         int[] reached={0};
         // Only after all axial checks, try midpoints of adjacent 3 m axes.
         for(float[] d:new float[][]{{-3,0},{3,0},{0,-3},{0,3},{-2,0},{2,0},{0,2},{0,-2},
-                {-1.5f,1.5f},{1.5f,1.5f},{-1.5f,-1.5f},{1.5f,-1.5f}}) {
+                {-1.5f,1.5f},{1.5f,1.5f},{-1.5f,-1.5f},{1.5f,-1.5f},{0,3.375f}}) {
+            // Only after occupancy exhaustion. Move the candidate farther from
+            // all five authored cell origins, then apply every normal check.
+            if(d[1]==3.375f && reached[0]!=2)continue;
             float x=t.x+d[0],z=t.z+d[1];
             float y=t.y;
             if(!Float.isFinite(y))continue;

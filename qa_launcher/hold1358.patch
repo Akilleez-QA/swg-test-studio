@@ -1,0 +1,72 @@
+--- a/dearic1335.py
++++ b/dearic1335.py
+@@ -52,4 +52,6 @@
+     return [stamp,raw,consumed]
+
++PUBLIC=set(['dearic-admission', 'dearic-arm', 'dearic-blocked', 'dearic-body', 'dearic-circle', 'dearic-drift', 'dearic-event', 'dearic-footing', 'dearic-ground', 'dearic-height', 'dearic-length', 'dearic-link', 'dearic-local', 'dearic-order', 'dearic-origin', 'dearic-phase', 'dearic-pin', 'dearic-planet', 'dearic-point', 'dearic-pose', 'dearic-query', 'dearic-receipt', 'dearic-return', 'dearic-role', 'dearic-scene', 'dearic-scope', 'dearic-sight', 'dearic-slope', 'dearic-solid', 'dearic-stale', 'dearic-time', 'dearic-track', 'dearic-traffic', 'dearic-transfer', 'dearic-unknown', 'dearic-used', 'dearic-world', 'ordinary-attached', 'ordinary-authority', 'ordinary-busy', 'ordinary-combat', 'ordinary-condition', 'ordinary-conflict', 'ordinary-immunity', 'ordinary-inactive', 'ordinary-posture', 'ordinary-privilege', 'ordinary-state', 'ordinary-world'])
++
+ class Exchange(x.Exchange):
+     def __init__(self,ticket,profile,birth,guard):
+@@ -78,5 +80,7 @@
+             else:self._last.append(digest(raw))
+             if row["status"]=="hold":
+-                self.hold="dearic-hold"
++                reason=row.get("reason")
++                clean=(set(row)==x._ENVELOPE|{"reason"} and type(reason) is str and reason in PUBLIC)
++                self.hold="dearic-hold-"+(reason if clean else "unknown")
+                 return None
+             require(row["index"]==n)
+@@ -85,4 +89,6 @@
+
+ def complete(out):
++    if not isinstance(out,dict) or out.get("issue") is not None or not isinstance(out.get("report"),dict):
++        return False
+     r=out["report"]
+     return (out["issue"] is None and r["held"] is None and r["home"] is True and r["pedestrianOnly"] is True
+@@ -99,5 +105,6 @@
+         raw=exchange.frame(n,arm)
+         if raw is None:
+-            out["issue"]="dearic-hold"
++            out.update(issue=exchange.hold,stage="setup" if n==0 else "read."+str(n),
++                       hold_sha=exchange._last[-1] if n else exchange.setup_sha)
+             return out
+         out["receipts"].append(digest(raw))
+--- /dev/null
++++ b/test_hold.py
+@@ -0,0 +1,36 @@
++from unittest import TestCase
++from types import SimpleNamespace
++from unittest.mock import patch
++from threading import Lock
++import json
++import dearic1335 as d
++
++class Held(TestCase):
++    def test_missing_report(self):
++        self.assertFalse(d.complete({'issue':'dearic-hold','receipts':[]}))
++        self.assertFalse(d.complete({}))
++    def test_holds(self):
++        for n in (0,1,107):
++            for reason in ('dearic-slope','ordinary-inactive','private-text',None):
++                ex=object.__new__(d.Exchange)
++                ex._lock=Lock()
++                ex._phase='walk' if n else 'setup'
++                ex._serial=n-1
++                ex._ticket=dict(recipe='dearic1194',generation='G',attempt='A')
++                ex._start,ex._end=10,20
++                ex._actor,ex._nonce,ex.request_sha='2','N','R'
++                ex.setup_sha='S'
++                ex._last=['S']*max(0,n-1)
++                raw=json.dumps(dict(**ex._ticket,status='hold',actor='2',nonce='N',request_sha='R',
++                                    observed_ms=11,reason=reason))
++                ex._call=lambda op,phase:(None,False) if op=='arm' else (raw,True)
++                with patch.object(d.x,'_ms',return_value=12):
++                    if n:
++                        self.assertIsNone(ex.frame(n,'A766|R|N|S|'+str(n)))
++                    else:
++                        out=d.run({},None,ex,None)
++                        self.assertEqual(out['hold_sha'],d.digest(raw))
++                        self.assertEqual(out['stage'],'setup')
++                        self.assertFalse(d.complete(out))
++                self.assertEqual(ex.hold,'dearic-hold-'+(reason if reason in d.PUBLIC else 'unknown'))
++                self.assertIsNone(ex._phase)

@@ -33,6 +33,12 @@ class SourceTests(unittest.TestCase):
                       'c838Arm(r,"read.1")==null', 'end?"done":"survey"', 'm1268Ground(s,-6142f,1862f)'):
             self.assertIn(guard, inc)
         reasons = set(re.findall(r'"(market-[a-z-]+)"', inc)) - {"market-rest"}
+        gates = {"market-site-", "market-arrival-"}
+        self.assertTrue(gates <= reasons)
+        suffixes = set(re.findall(r'gate\+"([a-z]+)"', inc))
+        self.assertEqual(suffixes, {"empty","unmarked","rows","nested","drift"})
+        reasons = (reasons - gates) | {gate + suffix for gate in gates for suffix in suffixes}
+        reasons.update(gate + "cold" for gate in gates)  # Historic receipts
         self.assertEqual(sorted(reasons), json.loads((ROOT / "market_labels.json").read_text()))
 
     def test_terminal(self):
