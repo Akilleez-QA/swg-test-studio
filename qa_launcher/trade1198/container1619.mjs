@@ -1,5 +1,6 @@
 // In-process SWG-1198 ownership only. Never starts a World, requests entry,
 // creates a port, allocates another bus or grants authority.
+import {adopt1650} from './roots1650.mjs'
 import {createHash} from 'node:crypto'
 import {install1596} from './sync1596.mjs'
 import {world766} from './fresh_input.mjs'
@@ -82,7 +83,9 @@ export function container1619(grant,port,wire,hosts){
         try{need(observe(packet,event)===true,'observer')}
         catch(err){fault??=key+'-observer';throw err}
       }})
-    const isReady=world.attach1619(h.actor,link)
+    const adopted=adopt1650(h,i?g.b:g.a,link)
+    if(adopted)connected=true
+    const isReady=adopted??world.attach1619(h.actor,link)
     need(typeof isReady==='function','world-hook')
     return ()=>connected&&isReady()&&game.ready()
   })

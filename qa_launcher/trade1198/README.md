@@ -77,3 +77,11 @@ and commit. The supervisor must validate the actual session and durable
 reservation on every operation and return the exact seal bytes as an octet
 array. The local snapshot is for synchronous comparisons only. On any broken
 exchange preserve the spent reservation and both exits. No restart or retry.
+
+Birth receipts do not contain inventory IDs. Call prepare1650 once per host
+before its first connection. Its synchronous valid function must check the
+original actor lease. Wait for both probes to report a unique direct inventory
+after the matching owner and bag baselines. Bind these values to the original
+grant in the supervisor before bind1628. The two World objects and indexes
+stay in place. Initial owner vetoes run at arrival, once per packet. No
+packet is sent by the probe, and a lost root invalidates the handoff.
