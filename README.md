@@ -1046,3 +1046,25 @@ The separate isolated fixture tooling keeps its own restrictions.
   confirm effects. On any ambiguous outcome retain the reservation for
   reconciliation. Do not retry, resume or delete spent records. Game mutations
   can partially succeed. Removing the helper cannot reverse them.
+
+#### Separate operator and game hosts
+
+Use one `OperatorPeer(create, read, console)` in the protected Python operator
+process. No Python runtime is needed on the game host. Supply authenticated
+callbacks bound to the approved directory, executable and worker lifetime.
+
+* `create(use, kind, data)` exclusively creates the one file named by the
+  lowercase hex ID and suffix `permit` or `spent`. Verify the private parent,
+  no links, ownership, permissions and file identity, force the file and
+  directory, then return the exact bytes independently read from that file.
+  Raise FileExistsError on collision. Never replace a record.
+* `read(use, kind)` verifies that same file and returns the actual bytes.
+* `console(worker, method, use)` returns the stock console response bytes
+  for the fixed class and challenge, runPermit or withdraw only. Keep the
+  transport private. No caller-supplied commands or paths are accepted.
+
+Call `peer.challenge(payload, current)`, externally authorize and sign, then
+`peer.execute(challenged, signature, current)`. To cancel before submission
+use `peer.withdraw(scope)`. The peer retains the original challenged bytes.
+An exception leaves the reservation unresolved. The external authority
+owns durable issuance, live authorization and reconciliation across restarts.

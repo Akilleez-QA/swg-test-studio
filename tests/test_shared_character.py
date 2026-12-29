@@ -78,3 +78,45 @@ class SharedCharacter(unittest.TestCase):
                     with self.assertRaises(ValueError):
                         sc.withdraw(directory, None, self.scope, challenged)
                 self.assertEqual((directory/(self.scope.use+'.spent')).read_bytes(), b'revoked')
+
+    def test_external_peer(self):
+        files = {}
+        checks = []
+        nonce = 'f'*64
+        def create(use, kind, data):
+            if (use, kind) in files:
+                raise FileExistsError
+            files[use, kind] = data
+            return files[use, kind]
+
+        def console(worker, method, use):
+            self.assertEqual(worker, self.scope.worker)
+            if method == 'challenge':
+                return f'SC1-open:{use}:{nonce}'.encode()
+            if method == 'withdraw':
+                return f'SC1-withdrawn:{use}:{sc.digest(nonce)}'.encode()
+            self.assertEqual(method, 'runPermit')
+            permit = files[use, 'permit']
+            create(use, 'spent', hashlib.sha256(permit).hexdigest().encode())
+            digest = hashlib.sha256(permit.splitlines()[0]).hexdigest()
+            return f'SC1:{digest}:100:12:none:0:{"a"*64}:0'.encode()
+
+        peer = sc.OperatorPeer(create, lambda use, kind: files[use, kind], console)
+        raw = sc.envelope('.', self.actor, self.settings, self.scope, 'baseline')
+        challenged = peer.challenge(raw, lambda p: p == raw)
+        obs = peer.execute(challenged, b'x'*256, lambda p: checks.append(p) is None)
+        self.assertEqual(checks, [challenged]*3)
+        self.assertFalse(obs.satisfied)
+        with self.assertRaises(ValueError):
+            peer.execute(challenged, b'x'*256, lambda p: True)
+        scope = replace(self.scope, use='1'*64)
+        raw = sc.envelope('.', self.actor, self.settings, scope, 'baseline')
+        peer.challenge(raw, lambda p: True)
+        self.assertTrue(peer.withdraw(scope))
+        self.assertEqual(files[scope.use, 'spent'], b'revoked')
+        with self.assertRaises(ValueError):
+            peer.withdraw(scope)
+        peer = sc.OperatorPeer(lambda *args: b'torn', None, console)
+        raw = sc.envelope('.', self.actor, self.settings, replace(scope, use='2'*64), 'baseline')
+        with self.assertRaises(ValueError):
+            peer.execute(peer.challenge(raw, lambda p: True), b'x'*256, lambda p: True)

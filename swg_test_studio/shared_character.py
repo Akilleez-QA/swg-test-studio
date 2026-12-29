@@ -9,6 +9,8 @@ import subprocess
 import time
 from dataclasses import dataclass
 from pathlib import Path
+from threading import Lock
+from typing import Callable, Literal
 
 from devtools.zones.character_options import catalog, profile
 
@@ -144,8 +146,57 @@ def render(public_der, deployment, directory):
             .replace('@DEPLOYMENT@', token(deployment)).replace('@DIRECTORY@', directory))
 
 
+Kind = Literal['permit', 'spent']
+Method = Literal['challenge', 'runPermit', 'withdraw']
+
+
+class OperatorPeer:
+    """One serialized operator. Only the trusted transport has deployment access."""
+
+    def __init__(self, create: Callable[[str, Kind, bytes], bytes],
+                 read: Callable[[str, Kind], bytes],
+                 console: Callable[[int, Method, str], bytes]):
+        self._create = create
+        self._read = read
+        self._console = console
+        self._pending = None
+        self._lock = Lock()
+
+    def challenge(self, payload, current):
+        with self._lock:
+            require(self._pending is None)
+            self._pending = challenge(self, payload, current)
+            return self._pending
+
+    def withdraw(self, scope):
+        with self._lock:
+            require(self._pending is not None)
+            original, self._pending = self._pending, None
+            withdraw(self, self, scope, original)
+            return True
+
+    def execute(self, challenged, signature, current):
+        with self._lock:
+            require(type(challenged) is bytes and self._pending == challenged)
+            self._pending = None
+            return execute(self, self, challenged, signature, current)
+
+
+def _key(name):
+    use, kind = name.split('.')
+    require(kind in ('permit', 'spent'))
+    return token(use), kind
+
+
+def _exact(result, expected):
+    require(type(result) is bytes and result == expected)
+
+
 def _exclusive(directory, name, data):
     """Called only in the protected local operator context."""
+    if isinstance(directory, OperatorPeer):
+        _exact(directory._create(*_key(name), data), data)
+        return
     directory = Path(directory)
     require(directory.is_absolute() and directory.resolve() == directory)
     fd = os.open(directory, os.O_DIRECTORY | os.O_NOFOLLOW | os.O_RDONLY)
@@ -177,6 +228,11 @@ def _call(console, worker, method, use):
     token(worker, r'[1-9][0-9]{0,9}')
     token(use)
     require(method in ('challenge', 'runPermit', 'withdraw'))
+    if isinstance(console, OperatorPeer):
+        require(0 < int(worker) < 2**31)
+        response = console._console(int(worker), method, use)
+        require(type(response) is bytes)
+        return response
     cmd = f'game {worker} runScript test.studio_shared_character {method} {use}'
     return subprocess.run([str(console)], input=cmd.encode('ascii'), stdout=subprocess.PIPE,
                           stderr=subprocess.DEVNULL, check=True).stdout
@@ -194,6 +250,9 @@ def sign(root, actor, settings, scope, action, previous, challenged, authorize_o
 
 
 def _confirm(directory, name, expected):
+    if isinstance(directory, OperatorPeer):
+        _exact(directory._read(*_key(name)), expected)
+        return
     path = Path(directory)/name
     with os.fdopen(os.open(path, os.O_RDONLY | os.O_NOFOLLOW), 'rb') as stream:
         info = os.fstat(stream.fileno())
@@ -234,8 +293,8 @@ def execute(directory, console, payload, signature, current):
     require(len(payload) < 8192 and b'\n' not in payload and 256 <= len(signature) <= 512)
     require(current(payload) is True and int(fields[6]) <= time.time() < int(fields[7]))
     record = payload+b'\n'+base64.b64encode(signature)
-    _exclusive(directory, use+'.permit', record)
     try:
+        _exclusive(directory, use+'.permit', record)
         require(current(payload) is True and time.time() < int(fields[7]))
         response = _call(console, worker, 'runPermit', use)
         _confirm(directory, use+'.spent', hashlib.sha256(record).hexdigest().encode())
@@ -243,14 +302,14 @@ def execute(directory, console, payload, signature, current):
         observed = parse(payload, response)
         require(current(payload) is True)
         return observed
-    finally:
+    except BaseException:
         try:
             revoke(directory, use)
         except FileExistsError:
-            pass  # Already consumed or invalidated. Never retry.
+            pass  # Already consumed or invalidated. Keep the original failure.
         else:
             _call(console, worker, 'withdraw', use)
-            raise ValueError("No durable character claim")
+        raise
 
 
 def parse(payload, response):
