@@ -1,0 +1,634 @@
+--- a/batch1198.py
++++ b/batch1198.py
+@@ -179,5 +179,5 @@
+     """One host-authenticated snapshot. Consumed even on mismatch. No arm or resend."""
+     def __init__(self, task, birth, verify):
+-        from pins1268 import PLAYER, PREVIOUS
++        from pins1310 import PLAYER, PREVIOUS
+         need(task["generation"] not in PREVIOUS and task["player_utility"]==PLAYER, "C1198 only")
+         trusted(verify, "c766-current-task", [task,birth])
+--- a/batch_host1176.py
++++ b/batch_host1176.py
+@@ -7,5 +7,5 @@
+
+ from exchange1176 import PLAYER, wire
+-from pins1268 import PREVIOUS
++from pins1310 import PREVIOUS
+ from swg_test_studio.pull_board import fingerprint, require
+
+--- a/exchange1176.py
++++ b/exchange1176.py
+@@ -7,5 +7,5 @@
+ import fresh_exchange as base
+ from holds1189 import public_hold
+-from pins1268 import PLAYER, AUTO766, OLD, PARENT, PREVIOUS, enabled
++from pins1310 import PLAYER, AUTO766, OLD, PARENT, PREVIOUS, enabled
+ from swg_test_studio.pull_board import require, verify, fingerprint
+ from swg_test_studio.model import loads
+--- a/fresh_input.py
++++ b/fresh_input.py
+@@ -21,5 +21,5 @@
+     # Eligibility is still checked by the signed host. Never accept the
+     # direct parent, its predecessor or the event-enabled configuration here.
+-    from pins1268 import PREVIOUS, PLAYER, enabled
++    from pins1310 import PREVIOUS, PLAYER, enabled
+     enabled(data["id"])
+     return (data["generation"] not in PREVIOUS and (creation and "player_utility" not in data or not creation and data.get("player_utility")==PLAYER) and data["build"]=="154056d8f5b0ffef927bf6442fc507421defa7d48d4c0e6c8e337e4815ed224e"
+--- a/fresh_queue.py
++++ b/fresh_queue.py
+@@ -47,6 +47,6 @@
+
+ def requested(root,state,j):
+-    if j.get("phase1268"):
+-        from service1268 import validate
++    if j.get("phase1310"):
++        from service1310 import validate
+         return validate(root,state,j)
+     if j["id"] in ("Controller-P13-367","Controller-P13-219"):
+@@ -154,5 +154,5 @@
+ def _deployment(root,state,job=None):
+     # Startup and maintenance are never functions of a fresh tester.
+-    from service1268 import accepted
++    from service1310 import accepted
+     require(not state.get("paused") and realm.healthy(state),"paused, stale or unavailable shared service")
+     require(not any(j.get("pending") or (j.get("world") and not pull.pull_window.shared(j))
+@@ -210,6 +210,6 @@
+     from pathlib import Path
+     from swg_test_studio.pull_board import sha
+-    files="""service1268.py common1268.py build1268.py review1268.py bridge1268.py
+-          qa_launcher/jobs1268.py pins1268.py pins1268.json walk1268.mjs approach1268.py
++    files="""service1310.py common1310.py build1310.py review1310.py bridge1310.py
++          qa_launcher/jobs1310.py pins1310.py pins1310.json verify1310.py legacy1310.py qa_launcher/current1310.py
+           fresh_queue.py fresh_operator.py exchange1176.py batch1198.py release1198.mjs""".split()
+     return fingerprint([_old_code(recipe),{f:sha(Path(__file__).with_name("fresh_queue.py").parent.joinpath(f).read_bytes()) for f in files}])
+@@ -504,5 +504,5 @@
+     with transaction(*ctx) as (con,state):
+         j=state["fresh766"][case]
+-        require(j.get("phase1268") is True and j["status"]=="submitted" and j["stage"]=="retired"
++        require(j.get("phase1310") is True and j["status"]=="submitted" and j["stage"]=="retired"
+                 and not j["driver_active"] and j["exit"]["process_ended"] is True,"Preserve unfinished subject")
+         require(j["stage"] in ("observed","retired","isolated") and j["expected"]==expected,
+--- /dev/null
++++ b/pins1310.json
+@@ -0,0 +1,12 @@
++{
++  "enabled": [
++    "Controller-P13-367",
++    "Controller-P13-219"
++  ],
++  "entertainer": "W3",
++  "maintenance": "Controller-iter29-maintenance",
++  "player_utility": "c0bc8857ba4ce85692aaf40448910d5e024baa5dea11b25b6738ced6f4171970",
++  "auto766": "96ef7a5a7293052f85c7c43c59108e97f30f21f5fdca209ef11b968051a897bc",
++  "manifest": "30374f0c6eb48d28c87d8aa06d5d94c2671cbf6705d2454631c4c0076a58fa46",
++  "bindings": "a360dd9341cd79f4f223086f5604cf8ad82694878f92786d892e0595c03183b0"
++}
+--- /dev/null
++++ b/pins1310.py
+@@ -0,0 +1,16 @@
++"""Actual deployment approval remains in common1310.accepted."""
++from pathlib import Path
++import json
++import build1310 as sealed
++from swg_test_studio.pull_board import require
++from archive1210 import GEN as PARENT
++from release1198 import PREVIOUS as prior
++PREVIOUS=(sealed.GENERATION,PARENT,*prior)
++PLAYER,AUTO766=sealed.PLAYER,sealed.MEMBER
++OLD=sealed.OLD_STATIC
++def enabled(case):
++    require(case in ("Controller-P13-367","Controller-P13-219") and
++        json.loads(Path(__file__).with_name("pins1310.json").read_text(encoding="utf-8"))==dict(
++        enabled=["Controller-P13-367","Controller-P13-219"],entertainer="W3",
++        maintenance="Controller-iter29-maintenance",player_utility=PLAYER,auto766=AUTO766,
++        manifest=sealed.SEAL,bindings=sealed.BINDINGS),"C1310 only")
+--- /dev/null
++++ b/qa_launcher/current1310.py
+@@ -0,0 +1,57 @@
++"""Resolve only the measured M29 service. No discovery, actor creation or queue writes."""
++import os
++from pathlib import Path
++import pwd
++import time
++from swg_test_studio.pull_board import require, fingerprint, verify, sha
++from swg_test_studio import pull_realm as realm, parity
++from swg_test_studio.store import read_json
++import fresh_volume
++
++
++def health(root, state, generation, report):
++    now = int(time.time())
++    live = state["realm"]
++    appointment = state["jobs"]["Controller-iter29-maintenance"]
++    require(appointment["report_sha256"] == report == fingerprint(appointment["report"])
++            and appointment["report"]["outcome"] == "pass"
++            and not state.get("paused") and state["now"] <= now
++            and realm.healthy(dict(state, now=now))
++            and live["generation"] == generation
++            and live["instance"] == state["instance"], "current health")
++    ref = verify(root, live["receipt"], {"evidence"})
++    data = read_json(root / ref["path"])
++    verify(root, ref, {"evidence"})
++    require(fingerprint([state["instance"], data["started_utc"]]) == generation
++            and all(data.get(k) == live[k] for k in (*realm.BASE, "instance", "generation", "observed"))
++            and all(data.get(k) is True for k in realm.HEALTH), "health receipt")
++
++
++def inputs(root, role, generation):
++    from recovery import private_dir
++    home = Path(pwd.getpwuid(os.getuid()).pw_dir).resolve(strict=True)
++    base = home / ".swg-test-studio"
++    private_dir(base)
++    directory = base / "qa220"
++    private_dir(directory)
++    descriptor = directory / (generation + ".json")
++    def fixed(name, path):
++        require(os.environ.get(name, str(path)) == str(path), "different local input")
++        os.environ[name] = str(path)
++    fixed("SWG_QA220_VOLUME", descriptor)
++    require(fresh_volume._descriptor(root)["generation"] == generation, "descriptor")
++    if role == "W1":
++        return
++    lib = home / "SWGProjects" / "swg-web-client"
++    require(lib.resolve(strict=True) == lib and all(
++        sha((lib / name).read_bytes()) == expected for name, expected in parity.HASHES.items()), "library")
++    fixed("SWG_C1212_LIBRARY", lib)
++    parity.runtime()
++    work = base
++    for part in ("runs",fingerprint(str(root)),role,generation):
++        work /= part
++        private_dir(work, True)
++    require(root not in work.parents and root != work, "work directory")
++    fixed("SWG_C1212_WORK", work)
++
++
+--- /dev/null
++++ b/qa_launcher/jobs1310.py
+@@ -0,0 +1,59 @@
++"""Two independent, assigned M29 fresh paths only."""
++import os,sys,time,json,traceback
++from pathlib import Path
++sys.path.insert(0,str(Path(__file__).resolve().parent))
++import driver1250 as driver
++
++def main():
++    driver.engine()
++    import managed,beta264,service1310 as v,fresh_operator,current1310 as local
++    from fresh_peer import _grant
++    root=Path(sys.argv[1])
++    who,key=managed.select(root)
++    ctx=root,who,key
++    op,k,*rest=sys.argv[2:]
++    driver.check(k in v.b.CASES)
++    tester,version,*_=v.b.EXPECTED[k]
++    driver.check(who=="W1" and (op in ("review","result") and not rest or op=="offer" and len(rest)==1
++       or op=="collect" and len(rest)==3) or who==tester and op=="launch" and not rest)
++    def current():
++        s=beta264.snapshot(*ctx)
++        j=s["fresh766"][k]
++        m=s["jobs"][v.c.MAINTENANCE]
++        v.c.view(root,s)
++        past=v.rewind(root,s)
++        old=past["fresh766"][k]
++        with v.b.m28():
++            driver.check(v.b.phases.q.requested(root,past,old)==old["spec"])
++        if op in ("offer","launch"):
++            local.health(root,s,s["realm"]["generation"],m["report_sha256"])
++            local.inputs(root,who,s["realm"]["generation"])
++        if j.get("phase1310"):
++            driver.check(_grant(s,j)["group"]==m["review1310"]["group"])
++            if op=="launch":v.q._check(root,dict(s,now=int(time.time())),j)
++        return j
++    j=current()
++    if op in ("review","result"):
++        print(json.dumps(v.q.public(j)))
++    elif op=="collect":
++        driver.check(j.get("phase1310") is True)
++        v.q.collect(ctx,k,*rest)
++        print("Collected",k)
++    elif op=="offer":
++        print(tester,k,v.offer(ctx,k,*rest)["attempt"][:10])
++    else:
++        driver.check(j.get("phase1310") is True and j["version"]==version+2 and j["tester"]==who
++            and j["status"]=="assigned" and j["stage"]=="offered" and j["started"] is None
++            and not j["events"] and j["driver_active"] is j["action"] is False and "birth" not in j)
++        fresh_operator._local()
++        prefix=input("New W1 prefix, or Return to cancel: ").strip()
++        if not prefix:return
++        driver.check(current()==j and j["attempt"][:10]==prefix)
++        fresh_operator.run(ctx,k,j["attempt"],os.environ["SWG_C1212_WORK"],os.environ["SWG_C1212_LIBRARY"])
++        print("Operator returned. Verify signed result.")
++
++if __name__=="__main__":
++    try:main()
++    except Exception as exc:
++        f=next(f for f in reversed(traceback.extract_tb(exc.__traceback__)) if f.name not in ("require","check"))
++        sys.exit(f"Preserve state. {type(exc).__name__} at {Path(f.filename).name}:{f.lineno}")
+--- a/release1198.mjs
++++ b/release1198.mjs
+@@ -2,5 +2,5 @@
+ // The signed supervisor also verifies the measured successor and case record.
+ import {readFileSync} from 'node:fs'
+-const release=JSON.parse(readFileSync(new URL('./pins1268.json',import.meta.url)))
++const release=JSON.parse(readFileSync(new URL('./pins1310.json',import.meta.url)))
+ import {createHash} from 'node:crypto'
+ const raw=readFileSync(new URL('./qa_launcher/plans.json',import.meta.url))
+@@ -20,5 +20,5 @@
+   'daaac4a544427d632cface406dfe0fd641f03214659a99e253a08a0e2ed82dbe'
+ ])
+-const generations=new Set(['4ff222d1d73e764d12056e0b6fb5462a36fe70e3545760a9267f2d9dd86bce7e',
++const generations=new Set(['<accepted-generation>','4ff222d1d73e764d12056e0b6fb5462a36fe70e3545760a9267f2d9dd86bce7e',
+   'a1edd460621987e02e7ed8d45e225e71732e56ee3f0378f6363fc24a8c14faaf',
+   'd48358069e8c2aa5e5621f3f14f017d532a7db6c7ec9af9eeea2cc73e8516365',
+@@ -28,6 +28,6 @@
+ const pin=x=>typeof x==='string'&&/^[a-f0-9]{64}$/.test(x)&&!/^0+$/.test(x)
+ const hashes=[release.player_utility,release.auto766,release.manifest,release.bindings]
+-const sealed=release.player_utility==='deca5b79d055e0ef1212c68b23b3a2afbd35d1d46eeb3301e586551b626ede66'&&release.auto766==='e6e9804ceec451620d6834539878d169950f86ead196c60ceb652506246b60ab'&&release.bindings==='df9f3c6eb33db1f0c907f96e555608a9f4e0efc2fb0551816a879a7240699c33'&&release.manifest==='74d0f57780be1269feb07e0605b59ea909884145920a6b3292dc7f87bc38b097'&&Object.keys(release).sort().join(' ')==='auto766 bindings enabled entertainer maintenance manifest player_utility'&&
+-  release.maintenance==='Controller-iter28-maintenance'&&hashes.every(x=>pin(x)&&!previous.has(x))&&
++const sealed=release.player_utility==='c0bc8857ba4ce85692aaf40448910d5e024baa5dea11b25b6738ced6f4171970'&&release.auto766==='96ef7a5a7293052f85c7c43c59108e97f30f21f5fdca209ef11b968051a897bc'&&release.bindings==='a360dd9341cd79f4f223086f5604cf8ad82694878f92786d892e0595c03183b0'&&release.manifest==='30374f0c6eb48d28c87d8aa06d5d94c2671cbf6705d2454631c4c0076a58fa46'&&Object.keys(release).sort().join(' ')==='auto766 bindings enabled entertainer maintenance manifest player_utility'&&
++  release.maintenance==='Controller-iter29-maintenance'&&hashes.every(x=>pin(x)&&!previous.has(x))&&
+   new Set(hashes).size===hashes.length&&Array.isArray(release.enabled)&&
+   release.enabled.every(id=>id===ENT||id===SHOP)&&new Set(release.enabled).size===release.enabled.length
+--- /dev/null
++++ b/service1310.py
+@@ -0,0 +1,93 @@
++"""Only the three zero-action retirements committed by the measured M29 transition."""
++from swg_test_studio.pull_board import require,fingerprint as pin,transaction,audit
++import common1310 as c, bridge1310 as b, fresh_queue as q, wire1192
++ERR="Keep original M28 custody. Need exact reviewed M29 and unspent successor."
++FIELDS="id tester requester input source parent spec request_sha recipe".split()
++
++def history(old):
++    return old["history"]+[dict(prior=old,commitment=pin(old),attempt=old["attempt"],action=False,disposition=old["issue"])]
++
++def validate(root,state,j):
++    k=j["id"]
++    require(k in b.CASES and j.get("phase1310") is True and not {"interaction","phase825"}&j.keys(),ERR)
++    old=j["history"][-1]["prior"]
++    m=state["jobs"][c.MAINTENANCE]
++    require(pin(old)==m["carry1310"]["p13"][k] and old["version"]==b.EXPECTED[k][1]
++        and all(old[f]==j[f] for f in FIELDS) and history(old)==j["history"]
++        and j["tester"]==b.EXPECTED[k][0] and m["epoch"]+1==state["epoch"],ERR)
++    if "attempt" in j:
++        require(j["version"]>=old["version"]+2 and j["serial"]==len(j["history"])+1
++            and j["attempt"]!=old["attempt"] and j["revision"]!=old["revision"]
++            and j["generation"]==state["realm"]["generation"]!=c.GENERATION
++            and j["epoch"]==state["epoch"] and j["authorization_sha"]==q._authorize(state,j)
++            and j["member"]==pin(q.pull.member_ok(root,state,j["tester"]))
++            and j["deployment"]["member"]==c.MEMBER!=old["deployment"]["member"]
++            and j["deployment"]["original1310"]==pin(old),ERR)
++    else:
++        require(j["status"]=="queued" and j["version"]==old["version"]+1 and j["stage"]=="eligible1198",ERR)
++    if k==b.MARKET:
++        require(j.get("action",False) is False and not j.get("events"),ERR)
++        return j["spec"]
++    from intake1176 import check_plan
++    return check_plan(j,j["spec"],phase_site=wire1192.site(k))
++
++def rewind(root,state):
++    m=state["jobs"][c.MAINTENANCE]
++    source=state["jobs"][c.SOURCE]
++    prior=q.realm.proof(root,state,source,source["report"]["evidence"],review=True)
++    require(prior["generation"]==c.GENERATION and prior["instance"]==state["instance"],ERR)
++    rows=state["fresh766"].copy()
++    actors=state["fresh_actors"].copy()
++    for k in b.CASES:
++        j=rows[k]
++        if "phase1310" not in j:continue
++        validate(root,state,j)
++        if "birth" in j:
++            birth=j["birth"]
++            require(actors.pop(j["attempt"])==birth and birth["attempt"]==j["attempt"]
++                and birth["slot"]==j["bindings"]["actor"] and birth["roster_confirmed"] is True
++                and birth["creation_receipt_sha"]==pin([j["authorization_sha"],
++                    {name:v for name,v in birth.items() if name!="creation_receipt_sha"},j["member"],j["generation"],j["serial"]])
++                and j["commitment"]==q.fresh_capacity.bind(j["spec"],j["bindings"],"actor",j["tester"],
++                    j["attempt"],birth,actors.values(),roster=state["setup"]["slots"].values()),ERR)
++        rows[k]=j["history"][-1]["prior"]
++    past=dict(state,realm=prior,epoch=m["epoch"],fresh766=rows,fresh_actors=actors,
++              setup=dict(state["setup"],**q.realm.baseline(prior)))
++    require(b.checkpoint(root,past)==m["carry1310"]["p13"] and b._ledger(past)==m["carry1310"]["queued"],ERR)
++    return past
++
++def accepted(root,state,*,job):
++    spec=validate(root,state,job)
++    k=job["id"]
++    view=c.view(root,state)
++    past=rewind(root,state)
++    old=past["fresh766"][k]
++    with b.m28():
++        require(b.phases.q.requested(root,past,old)==spec,ERR)
++    fields=view["readback"]
++    dep=dict(recipes=[spec["recipe"]],member=fields["auto766"],player=fields["player_utility"],
++        combat=fields["combat_base"],marker=view["acceptance"],target_sha=pin(view),original1310=pin(old))
++    if k==b.MARKET:
++        from market946 import COURT_XZ
++        dep.update(control1028=dict(court_xz=COURT_XZ,placements=1))
++    else:dep.update(phase1192=wire1192.phase(k))
++    return dep
++
++def offer(ctx,k,expected):
++    root,who,_=ctx
++    require(who=="W1" and k in b.CASES,ERR)
++    with transaction(*ctx) as (con,state):
++        prev=rewind(root,state)["fresh766"][k]
++        require(expected==prev["expected"],ERR)
++        j=state["fresh766"][k]
++        if j.get("phase1310"):
++            require(j["status"]=="assigned" and j["stage"]=="offered" and j["started"] is None,ERR)
++            q._check(root,state,j)
++            return q.public(j)
++        row=dict({f:prev[f] for f in FIELDS},history=history(prev),phase1310=True,
++                 version=prev["version"]+1,status="queued",stage="eligible1198")
++        if k!=b.MARKET:row.update(phase1198=True,phase1210=True)
++        state["fresh766"][k]=row
++        result=q._assign(ctx,k,row["request_sha"],con,state)
++        audit(con,who,"fresh-c1310",k,dict(prior=pin(prev),attempt=result["attempt"]))
++        return result
+--- a/test_host1176.py
++++ b/test_host1176.py
+@@ -191,5 +191,5 @@
+                      dict(world_xyz=[3473.98,5,-4784.16]),dict(range=2.99),dict(range=6),
+                      actual([3476.98,5,-4787.15]),actual([3473.98,5,-4784.15],[3473.982,5,-4787.15]),
+-                     actual([3473.98,5,-4783.649]),actual([3473.98,5.5,-4784.15]),
++                     actual([3473.98,5,-4781.649]),actual([3473.98,5.5,-4784.15]),
+                      actual([3473.98,4.5,-4784.15]),actual([3473.98,5,-4790.15]),
+                      actual([-5203.131,75,-6474.230],[-5203.131,75,-6477.230])]:
+--- /dev/null
++++ b/test_host1310.py
+@@ -0,0 +1,215 @@
++"""C1200 operator boundaries. Synthetic peers, receipts, clocks and foreground only."""
++from copy import deepcopy
++import hashlib
++import json
++import re
++import unittest
++from unittest.mock import patch
++
++import test_host1176 as base
++import fresh_create as birth
++import fresh_input as entry
++import pins1310 as release
++
++host, x, operator, intake, wire = base.host, base.x, base.operator, base.intake, base.wire
++pin = base.pin
++M26 = "a1edd460621987e02e7ed8d45e225e71732e56ee3f0378f6363fc24a8c14faaf"
++ROUTES = {
++    wire.ENT: ("W3", "entertainer367", "entertainer_1a", "human", ("list",)),
++    wire.SHOP: ("W8", "chronicles219", None, "sullustan", ("purchase", "use")),
++}
++
++
++class Host1198(base.SetupTests):
++    """Retain the existing single-use, lifetime and U1192 geometry regressions."""
++
++    def setUp(self):
++        # Check real packaged constants before the rehearsal's synthetic clock,
++        # descriptor, source commitment and in-memory channel are installed.
++        self.assertEqual(x.PLAYER, release.PLAYER)
++        self.assertEqual(host.PLAYER, release.PLAYER)
++        self.assertEqual(x.AUTO766, release.AUTO766)
++        self.assertEqual(release.PARENT, "4ff222d1d73e764d12056e0b6fb5462a36fe70e3545760a9267f2d9dd86bce7e")
++        self.assertIn(M26, release.PREVIOUS)
++        super().setUp()
++        self.enterContext(patch.object(host, "PLAYER", release.PLAYER))
++        self.enterContext(patch.multiple(x, PLAYER=release.PLAYER, AUTO766=release.AUTO766))
++        self.enterContext(patch.object(entry.time, "time", lambda: self.now / 1000))
++        self.prompts = []
++
++        def foreground(code, namespace):
++            self.assertIs(code, entry.enter616.enter.__code__)
++
++            def observe(source, guard):
++                self.assertEqual(source, "tester")
++                self.assertIs(guard(), True)
++                self.prompts.append(namespace["_PROMPT"])
++
++            return observe
++
++        self.enterContext(patch.object(entry, "FunctionType", foreground))
++
++    def test_named_starter_exact_task_and_foreground(self):
++        for case, (who, recipe, profession, species, steps) in ROUTES.items():
++            with self.subTest(case=case):
++                spec = intake.specification(case, {})
++                self.assertEqual((spec["tester"], spec["recipe"], spec["setup"]["profession"],
++                                  spec["setup"]["species"]), (who, recipe, profession, species))
++                self.assertEqual(entry.P13[case], (who, recipe, profession))
++                self.assertEqual(host.STEPS[case], steps)
++                peer = self.fixture(case)
++                task, channel = peer.task, peer.exchange
++                ticket = channel._ticket
++                birth._ticket(ticket)
++                self.assertRaises(ValueError, birth._ticket, ticket | dict(player_utility=release.PLAYER))
++                self.assertFalse(entry.p13_deployment(ticket))
++                self.assertFalse(entry.p13_deployment(task,creation=True))
++                self.assertEqual(task, channel.task)
++                self.assertEqual((task["tester"], task["mode"], task["scene"], task["player_utility"]),
++                                 (who, recipe, "tatooine", release.PLAYER))
++                event = entry.select(task, channel.guard)
++                self.assertEqual(event, dict({k: task[k] for k in entry.FIELDS}, control="enter-world",
++                                              event="keypress", source="tester", processed=base.NOW))
++                self.assertIn((who + " " + ticket["slot"]).encode(), self.prompts[-1])
++                self.assertIn(case.encode(), self.prompts[-1])
++                self.assertEqual(channel._permit.split("|")[:3], ["A766", who, recipe])
++        self.assertEqual(len(self.prompts), 2)
++
++    def test_only_the_reduced_starter_reaches_the_js_adapter(self):
++        for case in ROUTES:
++            ticket = self.fixture(case).exchange._ticket
++            with patch.object(birth, "Path") as path, patch.object(birth.parity, "HASHES", {}), \
++                    patch.object(birth.parity, "runtime", return_value="synthetic"), \
++                    patch.object(birth.subprocess, "run") as invoke:
++                path.return_value.resolve.return_value = "/synthetic"
++                invoke.return_value.stdout = b'{"status":"blocked","reason":"expired"}'
++                birth._invoke("synthetic",dict(username="synthetic", name="Synthetic", ticket=ticket))
++                invoke.assert_called_once()
++                reduced = json.loads(invoke.call_args.kwargs["input"])["ticket"]
++                self.assertEqual(reduced, {k:ticket[k] for k in ("id","tester","recipe","profession","expires")})
++
++    def test_no_prior_generation_or_wrong_operator(self):
++        for case in ROUTES:
++            peer = self.fixture(case)
++            ticket, profile, actor = peer.exchange._inputs
++            mutations = [dict(tester=who) for who in ("W3", "W7", "W8") if who != ROUTES[case][0]]
++            mutations += [dict(generation=gen) for gen in release.PREVIOUS]
++            for edit in mutations:
++                with self.subTest(case=case, edit=edit):
++                    task = peer.task | edit
++                    self.assertRaises(ValueError, birth._ticket, ticket | edit)
++                    self.assertRaises(ValueError, entry.select, task, lambda: True)
++                    self.assertRaises(ValueError, host._task, task)
++                    self.assertRaises(ValueError, wire.Setup, task, actor, lambda *args:True)
++                    # No source or path access even if a rejection regresses.
++                    with patch.object(x, "verify", side_effect=AssertionError("late exchange rejection")):
++                        self.assertRaises(ValueError, x.Exchange, ticket | edit, profile, actor, lambda: True)
++            for edit in (dict(kind="admin"), dict(mode="hunt79"), dict(scene="corellia"),
++                         dict(role="actor"), dict(command="list"), dict(slot="qa11")):
++                self.assertRaises(ValueError, entry.select, peer.task | edit, lambda: True)
++                self.assertRaises(ValueError, host._task, peer.task | edit)
++            self.assertRaises(ValueError, host._task, peer.task | dict(player_utility="1" * 64))
++            self.assertRaises(ValueError, entry.select,
++                              peer.task | dict(player_utility=release.OLD["player_utility"]), lambda: True)
++            self.assertRaises(ValueError, entry.select, peer.task, lambda: False)
++            self.assertFalse(peer.calls)
++        self.assertFalse(self.prompts)
++
++    def test_restricted_exchange_header_before_any_filesystem_logic(self):
++        # Only the argument validation prefix of the exact embedded function.
++        # No OS, filesystem, child invocation or transport is available here.
++        prefix = "def exchange("
++        source = x.base._CHILD.split(prefix, 1)[1].split("    _need(os.path.realpath(", 1)
++        self.assertEqual(len(source), 2)
++        scope = {"_need": x.base.volume220._need, "re": re, "hashlib": hashlib}
++        exec(prefix + source[0] + "    return True\n", scope)
++        for case, (who, recipe, *_) in ROUTES.items():
++            ch = self.fixture(case).exchange
++            def header(tester, op="poll", phase="setup", serial=0):
++                proof = ch._proof.split("|")
++                proof[1] = tester
++                text = "|".join(proof)
++                permit = "|".join(proof[:11] + [hashlib.sha256(text.encode("ascii")).hexdigest()])
++                if tester == who:
++                    self.assertEqual(permit, ch._permit)
++                return scope["exchange"](ch._target, ch._actor, op, None, permit, text, phase,
++                                         None, None, serial, None)
++            self.assertTrue(header(who, "begin"))
++            self.assertTrue(header(who))
++            for other in {"W3", "W7", "W8"} - {who}:
++                self.assertRaises(ValueError, header, other)
++            self.assertRaises(ValueError, header, who, "arm")
++            self.assertRaises(ValueError, header, who, "poll", "cast")
++            self.assertRaises(ValueError, header, who, "poll", "setup", 1)
++
++    def test_stale_or_inconsistent_receipt_spends_only_this_setup(self):
++        for case in ROUTES:
++            for edit in (dict(actor="313"), dict(attempt="9"*32), dict(generation=M26),
++                         dict(observed_ms=base.NOW-1), dict(observed_ms=base.NOW+1),
++                         dict(nonce="4"*32), dict(request_sha="0"*64), dict(recipe="medic725")):
++                with self.subTest(case=case, edit=edit):
++                    peer = self.fixture(case)
++                    files = peer.exchange.files
++                    original = files["setup.json"]
++                    files["setup.json"] = json.dumps(json.loads(original) | edit)
++                    self.assertFalse(host.complete(peer.run()))
++                    files["setup.json"] = original
++                    self.assertFalse(host.complete(peer.run()))
++                    self.assertEqual((peer.calls, peer.recorded, peer.choices), ([], [], []))
++
++    def test_219_both_transfer_edges_and_one_qualifying_stack(self):
++        for change in ("chronicles.in", "chronicles.out", dict(cell=2), dict(species="human"),
++                       dict(other_tokens=True), dict(manual=True), dict(room=0), dict(spring=True),
++                       dict(comprehend=True), dict(speak=True), dict(silver=118), dict(range=4),
++                       dict(stacks=[dict(id="888",count=118), dict(id="889",count=1)])):
++            with self.subTest(change=change):
++                peer = self.fixture(wire.SHOP)
++                files = peer.exchange.files
++                if isinstance(change, str):
++                    del files[change]
++                else:
++                    files["setup.json"] = json.dumps(json.loads(files["setup.json"]) | change)
++                self.assertFalse(host.complete(peer.run()))
++                self.assertEqual((peer.calls, peer.recorded, peer.choices), ([], [], []))
++
++    def test_evidence_binds_each_decision_and_its_observation(self):
++        for case in ROUTES:
++            peer = self.fixture(case)
++            channel = peer.exchange
++            job = dict(channel._ticket, bindings={"actor":peer.task["slot"]}, birth=channel.birth,
++                       baseline=dict(build=wire.NATIVE,setup=wire.OFF),
++                       plan=dict(expires=peer.task["expires"]), deployment=dict(player=release.PLAYER),
++                       locks=sorted(["slot:"+peer.task["slot"], "resource:"+wire.site(case),
++                                     "actor:"+channel.birth["actor"], "account:"+channel.birth["account"]]),
++                       events=[])
++            self.assertEqual(operator._task(job), peer.task)
++            def record(step, proof):
++                intake.record_guard(job, step, proof)
++                peer.recorded.append(deepcopy(proof))
++                event = dict(step=step, digest=pin(proof), attempt=job["attempt"])
++                job["events"].append(event)
++                return pin(event)
++            peer.record = record
++            obs = peer.run()
++            self.assertTrue(operator._receipt(job["recipe"], obs))
++            other = wire.ENT if case == wire.SHOP else wire.SHOP
++            self.assertFalse(operator._receipt(ROUTES[other][1], obs))
++            self.assertEqual(tuple(peer.choices), ROUTES[case][-1])
++            row = dict(id=case, recipe=job["recipe"], tester=job["tester"], generation=job["generation"],
++                       authorization=job["authorization_sha"], creation=channel.birth["creation_receipt_sha"],
++                       events=deepcopy(job["events"]), result=dict(measured=True,observation=obs,
++                       receipts=dict(setup_sha=channel.setup_sha)))
++            intake.outcome(job,row,"pass")
++            if case == wire.ENT:
++                self.assertRaises(ValueError, intake.outcome, job,row,"fail")
++            for edit in (dict(tester="W7"),dict(generation=M26),dict(creation="0"*64),
++                         dict(authorization="1"*64),dict(events=[])):
++                self.assertRaises(ValueError, intake.outcome,job,row | edit,"pass")
++            altered = deepcopy(row)
++            altered["result"]["receipts"]["setup_sha"] = "0"*64
++            self.assertRaises(ValueError, intake.outcome,job,altered,"pass")
++            self.assertRaises(ValueError, intake.record_guard, job,peer.choices[0],peer.recorded[0])
++
++
++if __name__ == "__main__":
++    unittest.main()
+--- /dev/null
++++ b/test_jobs1310.py
+@@ -0,0 +1,48 @@
++from unittest import TestCase
++from unittest.mock import patch
++from copy import deepcopy
++from types import SimpleNamespace
++from pathlib import Path
++import os,tempfile,json,hashlib
++import service1310 as v
++from swg_test_studio.pull_board import fingerprint as pin
++class Cases(TestCase):
++ def test_offer(self):
++    import contextlib
++    q=v.q
++    root=Path('.')
++    rows={}
++    for k,(role,ver,*_) in v.b.EXPECTED.items():
++        if k==v.b.MARKET:continue
++        spec=q.requirements(k,dict(tester=role))
++        rows[k]=dict(id=k,requester='Controller',tester=role,version=ver,history=[dict(prior={})],
++           source={},input={},recipe=spec['recipe'],spec=spec,request_sha=pin(spec),parent='p',issue='setup-hold',
++           attempt=pin(k)[:32],expected=pin([k]),status='submitted',action=False,revision='former',deployment=dict(member='past'))
++    old=deepcopy(rows)
++    state=dict(holds={},fresh766=rows,epoch=28,realm=dict(generation=pin(28),setup=pin(1),build=v.c.BUILD),
++        jobs={v.c.MAINTENANCE:dict(epoch=27,carry1310=dict(p13={k:pin(j) for k,j in rows.items()}))},
++        now=10,setup=dict(slots={}),fresh_actors={},instance='i',inode=42)
++    def dep(root,state,job):
++        k=job["id"]
++        return dict(recipes=[job["recipe"]],member=v.c.MEMBER,original1310=pin(old[k]),
++            phase1192=v.wire1192.phase(k) if k!=v.b.MARKET else None)
++    member={"capabilities":["protocol"]}
++    for obj,key,value in [(q.fresh_capacity,'ledger',lambda _:None),(v,'transaction',lambda *args:contextlib.nullcontext((None,state))),
++            (v,'rewind',lambda *args:dict(fresh766=old)),(v,'audit',lambda *args:None),
++            (q,'audit',lambda *args:None),(q,'_protect',lambda con:None),
++            (q,'_deployment',dep),(q,'_available',lambda *args:(pin(member),set())),
++            (q,'_resources',lambda *args:(0,set())),(q.pull,'member_ok',lambda *args:member),
++            (q.realm,'baseline',lambda r:r),(q.realm,'check_plan',lambda *args:None)]:
++        self.enterContext(patch.object(obj,key,value))
++    for k in old:
++        args=((root,'W1',None),k,old[k]['expected'])
++        self.assertRaises(ValueError,v.offer,(root,'W7',None),k,old[k]['expected'])
++        self.assertRaises(ValueError,v.offer,*args[:2],'wrong')
++        result=v.offer(*args)
++        self.assertEqual(v.offer(*args),result)
++        self.assertEqual(rows[k]['history'][-1]['prior'],old[k])
++        self.assertEqual(result['version'],old[k]['version']+2)
++        for change in (dict(tester='W1'),dict(history=[]),dict(serial=44),dict(generation=v.c.GENERATION)):
++            self.assertRaises((ValueError,IndexError),v.validate,root,state,dict(rows[k],**change))
++        rows[k]['started']=11
++        self.assertRaises(ValueError,v.offer,*args)
+--- a/wire1192.py
++++ b/wire1192.py
+@@ -56,5 +56,5 @@
+ class Setup(core.Setup):
+     def __init__(self, task, birth, verify):
+-        from pins1268 import PLAYER, PREVIOUS
++        from pins1310 import PLAYER, PREVIOUS
+         need(task["generation"] not in PREVIOUS and task["player_utility"]==PLAYER, "current P13 release")
+         super().__init__(task,birth,verify)
