@@ -1,6 +1,6 @@
 # Automatic disposable QA host
 
-This source template preserves the cumulative C1268 Java member for the isolated Studio test server. It includes the W7 market approach once, the Entertainer terminal and Chronicles floor checks, and earlier automatic recipes. Keep this under devtools, outside distribution and parity. Run `python3 -IB test_source.py` here for static contract checks.
+This source template preserves the prospective QA Java member for the isolated Studio test server. It includes one direct W7 market placement with the direct1323.patch reader, the Entertainer terminal and Chronicles floor checks, and earlier automatic recipes. Keep this under devtools, outside distribution and parity. Run `python3 -IB test_source.py` here for static contract checks.
 
 The template is deliberately incomplete Java. Fifteen required expressions stand in for omitted environment and evidence commitments. NATIVE binds the approved shared build. BURST_INSIDE and BURST_RECEIPT require the authenticated original evidence. Other expressions preserve historical generation exclusions. No defaults are valid. Only the existing controlled integration process with independently verified original values can restore the exact source. Preserve LF here and use the host's CRLF projection only during integration.
 

@@ -863,22 +863,7 @@
         String[] failure=new String[2];
         if(!m1015Room(s,q,stage,failure))throw new IllegalStateException("market-block-"+stage+"-"+failure[1]);
     }
-    // A1269 integer apron and one straight corridor, no alternate destination.
-    private static final int m1268Legs=8;
-    private static location m1268Point(obj_id s,int i) throws Exception {
-        jedi501Require(i>=0 && i<=m1268Legs,"market-index");
-        return m1268Ground(s,-6131f-1.375f*i,1860f+.25f*i);
-    }
-    private static void m1268Apron(location a,location b) throws Exception {
-        // Before the single warp only. No self collider at the destination.
-        for(int j=0;j<=6;j++){
-            float x=a.x+(b.x-a.x)*j/6f,z=a.z+(b.z-a.z)*j/6f;
-            location q=c838Ground(x,z);
-            for(float y:new float[]{.7f,1.3f})
-                jedi501Require(!getCollidesWithObject(new location(x,q.y+y,z,q.area),.65f),"market-apron");
-        }
-    }
-    // A1268. One pre-STAP visitor, one placement. All later motion is ordinary client input.
+    // A1323. One ordinary direct pre-STAP landing. No client coordinates.
     private static location m1268Ground(obj_id s,float x,float z) throws Exception {
         location q=c838Ground(x,z);
         location walk=getGoodLocationAvoidCollidables(2f,2f,new location(x-1,q.y,z-1,q.area),
@@ -887,42 +872,6 @@
             && walk.x==x && walk.z==z && Math.abs(walk.y-q.y)<=.25,"market-footing");
         m1015Arrival(s,q,"centre");
         return q;
-    }
-    private static void m1268Sweep(obj_id s,location a,location b,boolean sight) throws Exception {
-        double dx=b.x-a.x,dz=b.z-a.z,sq=dx*dx+dz*dz;
-        float body=Math.max(.6f,getObjectCollisionRadius(s));
-        jedi501Require(Double.isFinite(sq) && sq<=2.25 && Float.isFinite(body),"market-segment");
-        location prev=null;
-        int count=Math.max(1,(int)Math.ceil(Math.sqrt(sq)*4));
-        for(int k=0;k<=count;k++){
-            location q=m1268Ground(s,(float)(a.x+dx*k/count),(float)(a.z+dz*k/count));
-            if(prev!=null)jedi501Require(Math.abs(q.y-prev.y)<=.25,"market-slope");
-            if(k==0 || k==count)jedi501Require(b825Distance(q,k==0?a:b)<=.12,"market-height");
-            prev=q;
-        }
-        obj_id[] near=getObjectsInRange(a,32f);
-        jedi501Require(near!=null,"market-query");
-        boolean physical=false;
-        for(obj_id o:near){
-            if(s.equals(o) || s.equals(getTopMostContainer(o)))continue;
-            jedi501Require(jedi501Local(o) && o.isInitialized(),"market-unresolved");
-            if(!isInWorldCell(o))continue;
-            location u=getWorldLocation(o);
-            if(hasObjVar(o,"buildoutObjectId")){
-                String template=getTemplateName(o);
-                jedi501Require(isInWorld(o) && !isIdValid(getContainedBy(o)) && template!=null
-                    && !template.isEmpty() && "tatooine".equals(u.area) && !isIdValid(u.cell)
-                    && Float.isFinite(u.y),"market-residency");
-                physical=true;
-            }
-            float radius=getObjectCollisionRadius(o);
-            double t=sq==0?0:Math.min(1,Math.max(0,((u.x-a.x)*dx+(u.z-a.z)*dz)/sq));
-            jedi501Require(Float.isFinite(radius) && radius>=0 &&
-                Math.hypot(u.x-a.x-t*dx,u.z-a.z-t*dz)>body+radius,"market-collision");
-        }
-        // Refuse a cold empty neighbourhood. No named remote row needed for the apron.
-        jedi501Require(physical,"market-cold");
-        if(sight && sq>0)jedi501Require(canSee(s,new location(b.x,b.y+1.5f,b.z,b.area)),"market-sight");
     }
     private static location m1268Actual(obj_id s,location want) throws Exception {
         location a=getLocation(s),b=getWorldLocation(s);
@@ -933,84 +882,99 @@
         m1015Arrival(s,a,"landing");
         return a;
     }
-    private static void m946Market(obj_id s,java.util.Map<String,String> r,String phase) throws Exception {
+    private static void m1323Scope(obj_id s,java.util.Map<String,String> r,String phase) throws Exception {
         String[] p=a766Bound(s,r);
         jedi501Require("W7".equals(p[1]) && "market769".equals(p[2]) && r==a766Runs.get(s.toString())
             && Thread.holdsLock(a766Runs) && !hasObjVar(s,"npe.skippingTutorial")
             && !script.library.groundquests.isQuestActiveOrComplete(s,"lifeday_stap_1")
             && !isIdValid(getContainedBy(s)) && getCurrentCommand(s)==0 && pvpGetAlignedFaction(s)==0
             && pvpGetType(s)==PVPTYPE_NEUTRAL && isPlayerActive(s),"market-scope");
+        c838Stationary(s,r,false);
+    }
+    // Indexed physical candidates and effective collision are independent.
+    // An arbitrary marker is insufficient. Preserve live, distinct local sources.
+    private static void m1323Space(obj_id s,location q,boolean before) throws Exception {
+        float size=getObjectCollisionRadius(s);
+        jedi501Require(Float.isFinite(size) && size>=0,"market-radius");
+        float body=Math.max(.6f,size);
+        obj_id[] near=getObjectsInRange(q,32f);
+        jedi501Require(near!=null,"market-query");
+        java.util.Set<obj_id> seen=new java.util.HashSet<>();
+        boolean indexed=false;
+        for(obj_id o:near){
+            if(s.equals(o))continue;
+            jedi501Require(jedi501Local(o) && o.isInitialized(),"market-unresolved");
+            if(s.equals(getTopMostContainer(o)) || !isInWorldCell(o))continue;
+            location u=getWorldLocation(o);
+            jedi501Require(seen.add(o) && isInWorld(o) && !isIdValid(getContainedBy(o))
+                && u!=null && "tatooine".equals(u.area) && !isIdValid(u.cell)
+                && Float.isFinite(u.x) && Float.isFinite(u.y) && Float.isFinite(u.z),"market-residency");
+            float radius=getObjectCollisionRadius(o);
+            double distance=Math.hypot(u.x-q.x,u.z-q.z);
+            jedi501Require(Float.isFinite(radius) && radius>=0 && distance>body+radius,"market-collision");
+            if(hasObjVar(o,"buildoutObjectId") && distance<=32){
+                String template=getTemplateName(o);
+                jedi501Require(template!=null && !template.isEmpty(),"market-residency");
+                int source=getIntObjVar(o,"buildoutObjectId");
+                if(!indexed){
+                    obj_id[] local=getObjectsInRange(u,2f);
+                    jedi501Require(local!=null,"market-query");
+                    for(obj_id match:local)if(o.equals(match)){
+                        jedi501Require(!indexed && getIntObjVar(match,"buildoutObjectId")==source
+                            && template.equals(getTemplateName(match)) && b825Distance(getWorldLocation(match),u)==0,
+                            "market-residency");
+                        indexed=true;
+                    }
+                }
+            }
+        }
+        jedi501Require(indexed,before?"market-site-cold":"market-arrival-cold");
+        if(before){
+            for(float y:new float[]{.7f,1.3f})
+                jedi501Require(!getCollidesWithObject(new location(q.x,q.y+y,q.z,q.area),.65f),"market-sphere");
+        }
+    }
+    private static void m946Market(obj_id s,java.util.Map<String,String> r,String phase) throws Exception {
+        m1323Scope(s,r,phase);
         String label=r.get("channel");
         if("start".equals(phase)){
-            c838Stationary(s,r,false);
-            jedi501Require("setup".equals(label) && !r.containsKey("ready"),"market-start");
-            location q=m1268Point(s,0),first=m1268Point(s,1);
-            m1268Apron(q,first);
-            m1268Sweep(s,q,first,false);
-            c838Store(r,"marketHome",getLocation(s));
-            c838Store(r,"m1268.0",q);
-            m1268Apron(q,first);
-            m1268Sweep(s,q,first,false);
+            jedi501Require("setup".equals(label) && !r.containsKey("ready") && !r.containsKey("move"),"market-start");
+            location q=m1268Ground(s,-6142f,1862f);
+            c838Store(r,"court1323",q);
+            m1323Space(s,q,true);
             a766Place(s,r,q);
             return;
         }
-        jedi501Require("1".equals(r.get("move")) && "1".equals(r.get("arrival")),"market-arrival-phase");
-        int n=Integer.parseInt(r.getOrDefault("marketIndex","0"));
-        if(n==0){
-            jedi501Require("arriving".equals(phase) && "setup".equals(label) && !r.containsKey("ready"),"market-arrival-phase");
-            c838Stationary(s,r,false);
+        boolean end="market-rest".equals(phase);
+        jedi501Require("1".equals(r.get("move")) && "1".equals(r.get("arrival"))
+            && (end ? "read.1".equals(label) && r.containsKey("ready") :
+              "arriving".equals(phase) && "setup".equals(label) && !r.containsKey("ready")),"market-order");
+        location q=c838Pos(r,"court1323",false);
+        location at=m1268Actual(s,q);
+        if(end){
+            jedi501Require(b825Distance(at,c838Pos(r,"rest1323",false))<=.12,"market-motion");
+            String cmd=c838Arm(r,label);
+            if(cmd==null){a766Queue(s,r,phase,.25f);return;}
+            String[] p=a766Bound(s,r);
+            jedi501Require(cmd.equals("A766|"+r.get("sha")+"|"+p[7]+"|"+jedi501Seal(c838Record(r,"setup.json"))+"|1"),
+                "market-bind");
+            jedi501Require(System.currentTimeMillis()-Long.parseLong(r.get("survey1323"))>=15000L,"market-survey");
+            c838Used(r,label,cmd);
         }else{
-            jedi501Require(n<=m1268Legs+2 && n<=24 && "market-walk".equals(phase)
-                && label.equals("read."+n) && r.containsKey("ready"),"market-order");
-            String command=c838Arm(r,label);
-            if(command==null){
-                if(n==m1268Legs+2){
-                    c838Stationary(s,r,false);
-                    m1268Actual(s,c838Pos(r,"m1268.at."+(n-1),false));
-                }
-                a766Queue(s,r,phase,.1f);return;
-            }
-            String prior=c838Record(r,n==1?"setup.json":"read."+(n-1)+".json");
-            jedi501Require(command.equals("A766|"+r.get("sha")+"|"+p[7]+"|"+jedi501Seal(prior)+"|"+n),"market-bind");
-            c838Used(r,label,command);
+            jedi501Require(c838Arm(r,"read.1")==null,"market-early");
+            c838Store(r,"rest1323",at);
         }
-        boolean survey=n==m1268Legs+1,done=n==m1268Legs+2;
-        int i=Math.min(n,m1268Legs);
-        location want=c838Pos(r,"m1268."+i,false);
-        location at=m1268Actual(s,want);
-        if(n==0)m1268Sweep(s,at,at,false);
-        if(n>0 && n<=m1268Legs)m1268Sweep(s,c838Pos(r,"m1268.at."+(n-1),false),at,false);
-        c838Store(r,"m1268.at."+n,at);
-        location next=null,court=null;
-        if(n<m1268Legs){
-            next=m1268Point(s,n+1);
-            m1268Sweep(s,at,next,true);
-            c838Store(r,"m1268."+(n+1),next);
-        }else{
-            court=m1028Ground();
-            jedi501Require(b825Distance(court,want)<=.12,"market-court");
-            m1268Sweep(s,at,at,false);
-            if(!survey && !done)next=at;
-            else {
-                c838Stationary(s,r,false);
-                location stop=c838Pos(r,"m1268.at."+m1268Legs,false);
-                jedi501Require(b825Distance(at,stop)<=.12,"market-stop");
-                if(done)jedi501Require(System.currentTimeMillis()-Long.parseLong(r.get("marketSince"))>=15000L
-                    && b825Distance(at,c838Pos(r,"m1268.at."+(n-1),false))<=.12,"market-survey");
-                else r.put("marketSince",Long.toString(System.currentTimeMillis()));
-            }
-        }
-        String action=done?"done":survey?"survey":n==m1268Legs?"stop":"walk";
-        String fields=",\"scene\":\"tatooine\",\"parent\":\"0\""+c838Pose(s)+",\"index\":"+n
-            +",\"action\":\""+action+"\",\"next_xyz\":"+(next==null?"null":c838XYZ(next))
-            +",\"court_xyz\":"+(survey||done?c838XYZ(court):"null");
+        jedi501Require(b825Distance(q,m1268Ground(s,-6142f,1862f))<=.12
+            && b825Distance(at,m1268Ground(s,at.x,at.z))<=.12,"market-height");
+        m1323Space(s,at,false);
+        String fields=",\"scene\":\"tatooine\",\"parent\":\"0\""+c838Pose(s)
+            +",\"index\":"+(end?1:0)+",\"action\":\""+(end?"done":"survey")
+            +"\",\"next_xyz\":null,\"court_xyz\":"+c838XYZ(q);
         a766Bound(s,r);
         String reply=c838Ready(r,label,fields);
-        if(done){a766Close(s,r,null);return;}
-        if(n==0)r.put("ready",reply);
-        r.put("marketIndex",Integer.toString(n+1));
-        r.put("channel","read."+(n+1));
-        a766Queue(s,r,"market-walk",.1f);
+        if(end){a766Close(s,r,null);return;}
+        r.put("ready",reply);r.put("survey1323",Long.toString(System.currentTimeMillis()));
+        r.put("channel","read.1");a766Queue(s,r,"market-rest",.25f);
     }
     private static void a766Palace(obj_id s,java.util.Map<String,String> r,String phase) throws Exception {
         jedi501Require(!hasObjVar(s,"theme_park_jabba") && !hasObjVar(s,"space_access_jabba")

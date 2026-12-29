@@ -19,30 +19,20 @@ class SourceTests(unittest.TestCase):
         self.assertIn("lo<=now && now<hi", SOURCE)
 
     def test_single_market(self):
-        self.assertEqual(SOURCE.count("int m1268Legs=8"), 1)
-        self.assertIn("m1268Sweep(s,at,next,true)", SOURCE)
+        self.assertEqual(SOURCE.count("    // A1323."), 1)
+        self.assertNotIn("m1268Legs", SOURCE)
         self.assertIn('if("market769".equals(p[2]))jedi501Require("W7".equals(p[1])', SOURCE)
-        data = SOURCE.encode()
-        start = data.index(b'    private static final int m1268Legs=8;')
-        self.assertIn(b'm1268Sweep', data[start:])
 
-    def test_approach(self):
-        import math
-        start = SOURCE.index("    // A1269 integer apron")
+    def test_direct(self):
+        start = SOURCE.index("    // A1323.")
         inc = SOURCE[start:SOURCE.index("    private static void a766Palace(", start)]
         self.assertEqual(inc.count("a766Place("), 1)
-        self.assertEqual(inc.count("m1028Ground()"), 1)
-        for op in ("warpPlayer(", "setLocation(", "queueCommand(", "sendSignal(", "grantQuest(", "preload"):
+        for op in ("warpPlayer(", "setLocation(", "queueCommand(", "sendSignal(", "grantQuest(", "preload", "read.2"):
             self.assertNotIn(op, inc)
-        for guard in ("if(command==null)", "c838Used(r,label,command)", ">=15000L",
-                      "n<=m1268Legs+2", "-6131f-1.375f*i,1860f+.25f*i"):
+        for guard in ('c838Used(r,label,cmd)', '>=15000L', 'c838Record(r,"setup.json")',
+                      'c838Arm(r,"read.1")==null', 'end?"done":"survey"', 'm1268Ground(s,-6142f,1862f)'):
             self.assertIn(guard, inc)
-        self.assertEqual(inc.count("{"), inc.count("}"))
-        self.assertEqual(SOURCE.count("m1028Resident(q,"), 23)
-        points = [(-6131-1.375*i,1860+.25*i) for i in range(9)]
-        self.assertEqual(points[-1], (-6142, 1862))
-        self.assertTrue(all(math.dist(a,b)<1.5 for a,b in zip(points,points[1:])))
-        reasons = set(re.findall(r'"(market-[a-z-]+)"', inc)) - {"market-walk"}
+        reasons = set(re.findall(r'"(market-[a-z-]+)"', inc)) - {"market-rest"}
         self.assertEqual(sorted(reasons), json.loads((ROOT / "market_labels.json").read_text()))
 
     def test_terminal(self):
