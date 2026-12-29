@@ -25,6 +25,63 @@ def lines(s):
     need(list(result)==sorted(result))
     return result
 
+BANK={'fish.out','fish.in','fish.gear','fish.bank'}
+CUSTODY={'bm718.'+name for name in ('site','gun718','egg718','cd718','beast718','target718')}
+REASONS=frozenset('''
+617-area 617-arrival 617-attach 617-bank 617-bank-dry 617-cast
+617-changed 617-column 617-edge 617-equipped 617-existing 617-face
+617-files 617-foot 617-gear 617-gear-pin 617-hand 617-idle
+617-incomplete 617-interference 617-landing 617-lane 617-link 617-move
+617-new-bait 617-new-pole 617-obstacle 617-origin 617-owner 617-phase
+617-residency 617-role 617-room 617-scope 617-solid 617-stale
+617-station 617-transfer 617-unbound 617-unresolved 617-water 617-wire
+617-yaw 718-abort 718-arrival 718-authority 718-base 718-blocked
+718-clean-beast 718-clean-cd 718-clean-device 718-clean-egg 718-combat-target 718-contested
+718-custody 718-device 718-distance 718-drift 718-eligible 718-equip
+718-equipped 718-existing 718-factory 718-free 718-gear 718-grant
+718-ground 718-host 718-immunity 718-ledger 718-level 718-link
+718-local 718-npc 718-order 718-other 718-pending-store 718-phase
+718-prior 718-profile 718-quarantine 718-query 718-rate 718-readback
+718-repeat 718-repeat-gear 718-residue 718-role 718-scope 718-setup
+718-site-drift 718-space 718-starter 718-still-active 718-stored 718-uncredited
+718-wild 718-write
+'''.split())
+
+def numbers(values):
+    need(all(re.fullmatch(r'-?[0-9]+(?:\.[0-9]+)?(?:E[+-]?[0-9]+)?',v) for v in values))
+    result=list(map(float,values))
+    need(all(map(math.isfinite,result)))
+    return result
+
+def bank(files,g,nonce,end):
+    transfer=files['fish.out']
+    need(transfer==files['fish.in']==files['fish.gear'])
+    data=transfer.decode('ascii').split('|')
+    need(data[:-1]==['A766','fishing617',g['request'],g['actor'],g['attempt'],g['generation'],nonce,str(end)])
+    need(integer(data[-1])<=2147483647)
+    row=files['fish.bank']
+    need(row.startswith(transfer+b'|') and len(row)<512)
+    pole,bait,count,xyz,yaw,water=row[len(transfer)+1:].decode('ascii').split('|')
+    need(obj(pole) and obj(bait) and len({pole,bait,g['actor']})==3 and 0<integer(count)<=2147483647)
+    need(xyz.startswith('[') and xyz.endswith(']'))
+    x,y,z,angle,height=numbers([*xyz[1:-1].split(','),yaw,water])
+    need(math.hypot(x+5434,z+2632.25)<=.18 and abs(math.remainder(angle,360))<.01)
+    return dict(pole=pole,bait=bait,count=int(count),position=[x,y,z],yaw=angle,water=height)
+
+def custody(files,g,ids,egg):
+    def detail(key):
+        prefix=(g['request']+'|'+g['actor']+'|'+key+'|').encode()
+        raw=files['bm718.'+key]
+        need(raw.startswith(prefix) and len(raw)<=len(prefix)+200)
+        return raw[len(prefix):].decode('ascii')
+    site=detail('site').split(',')
+    need(site[:3]==['0','-4883','-5028'])
+    a,b,d,c=numbers(site[3:])
+    need(abs(a-c)<.4 and abs(abs(a-b)-d)<.001 and d>=0)
+    need(detail('gun718') in (ids[4],'existing|'+ids[4]))
+    for key,value in zip(('egg718','cd718','beast718','target718'),(egg,*ids[1:4])):
+        need(detail(key)==value)
+
 class Window:
     def __init__(self,g,host):
         self.g=dict(g)
@@ -43,9 +100,9 @@ class Window:
         at=self.host.current(dict(self.g))
         need(type(at) is int and max(self.now,self.g['created'])<=at<self.g['expires'])
         self.now=at
-    def open(self,files):
+    def permit(self,files):
         g=self.g
-        need(set(files)==(BASE if self.mode==FISH else BASE|{'read.1.json'}))
+
         raw=files['request.permit']
         p=raw.decode('ascii').split('|')
         proof=files['creation.proof']
@@ -57,6 +114,30 @@ class Window:
         need(all(str(n)==s for n,s in zip((born,start,end),p[8:11])) and born==g['created']
             and 0<=start-born<=120000 and start<=self.now<end==min(g['expires'],start+180000))
         self.nonce,self.start,self.end,self.last=p[7],start,end,start
+    def hold(self,files):
+        # Only a matched, trusted original exchange may supply a public reason.
+        need(not self.spent)
+        self.spent=True
+        self.check()
+        self.permit(files)
+        raw=files['setup.json']
+        need(0<len(raw)<=2048)
+        d=json.loads(raw.decode('ascii'),object_pairs_hook=pairs)
+        need(type(d) is dict)
+        at=d.pop('observed_ms')
+        reason=d.pop('reason')
+        g=self.g
+        need(type(at) is int and self.start<=at<=self.now and at<self.end and d==dict(
+            status='hold',recipe=g['recipe'],actor=g['actor'],attempt=g['attempt'],
+            generation=g['generation'],nonce=self.nonce,request_sha=g['request']))
+        prefix='617-' if self.mode==FISH else '718-'
+        return reason if type(reason) is str and reason in REASONS and reason.startswith(prefix) else 'unknown'
+
+    def open(self,files):
+        self.permit(files)
+        need(set(files)==BASE|(BANK if self.mode==FISH else CUSTODY|{'read.1.json'}))
+        p=files['request.permit'].decode('ascii').split('|')
+        g=self.g
         self.initial=dict(files)
         self.arm='|'.join(('A766',g['request'],p[7],sha(files['setup.json']))).encode('ascii')
     def read(self,raw,phase):
@@ -81,12 +162,21 @@ class Window:
         self.check()
         if fish:
             # First ordinary cast is needed before the observer can bind.
-            cast=h.first_cast(dict(g))
+            pre=dict(h.bank_snapshot())
+            self.check()
+            need(set(pre)==(BASE-{'setup.json'})|BANK)
+            self.permit(pre)
+            gear=bank(pre,g,self.nonce,self.end)
+            self.check()
+            need(self.now<self.end)
+            cast=h.first_cast(dict(g),dict(gear))
+            need(all(cast[k]==gear[k] for k in ('pole','bait')))
             need(cast['actor']==g['actor'] and cast['cast']=='1' and cast['sent'] is True)
         files=h.setup_snapshot()
         self.check()
         self.open(files)
         if fish:
+            need(all(files[k]==v for k,v in pre.items()))
             bound=lines(self.read(files['setup.json'],'bound'))
             need(bound==dict(subject=g['actor'],sha=g['request'],expires=str(self.end),
                 cast='1',pole=cast['pole'],bait=cast['bait']))
@@ -99,6 +189,7 @@ class Window:
             created=self.read(files['read.1.json'],'created')
             prior=self.read(files['setup.json'],'prior')
             ids=before(g,created,prior,self.start,self.last)
+            custody(files,g,ids,created.split("|")[1])
             self.check()
             need(self.now<self.end and h.retain_prior(dict(files)) is True)
             self.check()
@@ -112,12 +203,13 @@ class Window:
         need(h.publish_once(dict(self.initial),self.arm) is True)
         final=h.terminal_snapshot()
         self.check()
-        need(set(final)==set(self.initial)|ARM|(set() if fish else {'read.2.json'})
+        need(set(final)==set(self.initial)|ARM|(set() if fish else {'read.2.json','bm718.clear'})
             and all(final[k]==v for k,v in self.initial.items()) and final['cast.arm']==final['cast.used']==self.arm)
         if fish:
             return fishing(bound,lines(self.read(final['cast.json'],'taken')),peer)
         after=self.read(final['read.2.json'],'after')
         need(int(after.split('|')[4])<=self.last)
+        need(final['bm718.clear']==(g['request']+'|'+g['actor']+'|clear|'+sha(after.encode())).encode())
         released=self.read(final['cast.json'],'released')
         result=compare(g['request'],g['actor'],self.start,self.end,created,prior,after,released)
         need(peer['credit'] is True and type(peer['owner_damage']) is int and peer['owner_damage']==result['owner_damage'])

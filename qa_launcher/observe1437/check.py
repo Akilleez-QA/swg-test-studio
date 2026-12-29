@@ -37,6 +37,9 @@ class Fake:
         self.extra = {}
         self.peer = dict(actor='10', sent=True)
         if mode == FISH:
+            pin = '|'.join(('A766','fishing617',req,'10',g['attempt'],g['generation'],'f'*32,str(self.end),'123')).encode()
+            self.setup.update(dict.fromkeys(('fish.in','fish.out','fish.gear'),pin))
+            self.setup['fish.bank']=pin+b'|11|12|3|[-5434.0,22.0,-2632.25]|0.0|21.0'
             bound = dict(subject='10', pole='11', bait='12', cast='1', sha=req, expires=str(self.end))
             self.setup['setup.json'] = self.reply('bound', wire(bound), 10)
             self.taken = dict(bound, stage='converted-delivered', marker='13', inventory='14',
@@ -49,6 +52,8 @@ class Fake:
                              new_direct_child=True)
         else:
             self.setup['read.1.json'] = self.reply('created', 'created|15|11|12|13', 5)
+            for key,val in dict(site='0,-4883,-5028,1,1,0,1',gun718='existing|14',egg718='15',cd718='11',beast718='12',target718='13').items():
+                self.setup['bm718.'+key]=f'{req}|10|{key}|{val}'.encode()
             self.prior = (f'718|prior|{req}|-|{start+9}|10|11|12|13|14|28|27|27|28|0|0|1.0|'
                           '0|false|0|0|3|false|1|7|100|true|false|false|-1|null|')
             self.after = (f'718|after|{req}|{digest(self.prior.encode())}|{start+30}|10|11|12|13|14|'
@@ -60,6 +65,7 @@ class Fake:
         self.publish = True
 
     def post(self, after):
+        self.extra['bm718.clear']=(self.g['request']+'|10|clear|'+digest(after.encode())).encode()
         release = f"released|{self.g['request']}|{digest(after.encode())}|10|11|12|13|14"
         self.extra['read.2.json'] = self.reply('after', after, 35)
         self.extra['cast.json'] = self.reply('released', release, 40)
@@ -76,7 +82,10 @@ class Fake:
             raise ValueError('grant')
         return self.at
 
-    def first_cast(self, grant):
+    def bank_snapshot(self):
+        return {k:v for k,v in self.setup.items() if k!='setup.json'}
+
+    def first_cast(self, grant, gear):
         self.calls.append('first')
         return dict(actor='10', sent=True, cast='1', pole='11', bait='12')
 
@@ -125,6 +134,33 @@ class Checks(unittest.TestCase):
             with self.assertRaises(ValueError):
                 w.run()
             self.assertEqual(f.calls, order)
+
+    def test_physical(self):
+        for mode,op in ((FISH,'first'),(BEAST,'combat')):
+            for name in Fake(mode).setup:
+                if not name.startswith(('fish.', 'bm718.')): continue
+                f=Fake(mode)
+                f.setup[name]+=b'!'
+                self.reject(f,op)
+        f=Fake(BEAST)
+        f.extra['bm718.clear']+=b'!'
+        self.reject(f)
+        for old,new in ((b'22.0',b'nan'),(b'-5434',b'-5435'),(b'11|12',b'11|11')):
+            f=Fake(FISH)
+            f.setup['fish.bank']=f.setup['fish.bank'].replace(old,new)
+            self.reject(f,'first')
+
+    def test_hold(self):
+        for reason in ('617-landing','718-gear','unknown-private'):
+            f=Fake(FISH)
+            d=json.loads(f.setup['setup.json'])
+            del d['payload'], d['phase']
+            d.update(status='hold',reason=reason)
+            f.setup['setup.json']=json.dumps(d).encode()
+            self.assertEqual(Window(f.g,f).hold(f.setup),reason if reason=='617-landing' else 'unknown')
+            d['actor']='22'
+            f.setup['setup.json']=json.dumps(d).encode()
+            with self.assertRaises(ValueError): Window(f.g,f).hold(f.setup)
 
     def test_scope(self):
         for key, value in [('tester','W8'), ('ordinary',1), ('fresh',False), ('scene','tatooine'),
