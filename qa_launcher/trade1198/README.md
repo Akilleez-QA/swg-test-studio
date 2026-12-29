@@ -141,3 +141,19 @@ in metres. Missing root or child baselines may still be pending when
 current ownership ends. Preserve those as incomplete. Send returns are
 local observations only. Use the verified parent exit projection for
 logout and keep identity and process evidence separate.
+
+### Isolating spent paired identities
+
+Before allocating a successor, verify the complete signed prior row,
+its archive and both birth commitments. For a retired pair with two
+unconfirmed ordinary logouts, call isolation1735.protect(previous, used,
+locks, roster) in the same reservation transaction. Count current
+reservations once, excluding the prospective assignment itself. Supply
+roster slot names. Pass the returned count and blocked set to the
+normal allocator as ten minus count and excluded locks. Recheck on
+every reload. Run distinct(previous, current) after authorization and
+at each birth. Pass the prior births to the ordinary creation collision
+check before creating an account. Keep the full creation ledger active.
+Never interpret slot isolation as logout confirmation. Continue to
+check current service, owner, site and ability to accommodate both peers.
+This library does not archive a job or authorize a successor.
