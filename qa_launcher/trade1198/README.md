@@ -47,3 +47,10 @@ The two actor directories and permit lifetimes must already be bound.
 exit1619 needs the host exchange1508 and fresh_capacity modules. Use both
 independent original close sequences and the parent process status.
 Never treat process exit alone as two ordinary logouts.
+
+Call order1633.check_order with the authenticated authority digest, original grant,
+and ordered committed records. Before reserving an operation pass pending as
+the proposed request. Before committing, append the candidate record to a copy
+and check again without pending. This checks order and evidence consistency
+only. Authentication, validity time, actual custody, and once-only persistence
+remain supervisor duties. An accepted prefix is never itself a passing result.
