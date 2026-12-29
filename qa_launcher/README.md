@@ -48,12 +48,20 @@ matching supported server setup and operator adapters on the same service.
 
     python3 -IB qa_launcher/managed.py "$BOARD" check
     python3 -IB qa_launcher/managed.py "$BOARD" pull show --id Controller-realm-health
+    python3 -IB qa_launcher/managed.py "$BOARD" ready
     python3 -IB qa_launcher/managed.py "$BOARD" launch
 
 Use check from each original operator's own clean terminal. W1 and W2 use
-their normal pull health procedure. W1 launch displays current rows. W3 and
-W8 launch independently, with their private descriptor, work and library
-locations selected locally. Once current service health and each tester's
+their normal pull health procedure. After health collection, W1, W3 and W8 use ready to verify the measured
+M27 generation and the pinned current service health receipt. The launcher
+selects only the owner-prepared E220 descriptor indexed by that full
+generation under the account's private Studio directory. It verifies the
+package at SWGProjects/swg-web-client against parity_modules.json and
+creates disjoint role and generation work folders for W3 and W8. A stale
+export stops selection. Start in a clean terminal. No key, descriptor path or
+individual tester directory needs to be shared. The game exchange still
+checks the actual directory device, inode and service UID before publication.
+W1 launch displays current rows. W3 and W8 launch independently. Once current service health and each tester's
 readiness are verified, W1 enters assign followed by the exact registered
 case ID. Only the new ten-character prefix is relayed. An interrupted wait
 can be reopened in a new terminal against the same current unentered offer.

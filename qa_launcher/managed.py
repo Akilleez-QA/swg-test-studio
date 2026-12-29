@@ -41,7 +41,11 @@ def main():
         if args==["check"]:
             print(role,"current selection verified. No operation started.")
             return
-        if args==["launch"] and role!="W2":
+        if args in (["ready"],["launch"]) and role in ("W1","W3","W8"):
+            from qa_launcher.current import prepare
+            prepare((root,role,key))
+            if args==["ready"]:
+                return
             import launch
             sys.argv=[sys.argv[0],role,"--board",str(root)]
             return launch.main()
