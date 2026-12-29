@@ -1,0 +1,366 @@
+--- a/enter616.py
++++ b/enter616.py
+@@ -53,5 +53,5 @@
+         _need(not any(os.getenv(k) for k in ("SSH_TTY", "SSH_CLIENT", "SSH_CONNECTION")))
+         identity = _terminal()
+-        deadline = time.monotonic() + 20
++        deadline = None
+         stage="precheck"
+         _need(guard() is not False and _terminal() == identity and not _ready())
+@@ -69,5 +69,5 @@
+         try:
+             def current():
+-                _need(time.monotonic() < deadline and _terminal() == identity
++                _need((deadline is None or time.monotonic() < deadline) and _terminal() == identity
+                       and not signal.sigpending().intersection(_SIGNALS))
+
+@@ -80,4 +80,5 @@
+                 stage="prompt"
+                 _need(os.write(2, _PROMPT) == len(_PROMPT))
++                deadline = time.monotonic() + 20
+                 while True:
+                     stage="waiting"
+@@ -88,4 +89,6 @@
+                         current()
+                         key=os.read(0, 1)
++                        stage="final-deadline"
++                        _need(time.monotonic()<deadline)
+                         stage="newline" if key==b"\n" else "not-return"
+                         _need(key == b"\r")
+@@ -100,6 +103,4 @@
+                                 stage="final-"+why
+                             raise
+-                        stage="final-deadline"
+-                        _need(time.monotonic()<deadline)
+                         stage="final-terminal"
+                         _need(_terminal()==identity)
+--- a/fresh_input.py
++++ b/fresh_input.py
+@@ -78,5 +78,5 @@
+         return True
+
+-    if market and "poll1302" in getattr(guard,"__dict__",{}):
++    if (market or case=="Controller-P13-367") and "poll1302" in getattr(guard,"__dict__",{}):
+         current.poll1302=lambda:current(guard.poll1302)
+
+--- a/fresh_operator.py
++++ b/fresh_operator.py
+@@ -91,5 +91,5 @@
+     """Read-only waiting poll. Precheck, CR and postcheck retain q.check transactions."""
+     import beta264,time
+-    require(case=="Controller-P14-769" and ctx[1]=="W7","market poll")
++    require((case,ctx[1]) in (("Controller-P14-769","W7"),("Controller-P13-367","W3")),"assigned poll")
+     state=beta264.snapshot(*ctx)
+     now=int(time.time())
+@@ -150,5 +150,5 @@
+         return verify_active(lambda:q.check(*args))
+
+-    if j.get("phase1268") is True and j["recipe"]=="market769" and ctx[1]=="W7":
++    if j.get("phase1334") is True and j["recipe"]=="entertainer367" and ctx[1]=="W3":
+         def poll():
+             return verify_active(lambda:poll1302(*args))
+--- a/service1310.py
++++ b/service1310.py
+@@ -1,3 +1,3 @@
+-"""Only the three zero-action retirements committed by the measured M29 transition."""
++"""Only the two zero-action retirements committed by the measured M29 transition."""
+ from swg_test_studio.pull_board import require,fingerprint as pin,transaction,audit
+ import common1310 as c, bridge1310 as b, fresh_queue as q, wire1192
+@@ -8,5 +8,5 @@
+     return old["history"]+[dict(prior=old,commitment=pin(old),attempt=old["attempt"],action=False,disposition=old["issue"])]
+
+-def validate(root,state,j):
++def first(root,state,j):
+     k=j["id"]
+     require(k in b.CASES and j.get("phase1310") is True and not {"interaction","phase825"}&j.keys(),ERR)
+@@ -32,4 +32,56 @@
+     return check_plan(j,j["spec"],phase_site=wire1192.site(k))
+
++M29="ACCEPTED_GENERATION"
++PREVIOUS_CODE="54ad483e88f2092b47cac975aa20afe7b72f6b807f43ba96311e45c620bb728c"
++
++def original1334(root,state,j):
++    from swg_test_studio.pull_board import verify
++    from swg_test_studio.store import read_json
++    require(j["id"]==b.ENT and j["recipe"]=="entertainer367" and j["tester"]=="W3"
++        and j["attempt"].startswith("RETIRED_PREFIX") and j["version"]==30 and j.get("phase1310") is True
++        and "phase1334" not in j and j["revision"]==PREVIOUS_CODE
++        and j["generation"]==state["realm"]["generation"]==M29 and j["stage"]=="retired"
++        and j["status"]=="submitted" and j["issue"]=="enter-world-final-deadline"
++        and j["action"] is j["driver_active"] is False and j["events"]==[]
++        and not j.get("pending") and not j.get("peer_uncertain") and j["review"]["reviewer"]=="W1"
++        and j["outcome"]==j["review"]["outcome"]=="partial" and j["exit"]==dict(
++        world_entered=False,ordinary_logout=False,frame=None,process_ended=True)
++        and j["birth"]==state["fresh_actors"][j["attempt"]]
++        and j["disposition"]==q.fresh_capacity.disposition(j["bindings"],{"actor":j["exit"]}),ERR)
++    require(j["world"] is False and not j.get("facts1176") and j["authorization_sha"]==q._authorize(state,j),ERR)
++    first(root,state,j)
++    ref=verify(root,j["report"],{"evidence"})
++    require(ref["path"]=="evidence/"+j["attempt"]+"/fresh.json",ERR)
++    r=read_json(root/ref["path"])
++    require(pin(r)==j["expected"]==j["review"]["expected"] and r==dict(
++        id=b.ENT,tester="W3",recipe="entertainer367",attempt=j["attempt"],generation=M29,
++        authorization=j["authorization_sha"],events=[],creation=j["birth"]["creation_receipt_sha"],
++        observed=r["observed"],result=dict(measured=False,issue=j["issue"],site="enter616.py:129"))
++        and j["started"]<=r["observed"]<=state["now"],ERR)
++
++    from intake1176 import outcome
++    outcome(j,r,"partial")
++    path=root/"returns"/(j["requester"]+"-"+b.ENT+"-"+j["attempt"]+".json")
++    require(path.resolve()==path and read_json(path)==dict(id=b.ENT,requester=j["requester"],
++        revision=j["source"],report=ref,review=j["review"],tickets=j["spec"]["tickets"]),ERR)
++
++def validate(root,state,j):
++    if "phase1334" not in j:return first(root,state,j)
++    old=j["history"][-1]["prior"]
++    original1334(root,state,old)
++    require(j["phase1334"] is j["phase1310"] is True and j["history"]==history(old)
++        and all(j[f]==old[f] for f in FIELDS)
++        and not {"phase825","interaction"}&j.keys() and j["phase1210"] is j["phase1198"] is True,ERR)
++    if "attempt" in j:
++        require(j["serial"]==old["serial"]+1==len(j["history"])+1 and j["version"]>=32
++            and j["member"]==old["member"] and j["epoch"]==old["epoch"]
++            and j["attempt"]!=old["attempt"] and j["revision"]!=old["revision"]
++            and j["generation"]==M29 and j["deployment"]==dict(old["deployment"],entry1334=pin(old))
++            and j["authorization_sha"]==q._authorize(state,j) and j["issued"]>=old["issued"],ERR)
++    else:
++        require(j["status"]=="queued" and j["version"]==31 and j["stage"]=="eligible1198",ERR)
++    from intake1176 import check_plan
++    return check_plan(j,j["spec"],phase_site=wire1192.site(b.ENT))
++
+ def rewind(root,state):
+     m=state["jobs"][c.MAINTENANCE]
+@@ -43,12 +95,14 @@
+         if "phase1310" not in j:continue
+         validate(root,state,j)
+-        if "birth" in j:
+-            birth=j["birth"]
+-            require(actors.pop(j["attempt"])==birth and birth["attempt"]==j["attempt"]
+-                and birth["slot"]==j["bindings"]["actor"] and birth["roster_confirmed"] is True
+-                and birth["creation_receipt_sha"]==pin([j["authorization_sha"],
+-                    {name:v for name,v in birth.items() if name!="creation_receipt_sha"},j["member"],j["generation"],j["serial"]])
+-                and j["commitment"]==q.fresh_capacity.bind(j["spec"],j["bindings"],"actor",j["tester"],
+-                    j["attempt"],birth,actors.values(),roster=state["setup"]["slots"].values()),ERR)
++        chain=[j,j["history"][-1]["prior"]] if j.get("phase1334") else [j]
++        for j in chain:
++            if "birth" in j:
++                birth=j["birth"]
++                require(actors.pop(j["attempt"])==birth and birth["attempt"]==j["attempt"]
++                    and birth["slot"]==j["bindings"]["actor"] and birth["roster_confirmed"] is True
++                    and birth["creation_receipt_sha"]==pin([j["authorization_sha"],
++                        {name:v for name,v in birth.items() if name!="creation_receipt_sha"},j["member"],j["generation"],j["serial"]])
++                    and j["commitment"]==q.fresh_capacity.bind(j["spec"],j["bindings"],"actor",j["tester"],
++                        j["attempt"],birth,actors.values(),roster=state["setup"]["slots"].values()),ERR)
+         rows[k]=j["history"][-1]["prior"]
+     past=dict(state,realm=prior,epoch=m["epoch"],fresh766=rows,fresh_actors=actors,
+@@ -72,22 +126,27 @@
+         dep.update(control1028=dict(court_xz=COURT_XZ,placements=1))
+     else:dep.update(phase1192=wire1192.phase(k))
++    if job.get("phase1334"):
++        dep["entry1334"]=pin(job["history"][-1]["prior"])
+     return dep
+
+ def offer(ctx,k,expected):
+     root,who,_=ctx
+-    require(who=="W1" and k in b.CASES,ERR)
++    require(who=="W1" and k==b.ENT,ERR)
+     with transaction(*ctx) as (con,state):
+-        prev=rewind(root,state)["fresh766"][k]
++        j=state["fresh766"][k]
++        rewind(root,state)
++        prev=j["history"][-1]["prior"] if j.get("phase1334") else j
++        original1334(root,state,prev)
+         require(expected==prev["expected"],ERR)
+-        j=state["fresh766"][k]
+-        if j.get("phase1310"):
++        if j.get("phase1334"):
+             require(j["status"]=="assigned" and j["stage"]=="offered" and j["started"] is None,ERR)
+             q._check(root,state,j)
+             return q.public(j)
+-        row=dict({f:prev[f] for f in FIELDS},history=history(prev),phase1310=True,
+-                 version=prev["version"]+1,status="queued",stage="eligible1198")
+-        if k!=b.MARKET:row.update(phase1198=True,phase1210=True)
+-        state["fresh766"][k]=row
+-        result=q._assign(ctx,k,row["request_sha"],con,state)
+-        audit(con,who,"fresh-c1310",k,dict(prior=pin(prev),attempt=result["attempt"]))
++        other=state["fresh766"][b.SHOP]
++        require(other["status"]=="submitted" and other["stage"]=="retired" and other["exit"]["process_ended"] is True
++                and not other["driver_active"] and other.get("review",{}).get("reviewer")=="W1",ERR)
++        state["fresh766"][k]=dict({f:prev[f] for f in FIELDS},history=history(prev),phase1310=True,
++                 phase1334=True,phase1210=True,phase1198=True,version=31,status="queued",stage="eligible1198")
++        result=q._assign(ctx,k,prev["request_sha"],con,state)
++        audit(con,who,"fresh-entry1334",k,dict(prior=pin(prev),attempt=result["attempt"]))
+         return result
+--- /dev/null
++++ b/qa_launcher/jobs1334.py
+@@ -0,0 +1,60 @@
++"""Single M29 W3 successor after a pre-entry timeout."""
++import os,sys,time,json,traceback
++from pathlib import Path
++sys.path.insert(0,str(Path(__file__).resolve().parent))
++import driver1250 as driver
++
++def main():
++    driver.engine()
++    import managed,beta264,service1310 as v,fresh_operator,current1310 as local
++    from fresh_peer import _grant
++    root=Path(sys.argv[1])
++    who,key=managed.select(root)
++    ctx=root,who,key
++    op,k,*rest=sys.argv[2:]
++    driver.check(k==v.b.ENT)
++    tester,version,*_=v.b.EXPECTED[k]
++    driver.check(who=="W1" and (op in ("review","result") and not rest or op=="offer" and len(rest)==1
++       or op=="collect" and len(rest)==3) or who==tester and op=="launch" and not rest)
++    def current():
++        s=beta264.snapshot(*ctx)
++        j=s["fresh766"][k]
++        m=s["jobs"][v.c.MAINTENANCE]
++        v.c.view(root,s)
++        past=v.rewind(root,s)
++        old=past["fresh766"][k]
++        with v.b.m28():
++            driver.check(v.b.phases.q.requested(root,past,old)==old["spec"])
++        if op in ("offer","launch"):
++            local.health(root,s,s["realm"]["generation"],m["report_sha256"])
++            local.inputs(root,who,s["realm"]["generation"])
++        if not j.get("phase1334"):v.original1334(root,s,j)
++        if j.get("phase1310"):
++            driver.check(_grant(s,j)["group"]==m["review1310"]["group"])
++            if op=="launch" and j.get("phase1334"):v.q._check(root,dict(s,now=int(time.time())),j)
++        return j
++    j=current()
++    if op in ("review","result"):
++        print(json.dumps(v.q.public(j)))
++    elif op=="collect":
++        driver.check(j.get("phase1334") is True)
++        v.q.collect(ctx,k,*rest)
++        print("Collected",k)
++    elif op=="offer":
++        print(tester,k,v.offer(ctx,k,*rest)["attempt"][:10])
++    else:
++        driver.check(j.get("phase1334") is True and j["version"]==32 and j["tester"]==who
++            and j["status"]=="assigned" and j["stage"]=="offered" and j["started"] is None
++            and not j["events"] and j["driver_active"] is j["action"] is False and "birth" not in j)
++        fresh_operator._local()
++        prefix=input("New W1 prefix, or Return to cancel: ").strip()
++        if not prefix:return
++        driver.check(current()==j and j["attempt"][:10]==prefix)
++        fresh_operator.run(ctx,k,j["attempt"],os.environ["SWG_C1212_WORK"],os.environ["SWG_C1212_LIBRARY"])
++        print("Operator returned. Verify signed result.")
++
++if __name__=="__main__":
++    try:main()
++    except Exception as exc:
++        f=next(f for f in reversed(traceback.extract_tb(exc.__traceback__)) if f.name not in ("require","check"))
++        sys.exit(f"Preserve state. {type(exc).__name__} at {Path(f.filename).name}:{f.lineno}")
+--- /dev/null
++++ b/test_entry1334.py
+@@ -0,0 +1,107 @@
++from unittest import TestCase
++from unittest.mock import patch
++from contextlib import nullcontext
++from copy import deepcopy
++from pathlib import Path
++from tempfile import TemporaryDirectory
++import json
++import service1310 as v
++from swg_test_studio.pull_board import fingerprint as pin,sha
++q=v.q
++class Successor(TestCase):
++    def setUp(self):
++        root=Path(self.enterContext(TemporaryDirectory())).resolve()
++        k=v.b.ENT
++        args=self.ctx=root,"W1",None
++        self.k=k
++        spec=q.requirements(k,dict(tester="W3"))
++        ident=dict(id=k,requester='Controller',tester="W3",source={},input={},recipe=spec['recipe'],spec=spec,
++            request_sha=pin(spec),parent="p")
++        past=dict(ident,version=24,history=[],deployment=dict(member="former"),issue="setup-hold-market-residency",
++            attempt=pin(k)[:32],revision="previous")
++        a="RETIRED_PREFIX"+"a"*22
++        birth=dict(creation_receipt_sha=pin(a))
++        dep=dict(recipes=["entertainer367"],member=v.c.MEMBER,original1310=pin(past),phase1192=v.wire1192.phase(k))
++        member={"capabilities":["protocol"]}
++        j=self.row=dict(ident,history=v.history(past),version=30,world=False,phase1310=True,revision=v.PREVIOUS_CODE,
++            status="submitted",issue="enter-world-final-deadline",action=False,driver_active=False,stage="retired",
++            plan={},serial=2,issued=2,started=3,events=[],birth=birth,attempt=a,bindings=dict(actor="qa01"),epoch=28,
++            member=pin(member),generation=v.M29,deployment=dep,outcome="partial",exit=dict(
++                world_entered=False,process_ended=True,ordinary_logout=False,frame=None))
++        birth.update(actor="one",account="two")
++        site=v.wire1192.site(k)
++        j.update(locks=sorted(["actor:one","account:two","slot:qa01","resource:"+site]),
++            plan=dict(resources=[site],designated="W3",roles=dict(actor=["qa01"]),kind="protocol",world=False,surface=None,procedure={},scenes=["tatooine"]))
++        j["disposition"]=q.fresh_capacity.disposition(j["bindings"],dict(actor=j["exit"]))
++        s=self.state=dict(holds={},fresh766={k:j},epoch=28,realm=dict(generation=v.M29,setup=pin(1),build=v.c.BUILD),
++            jobs={v.c.MAINTENANCE:dict(epoch=27,carry1310=dict(p13={k:pin(past)}))},
++            now=10,setup=dict(slots={}),fresh_actors={a:birth},instance='i',inode=42)
++        s["fresh766"][v.b.SHOP]=dict(status="submitted",stage="retired",exit=dict(process_ended=True),driver_active=False,review=dict(reviewer="W1"))
++        j["authorization_sha"]=q._authorize(s,j)
++        r=dict(id=k,tester="W3",recipe="entertainer367",attempt=a,generation=v.M29,authorization=j["authorization_sha"],
++            events=[],creation=birth["creation_receipt_sha"],observed=4,
++            result=dict(measured=False,issue=j["issue"],site="enter616.py:129"))
++        path=root/'evidence'/a/'fresh.json'
++        path.parent.mkdir(parents=True)
++        path.write_text(json.dumps(r))
++        j.update(report=dict(path=str(path.relative_to(root)),sha256=sha(path.read_bytes())),expected=pin(r),
++                 review=dict(reviewer="W1",outcome="partial",expected=pin(r)))
++        path=root/'returns'/('Controller-'+k+'-'+a+'.json')
++        path.parent.mkdir()
++        path.write_text(json.dumps(dict(id=k,requester='Controller',revision=j["source"],report=j["report"],review=j["review"],tickets=spec["tickets"])))
++        for obj,key,value in [(q.fresh_capacity,'ledger',lambda _:None),(v,'transaction',lambda *a:nullcontext((None,s))),
++            (v,'rewind',lambda *args:None),(v,'audit',lambda *args:None),(q,'audit',lambda *args:None),
++            (q,'_protect',lambda con:None),(q,'_deployment',lambda *a:dict(dep,entry1334=pin(j))),
++            (q,'_available',lambda *args:(pin(member),set())),(q,'_resources',lambda *args:(0,set())),
++            (q.pull,'member_ok',lambda *args:member),(q.realm,'baseline',lambda r:r),(q.realm,'check_plan',lambda *args:None)]:
++            self.enterContext(patch.object(obj,key,value))
++    def test_original(self):
++        for bad in (dict(action=True),dict(version=33),dict(events=[{}]),dict(driver_active=True),
++            dict(exit=dict(self.row["exit"],world_entered=True)),dict(pending=True),dict(tester="W7"),
++            dict(issue="other"),dict(generation="a"*64),dict(expected=pin({}))):
++            self.assertRaises(ValueError,v.original1334,self.ctx[0],self.state,dict(self.row,**bad))
++        self.assertRaises(ValueError,v.offer,self.ctx,self.k,"changed")
++        self.assertRaises(ValueError,v.offer,self.ctx,v.b.SHOP,self.row["expected"])
++    def test_peer(self):
++        self.state["fresh766"][v.b.SHOP]["driver_active"]=True
++        self.assertRaises(ValueError,v.offer,self.ctx,self.k,self.row["expected"])
++    def test_new(self):
++        prev=deepcopy(self.row)
++        a=self.ctx,self.k,prev["expected"]
++        public=v.offer(*a)
++        self.assertEqual(public["version"],32)
++        self.assertEqual(v.offer(*a),public)
++        j=self.state["fresh766"][self.k]
++        self.assertEqual(prev,j['history'][-1]['prior'])
++        self.assertNotEqual(prev["attempt"],j["attempt"])
++        self.assertNotIn("birth",j)
++        self.assertEqual(self.state["fresh_actors"],{prev["attempt"]:prev["birth"]})
++        j.update(started=11)
++        self.assertRaises(ValueError,v.offer,*a)
++
++class Timing(TestCase):
++    def exercise(self,delay,post=True):
++        import enter616 as e
++        from unittest.mock import Mock
++        clock=[0]
++        def guard():
++            clock[0]+=24
++            return clock[0]==24 or post
++        def ready(timeout=0):
++            return timeout>0
++        def read(*a):
++            clock[0]+=delay
++            return b"\r"
++        for obj,name,value in [(e,'_terminal',lambda:1),(e,'_ready',ready),(e.time,'monotonic',lambda:clock[0]),
++                (e.os,'read',read),(e.os,'write',lambda fd,b:len(b)),(e.termios,'tcgetattr',lambda _:[0]*6+[[0]*64]),
++                (e.termios,'tcsetattr',Mock())]:
++            self.enterContext(patch.object(obj,name,value))
++        e.enter("tester",guard)
++    def test_split(self):
++        self.exercise(19.999)
++    def test_late(self):
++        with self.assertRaises(ValueError) as x:self.exercise(20)
++        self.assertEqual(x.exception.entry_stage,"final-deadline")
++    def test_lost(self):
++        with self.assertRaises(ValueError) as x:self.exercise(1,False)
++        self.assertEqual(x.exception.entry_stage,"final-guard")
