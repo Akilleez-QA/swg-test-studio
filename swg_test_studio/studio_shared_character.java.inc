@@ -60,7 +60,7 @@ public class studio_shared_character extends base_script {
         require(check.verify(Base64.getDecoder().decode(lines[1])));
         String[] x = lines[0].split(":", -1);
         require(x.length == 28 && x[0].equals("sc1") && x[1].equals("@DEPLOYMENT@") &&
-                x[2].equals(use) && x[3].matches("baseline|apply|verify"));
+                x[2].equals(use) && x[3].matches("baseline|apply|verify|observe"));
         for (int i : new int[]{4,5,8,11,12,26,27}) require(x[i].matches("[a-f0-9]{64}"));
         return x;
     }
@@ -116,17 +116,55 @@ public class studio_shared_character extends base_script {
             require(use.matches("[0-9a-f]{64}"));
             byte[] data = read(ROOT.resolve(use+".permit"));
             String[] x = authenticate(data, use);
-            String before = inspect(x, false);
+            boolean reading = x[3].equals("observe");
+            String before = reading ? connected(x) : inspect(x, false);
             synchronized (outstanding) {
                 require(outstanding.remove(use,x[27]));
             }
             claim(use, data);
+            if (reading) {
+                require(before.equals(connected(x)));
+                return before;
+            }
             require(before.equals(inspect(x, false)));
             if (!x[3].equals("apply")) return before;
             return inspect(x, true);
         } catch (Exception bad) {
             return "SC1-denied";
         }
+    }
+
+    private static String connected(String[] x) throws Exception {
+        valid(x);
+        require(x[15].matches("[a-f0-9]{64}"));
+        for (int i=16;i<25;i++) require(x[i].equals("-"));
+        require(x[26].equals(hash("observe")));
+        ProcessHandle process=ProcessHandle.current();
+        long started=process.info().startInstant().orElseThrow().toEpochMilli();
+        require(started>0 && process.pid()==Long.parseLong(x[14]));
+        obj_id p=obj_id.getObjId(Long.parseLong(x[9]));
+        require(isIdValid(p) && p.isLoaded() && p.isInitialized() && !p.isBeingDestroyed() &&
+                p.isAuthoritative() && p.getProcessId()==Integer.parseInt(x[25]) &&
+                isInWorld(p) && isPlayer(p) && isPlayerConnected(p) && getPlayerIdleSeconds(p)>=0 &&
+                !isGod(p) && !isUsingAdminLogin(p) && getGodLevel(p)==0 && !isInAdminTable(p));
+        require(Integer.toUnsignedLong(getPlayerStationId(p))==Long.parseLong(x[10]) &&
+                hash(getPlayerAccountUsername(p).toLowerCase(Locale.ROOT)).equals(x[11]) &&
+                hash(getPlayerFullName(p)).equals(x[12]));
+        location at=getLocation(p);
+        String body=getTemplateName(p), road=getSkillTemplate(p);
+        int level=getLevel(p), login=getPlayerLastLoginTime(p);
+        require(x[13].equals(at.area) && login>0 && level>0 && level<=90 &&
+                body.matches("object/creature/player/[a-z]+_(male|female)[.]iff") &&
+                road.matches("[a-z][a-z0-9_]{0,47}"));
+        String where="contained";
+        if (!isIdValid(at.cell) && !isIdValid(getContainedBy(p))) {
+            float yaw=getYaw(p), speed=getMovementSpeed(p);
+            require(Float.isFinite(speed) && speed>=0);
+            require(Float.isFinite(at.x) && Float.isFinite(at.y) && Float.isFinite(at.z) && Float.isFinite(yaw));
+            where="ground:"+at.x+":"+at.y+":"+at.z+":"+yaw+":"+speed;
+        }
+        return "SC1-connected:"+hash(String.join(":",x))+":"+at.area+":"+body+":"+road+":"+level+
+                ":"+login+":"+process.pid()+":"+started+":"+where;
     }
 
     private static String side(obj_id p) throws InterruptedException {

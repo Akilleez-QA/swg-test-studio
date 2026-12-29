@@ -301,7 +301,7 @@ def withdraw(directory, console, scope, challenged):
 def execute(directory, console, payload, signature, current):
     """Protected local peer. Caller must retain exclusive live authority through response."""
     fields = payload.decode('ascii').split(':')
-    require(len(fields) == 28 and token(fields[27]) and fields[0] == 'sc1' and fields[3] in ('baseline', 'apply', 'verify'))
+    require(len(fields) == 28 and token(fields[27]) and fields[0] == 'sc1' and fields[3] in ('baseline', 'apply', 'verify', 'observe'))
     use = token(fields[2])
     worker = token(fields[25], r'[1-9][0-9]{0,9}')
     require(len(payload) < 8192 and b'\n' not in payload and 256 <= len(signature) <= 512)
@@ -313,7 +313,11 @@ def execute(directory, console, payload, signature, current):
         response = _call(console, worker, 'runPermit', use)
         _confirm(directory, use+'.spent', hashlib.sha256(record).hexdigest().encode())
         _confirm(directory, use+'.permit', record)
-        observed = parse(payload, response)
+        if fields[3] == 'observe':
+            from .connected_character import parse_connected
+            observed = parse_connected(payload, response)
+        else:
+            observed = parse(payload, response)
         require(current(payload) is True)
         return observed
     except BaseException:

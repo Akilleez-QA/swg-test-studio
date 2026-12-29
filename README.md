@@ -1073,6 +1073,48 @@ An exception leaves the reservation unresolved. The external authority
 owns durable issuance, live authorization and reconciliation across restarts.
 
 
+#### Observe one connected registered character
+
+Use the matching Java 11 helper and the protected operator peer above.
+Observation requires a separate one-use read authorization. It grants no
+character changes. The operator supplies the registered identity privately
+and the expected scene from the current authenticated World session.
+
+```python
+from swg_test_studio.connected_character import Subject, ReadGrant, observe_connected
+
+subject = Subject(character_id, username, full_name, station_id, scene_id)
+grant = ReadGrant(deployment, assignment, session, issued, expires, use)
+sample = observe_connected(peer, subject, grant, workers=enumerate_workers,
+                           current=current, authorize_once=authorize_once, signer=signer)
+```
+
+* Bind the current generation to the protected assignment and session. Use
+  the existing digest format and Unix seconds. Before and throughout the
+  read, `current(subject, grant)` must independently confirm live authority,
+  registered ownership, authenticated session continuity and no known
+  transfer or conflict. It needs no earlier observation or worker ID.
+* Supply only the complete authenticated bytes of Central's fixed
+  `game enumerate` response through `workers()`. Preserve line endings.
+  The exact scene must resolve uniquely before and after the read. The
+  selected logical ID, process ID and address digest must stay unchanged.
+* `authorize_once(subject, grant, route, challenged)` must validate the
+  exact observation payload, consume the grant durably off-game and return
+  true before signing. Keep the signing key external. The helper checks
+  the attached client, local authority, logical ID, JVM PID and start,
+  identity, ordinary privileges and scene on both sides of the claim.
+  Any uncertain outcome requires operator reconciliation.
+* `Connected` includes the actual body template, primary roadmap, level,
+  stored last-login value and worker lifetime. Compare against a previous
+  trusted lifetime when continuity matters. Two matching samples cannot
+  establish uninterrupted transfer history. A requirement for continuous
+  exclusion needs an independent transfer fence or epoch.
+* Exterior samples include XYZ and yaw in radians. Speed is unknown when
+  native zero could also mean a missing controller. Contained subjects
+  return no ground pose. Use `movement_pose(sample, actor, scene, sequence,
+  confirmed=confirmed)` only when the caller independently ties that
+  subject and observation to the exact move. A pose has no command receipt.
+
 #### Existing character body changes
 
 Keep the original authenticated `Registered` throughout. For a change, the
