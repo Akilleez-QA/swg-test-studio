@@ -1,0 +1,122 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import {load} from '../fresh_create.mjs'
+import {ordinaryActions,allocation} from '../ordinary_actions.mjs'
+import {readFileSync} from 'node:fs'
+const client=await load(process.env.STUDIO_TEST_LIBRARY)
+const {opcode}=client
+const u=(n,len=4)=>{const b=Buffer.alloc(len);b.writeUIntLE(n,0,len);return b}
+const cat=(...args)=>Buffer.concat(args)
+const str=s=>cat(u(s.length,2),Buffer.from(s))
+const actor='101',scene='terrain/example.trn'
+function pack(index,data,delta=false,id=actor,tag='OERC'){
+  return cat(u(5,2),u(opcode(delta?'DeltasMessage':'BaselinesMessage')),u(+id),u(0),Buffer.from(tag),
+    u(index,1),u(data.length),data)
+}
+const rank='expertise_example_1'
+const catalog={trees:{example:[1]},points:[0,0,1],ranks:{[rank]:{tree:1,tier:1,level:1,rank:1,requires:[],excludes:[]}}}
+function session(opts={}){
+  const controller=new AbortController(),sent=[]
+  let n=0
+  const peer={actor,get stamp(){return n+20},nextCommand:()=>++n,send:p=>{sent.push(p)}}
+  const current=()=>({actor,scene,connected:true,ordinary:true,current:true,inventory:'201',
+    exterior:true,parent:'0',mounted:false,posture:0,walkSpeed:2,roadmap:'example',level:2})
+  const api=ordinaryActions({client,peer,current,catalog,signal:controller.signal,authorize:()=>true,
+    itemInfo:id=>({tangible:true,transferable:true,container:['201','202'].includes(id),
+      category:id==='203'?'armor':'misc',arrangements:[['chest'],['hold_r']]}),ground:()=>true,...opts})
+  const event=e=>api.raw(null,e)
+  event({type:'scene',scene,position:[0,2,0],yaw:0})
+  return {api,sent,controller,event}
+}
+test('equipment selects ordinary command by arrangement and waits for both receipts',async()=>{
+  for(const [id,arrangement,command] of [['202',0,'transferitemmisc'],['203',0,'transferitemarmor'],['204',1,'transferitemweapon']]){
+    const {api,event,sent}=session()
+    for(const key of ['201','202','203','204']){
+      event({type:'object',present:true,id:key,template:'example'})
+      event({type:'parent',id:key,parent:key==='201'?actor:'201',arrangement:key==='201'?1:-1})
+      api.raw(pack(3,cat(u(1,2),u(9,2),u(7)),true,key,'PAEW'))
+      event({type:'baselines',id:key})
+    }
+    const ready=api.equip(id,arrangement)
+    assert.equal(sent[0].readUInt32LE(30),opcode(command))
+    event({type:'parent',id,parent:actor,arrangement})
+    event({type:'result',sequence:1,result:0})
+    assert.equal((await ready).parent,actor)
+    if(id==='202'){
+      const stored=api.transfer('204','202')
+      event({type:'result',sequence:2,result:0})
+      event({type:'parent',id:'204',parent:'202',arrangement:-1})
+      const item=await stored
+      assert.deepEqual([item.parent,item.arrangement,item.quantity],['202',-1,7])
+      assert.throws(()=>api.transfer('202','202'))
+    }
+  }
+})
+test('owner skill and modifier frames establish expertise with no reset',async()=>{
+  const {api,sent}=session()
+  api.raw(pack(1,cat(u(4,2),Buffer.alloc(16),u(1),u(1),str('expertise'))))
+  api.raw(pack(4,cat(u(16,2),Buffer.alloc(16),u(1),u(1),u(0,1),str('example'),u(3),u(1))))
+  const ready=api.purchase([rank])
+  assert.equal(sent[0].readUInt32LE(2),opcode('ExpertiseRequestMessage'))
+  assert.equal(sent[0].at(-1),0)
+  api.raw(pack(4,cat(u(1,2),u(3,2),u(1),u(2),u(2,1),str('example'),u(4),u(1)),true))
+  api.raw(pack(1,cat(u(1,2),u(3,2),u(1),u(2),u(1,1),str(rank)),true))
+  const data=await ready
+  assert.deepEqual(data.modifiers.example,{base:4,bonus:1})
+  assert.equal(data.balance,0)
+  assert.equal(data.learned[rank],1)
+  assert.throws(()=>api.purchase([rank]))
+})
+test('walk, face and stop read observed pose only and respect explicit cancellation',async()=>{
+  const {api,sent}=session({readPose:async request=>({...request,parent:'0',authoritative:true,
+    position:[0,2,0.75],yaw:request.sequence===1?0:1,speed:request.sequence===1?1:0})})
+  assert.deepEqual((await api.walk([0,2,1],1)).position,[0,2,.75])
+  assert.equal((await api.face(1)).yaw,1)
+  assert.equal((await api.stop()).speed,0)
+  assert.equal(sent.length,3)
+  assert.equal(await api.view(),null)
+  const other=session()
+  const pending=other.api.stop()
+  other.controller.abort()
+  await assert.rejects(pending,/Authorization/)
+})
+if(process.env.STUDIO_EXPERTISE_CATALOG)test('matching data covers every primary path and valid rank',()=>{
+  const data=JSON.parse(readFileSync(process.env.STUDIO_EXPERTISE_CATALOG))
+  const seen=new Set()
+  for(const [roadmap,trees] of Object.entries(data.trees)){
+    for(const [key,row] of Object.entries(data.ranks)){
+      if(!trees.includes(row.tree))continue
+      const owner={roadmap,level:90}
+      const learned=['expertise',...row.requires]
+      for(const [name,other] of Object.entries(data.ranks)){
+        if(other.tier<row.tier&&other.tree===row.tree&&!row.excludes.includes(name)&&!learned.includes(name))learned.push(name)
+        if(learned.length>=25)break
+      }
+      assert.deepEqual(allocation(data,owner,learned,[key]).order,[key])
+      seen.add(key)
+    }
+  }
+  assert.equal(seen.size,Object.keys(data.ranks).length)
+})
+
+test('World receives unmodified frames and owns disconnect',async()=>{
+  const {worldActions}=await import('../ordinary_actions.mjs')
+  const signal=new AbortController().signal
+  let received,closed=false
+  class OfflinePeer {
+    constructor(target,handlers){this.handlers=handlers}
+    close(){closed=true}
+  }
+  const {Peer,actions}=worldActions({client:{...client,GamePeer:OfflinePeer},actor,
+    nextCommand:()=>1,authorize:()=>true,signal,
+    current:()=>({actor,scene,connected:true,ordinary:true,current:true})})
+  const connection=new Peer(null,{receive(packet){received=packet}})
+  const packet=cat(u(5,2),u(opcode('CmdStartScene')),u(0,1),u(+actor),u(0),str(scene),Buffer.alloc(16))
+  connection.handlers.receive(packet)
+  assert.equal(received,packet)
+  assert.equal(actions.position().scene,scene)
+  connection.close()
+  assert.equal(closed,true)
+  assert.throws(()=>actions.position())
+  assert.throws(()=>new Peer(null,{}))
+})

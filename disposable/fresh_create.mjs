@@ -79,10 +79,10 @@ export async function load(library) {
     }
   })
   try{
-    const [{exchange},{GamePeer},{authenticate,parseWorld},{opcode,Reader,LoginSnapshot}]=await Promise.all(
+    const [{exchange},{GamePeer},{authenticate,parseWorld,movement},{opcode,Reader,LoginSnapshot}]=await Promise.all(
       ['exchange','game-peer','world-messages','login'].map(f=>import(new URL('lib/'+f+'.js'+tag,base))))
     need(typeof LoginSnapshot.prototype.enrollment==='function')
-    return {exchange,GamePeer,authenticate,opcode,Reader,LoginSnapshot,parseWorld}
+    return {exchange,GamePeer,authenticate,movement,opcode,Reader,LoginSnapshot,parseWorld}
   }finally{hooks.deregister()}
 
 }

@@ -1,4 +1,5 @@
 action825.mjs
+actor_fields.mjs
 approach838.mjs
 birth825.py
 build838.py
@@ -57,6 +58,7 @@ medic725.mjs
 medic725.py
 medic_measure725.mjs
 operator838.mjs
+ordinary_actions.mjs
 ordinary_worker727.mjs
 owners838.mjs
 pair838.mjs
@@ -93,6 +95,7 @@ tests/forward838.json
 tests/fresh_create.mjs
 tests/fresh_jedi.mjs
 tests/notices113.mjs
+tests/ordinary_actions.mjs
 tests/owner103.mjs
 tests/test_action825.mjs
 tests/test_approach838.mjs

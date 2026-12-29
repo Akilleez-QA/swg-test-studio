@@ -1107,3 +1107,59 @@ atomically. An exception must abort both. Never emulate this with two commits.
   the old and new species skill via the game's innate grants, and checks actual
   primary skill membership. Require the second World to confirm the requested
   roadmap and level and the independent helper read to confirm saved state.
+
+### Ordinary Mac client actions
+
+Use `disposable/ordinary_actions.mjs` in the authorized tester process.
+`worldActions` attaches to one existing stock World through its Peer constructor.
+If the host already wraps the peer, use `ordinaryActions({...options,peer})`
+instead and forward every raw owner packet before normal handling. Call
+`close(error)` on loss. Keep both the connection and its sequence allocator
+exclusive to the authenticated session.
+
+```js
+const client = await load(library) // disposable/fresh_create.mjs
+const {Peer, actions} = worldActions({
+  client, actor, nextCommand, current, authorize, signal,
+  catalog, itemInfo, ground, readPose, renderer
+})
+world.start(target, Peer)
+```
+
+The host provides a live AbortSignal, an increasing sequence allocator and
+synchronous permission checks. `current()` returns actor, scene (terrain path),
+connected, ordinary, current, inventory, level, roadmap and faction. For movement
+also supply exterior, parent, posture, mounted and walkSpeed. `authorize(request)`
+must check the exact action, current session, game eligibility and exclusive
+input. Only one action can be pending. A missing server response stays unconfirmed
+until a matching event, rejection, explicit cancellation or session loss.
+
+* `readItem(id)` returns observed parent, arrangement, resolved slots and the
+  replicated count as quantity, with null for missing data. `equip(id, arrangement)`
+  and `transfer(id, destination)` move whole owned objects, including into a
+  worn volume container or back to inventory. Require successful command removal
+  and an observed containment change. Supply `itemInfo(id, template)` from
+  matching item data with tangible, transferable, container, category and
+  arrangements (arrays of simultaneous slot names). The stock ItemTemplates
+  reader resolves arrangements and volume limits. Check capacity, slot conflicts
+  and restrictions in authorize. No stack splitting or automatic replacement.
+* Supply the output of Python `swg_test_studio.expertise_catalog.expertise_catalog(root)`
+  from the matching game source. `expertise()` reads skills, learned rank IDs,
+  remaining points and the actual owner modifier map (base and bonus). Modifiers
+  are null before their baseline and may update after skills. `purchase(rankIds)`
+  accepts exact skill names including each selected predecessor, in prerequisite
+  order within each tier. It sends a single ordinary request without a reset and
+  waits for observed learned ranks. No implicit prerequisite purchases.
+* `walk([x,y,z], speed)` sends one paced exterior step. The owner supplies
+  `ground(from,to)` to validate distance, pace and walkability including height.
+  `face(yaw)` and `stop()` send stationary movement. Angles are radians from
+  positive Z. `position()` returns the last received pose and its source.
+  Stock motion updates are quantized. A matching self update is not guaranteed.
+  For precise feedback supply `readPose({actor,scene,sequence,signal})` backed
+  by an independent authoritative observation of the same move. Return those
+  identifiers, authoritative=true, parent, position, yaw and speed. Always use
+  the returned pose, which can differ from the requested point.
+* `view()` returns null without a compatible renderer. An optional trusted
+  `renderer(pose,signal)` must return a real rendered frame with rendered=true,
+  actor, scene, position, yaw and image for the same observed pose. The current
+  stock indoor viewport supplies no synchronized outdoor capture.

@@ -1,0 +1,340 @@
+// One authorized ordinary World. No timer can turn a queued command into evidence.
+import {actorFields} from './actor_fields.mjs'
+const need=(ok,why)=>{if(!ok)throw Error(why)}
+const valid=id=>typeof id==='string'&&/^[1-9]\d{0,18}$/.test(id)&&BigInt(id)<2n**63n
+const xyz=p=>Array.isArray(p)&&p.length===3&&p.every(Number.isFinite)
+const uint=n=>Number.isInteger(n)&&n>=0&&n<=0xffffffff
+
+function transferPacket(actor,sequence,item,destination,arrangement,type,opcode){
+  const command={weapon:'transferitemweapon',armor:'transferitemarmor',misc:'transferitemmisc'}[type]
+  need(typeof command==='string','Unknown transfer category')
+  const params=' '+destination+' '+arrangement+' 0.000000 0.000000 0.000000'
+  const out=Buffer.alloc(46+params.length*2)
+  out.writeUInt16LE(5)
+  out.writeUInt32LE(opcode('ObjControllerMessage'),2)
+  out.writeUInt32LE(0x23,6)
+  out.writeUInt32LE(278,10)
+  out.writeBigInt64LE(BigInt(actor),14)
+  out.writeUInt32LE(sequence,26)
+  out.writeUInt32LE(opcode(command),30)
+  out.writeBigInt64LE(BigInt(item),34)
+  out.writeUInt32LE(params.length,42)
+  out.write(params,46,'utf16le')
+  return out
+}
+
+function expertisePacket(names,opcode){
+  const head=Buffer.alloc(10)
+  head.writeUInt16LE(3)
+  head.writeUInt32LE(opcode('ExpertiseRequestMessage'),2)
+  head.writeUInt32LE(names.length,6)
+  return Buffer.concat([head,...names.map(name=>{
+    need(/^expertise_[a-z0-9_]{1,120}$/.test(name),'Invalid rank')
+    const bytes=Buffer.alloc(name.length+2)
+    bytes.writeUInt16LE(name.length)
+    bytes.write(name,2,'ascii')
+    return bytes
+  }),Buffer.of(0)])
+}
+
+export function allocation(catalog,owner,skills,names=[]){
+  const {ranks,trees,points}=catalog
+  need(Array.isArray(skills)&&skills.includes('expertise')&&Array.isArray(names)&&
+    names.every(n=>typeof n==='string'&&Object.hasOwn(ranks,n))&&
+    new Set(names).size===names.length,'Unknown or duplicate rank')
+  const {level,roadmap,faction}=owner
+  need(Number.isInteger(level)&&level>0&&uint(points[level])&&Array.isArray(trees[roadmap]),'Unknown profession')
+  const known=new Set(skills),spent=new Map(),learned={}
+  let balance=points[level]
+  for(const name of known){
+    if(!name.startsWith('expertise_'))continue
+    const rule=ranks[name]
+    need(rule,'Unrecognized learned rank')
+    spent.set(rule.tree,(spent.get(rule.tree)??0)+1)
+    learned[name]=rule.rank
+    balance--
+  }
+  need(balance>=names.length,'Insufficient expertise points')
+  const order=[...names].sort((a,b)=>ranks[a].tier-ranks[b].tier)
+  for(const name of order){
+    const r=ranks[name]
+    need(!known.has(name)&&trees[roadmap].includes(r.tree)&&level>=r.level&&
+      (!r.faction||faction===r.faction)&&r.tier>=1&&r.tier<=5&&
+      (spent.get(r.tree)??0)>=(r.tier-1)*4&&r.requires.every(k=>known.has(k))&&
+      !r.excludes.some(k=>known.has(k)),'Rank unavailable: '+name)
+    known.add(name)
+    spent.set(r.tree,(spent.get(r.tree)??0)+1)
+  }
+  return {learned,balance,order}
+}
+
+// Tangible subclasses share package 3 through the count field. A delta can
+// omit count altogether. Stop at unknown siblings instead of guessing offsets.
+function quantity(packet,client){
+  need(packet.readUInt32LE(19)===packet.length-23,'Invalid item package')
+  const delta=packet.readUInt32LE(2)===client.opcode('DeltasMessage')
+  const r=new client.Reader(packet.subarray(23))
+  const fields=r.u16()
+  for(let i=0;i<fields;i++){
+    const field=delta?r.u16():i
+    if(field===9)return r.int()
+    if(field===1){r.text();r.u32();r.text()}
+    else if(field===2)r.wide()
+    else if(field===6)r.take(r.u16())
+    else if(field===7&&!delta){
+      const size=r.u32()
+      need(size<=8192,'Invalid item components')
+      r.take(4+size*4)
+    }else if([0,3,4,5,8].includes(field))r.u32()
+    else return
+  }
+}
+
+export function ordinaryActions({peer,client,current,authorize,signal,catalog,itemInfo,ground,readPose,renderer}){
+  const actor=peer.actor,fields=actorFields(actor,client),objects=new Map()
+  need(valid(actor)&&typeof authorize==='function'&&signal,'Missing ordinary session')
+  let scene,pose,pending,failure,lastSequence=0,lastStamp
+  function guard(){
+    const s=current()
+    need(!failure&&!signal.aborted&&peer.actor===actor&&s?.actor===actor&&s.connected===true&&
+      s.ordinary===true&&s.current===true&&scene&&s.scene===scene,'Inactive or changed session')
+    return s
+  }
+  function sequence(){
+    const n=peer.nextCommand()
+    need(uint(n)&&n>lastSequence,'Invalid command sequence')
+    lastSequence=n
+    return n
+  }
+  function close(reason=Error('Session ended')){
+    failure??=reason
+    const prior=pending
+    pending=null
+    prior?.reject(failure)
+  }
+  signal.addEventListener('abort',()=>close(Error('Authorization ended')),{once:true})
+  function complete(value){
+    const prior=pending
+    pending=null
+    prior.resolve(value)
+  }
+  function send(request,packet,observe){
+    need(!pending,'Another action is pending')
+    guard()
+    need(authorize(Object.freeze(request))===true,'Action not authorized')
+    guard()
+    return new Promise((resolve,reject)=>{
+      pending={resolve,reject,observe,request}
+      try{
+        const result=peer.send(packet)
+        need(result===undefined||result===true,'Send denied')
+      }catch(e){close(e)}
+    })
+  }
+  function readItem(id){
+    guard()
+    const row=objects.get(id)
+    if(!row?.ready||!row.parent||!Number.isInteger(row.arrangement))return null
+    const meta=itemInfo?.(id,row.template)
+    return {...row,slots:meta?.arrangements?.[row.arrangement]?.slice()??null}
+  }
+  function owned(id,bag,avoid){
+    const visited=new Set()
+    while(id!==actor){
+      need(valid(id)&&!visited.has(id)&&id!==avoid,'Invalid container ancestry')
+      visited.add(id)
+      const row=readItem(id)
+      need(row&&(row.parent!==actor||id===bag||row.arrangement>=0),'Unverified ownership')
+      id=row.parent
+    }
+  }
+  function transfer(item,destination,arrangement=-1){
+    const {inventory}=guard(),equip=destination===actor
+    need(valid(inventory)&&valid(item)&&valid(destination)&&item!==inventory&&item!==actor&&
+      destination!==item,'Invalid item or destination')
+    owned(item,inventory)
+    owned(destination,inventory,item)
+    const row=readItem(item),meta=itemInfo(item,row.template)
+    need(meta?.transferable===true&&Number.isInteger(row.quantity)&&row.quantity>=0&&
+      !(row.parent===destination&&row.arrangement===arrangement),'Item unavailable or already placed')
+    let kind='misc'
+    if(equip){
+      need(uint(arrangement)&&meta.arrangements?.[arrangement]?.length>0,'Unknown equipment slots')
+      const hands=meta.arrangements[arrangement].some(s=>s==='hold_r'||s==='hold_l')
+      kind=arrangement>0&&hands?'weapon':meta.category==='armor'?'armor':'misc'
+    }else{
+      const dest=readItem(destination)
+      need(arrangement===-1&&itemInfo(destination,dest.template)?.container===true,'Invalid destination')
+    }
+    const seq=sequence()
+    let accepted=false,placed=false
+    return send({kind:equip?'equip':'transfer',actor,item,destination,arrangement,sequence:seq},
+      transferPacket(actor,seq,item,destination,arrangement,kind,client.opcode),event=>{
+        if(event?.type==='result'&&(!event.kind||event.kind==='say')&&event.sequence===seq){
+          need(event.result===0,'Transfer rejected: '+event.result)
+          accepted=true
+        }
+        if(event?.type==='parent'&&event.id===item){
+          need(event.parent===destination&&event.arrangement===arrangement,'Unexpected placement')
+          placed=true
+        }
+        if(placed&&accepted){
+          owned(item,inventory)
+          const result=readItem(item)
+          need(result?.parent===destination&&result.arrangement===arrangement&&
+            result.quantity===row.quantity,'Transfer readback changed')
+          complete(result)
+        }
+      })
+  }
+  function expertise(){
+    const data=fields.read()
+    return {...data,...allocation(catalog,guard(),data.skills)}
+  }
+  function purchase(names){
+    const before=expertise()
+    need(Array.isArray(names)&&names.length>0,'Choose ranks')
+    const {order}=allocation(catalog,guard(),before.skills,names)
+    return send({kind:'expertise',actor,ranks:Object.freeze(order)},expertisePacket(order,client.opcode),()=>{
+      const now=expertise()
+      if(now.revision!==before.revision&&order.every(n=>Object.hasOwn(now.learned,n))){
+        need(now.balance===before.balance-order.length,'Unexpected expertise debit')
+        complete(now)
+      }
+    })
+  }
+  function record(parent,position,yaw,speed,source){
+    need(xyz(position)&&Number.isFinite(yaw),'Invalid pose')
+    pose={actor,scene,parent,position:[...position],yaw,speed:speed??null,source}
+  }
+  function raw(packet,event){
+    if(failure)return
+    try{
+      if(event===undefined&&packet)event=client.parseWorld(packet,{id:actor})
+      if(event?.type==='logout')throw Error('Logged out')
+      if(event?.type==='scene'){
+        need(!scene,'Scene changed')
+        scene=event.scene
+        record(null,event.position,event.yaw,null,'scene')
+      }
+      fields.raw(packet)
+      if(event?.id===actor){
+        if(event.type==='parent'&&pose)pose.parent=event.parent
+        if(event.type==='object'&&event.present===false)throw Error('Actor removed')
+        if(['transform','motion','object'].includes(event.type)&&event.rotation){
+          const [x,y,z,w]=event.rotation
+          record(event.parent??pose?.parent,event.position,Math.atan2(2*(w*y+x*z),1-2*(x*x+y*y)),
+            event.speed,event.type)
+        }
+      }else if(event?.id){
+        const {id,type}=event
+        if(type==='object'){
+          if(event.present)objects.set(id,{id,template:event.template,quantity:null})
+          else {
+            objects.delete(id)
+            if([pending?.request.item,pending?.request.destination].includes(id))throw Error('Object removed')
+          }
+        }
+        const row=objects.get(id)
+        if(row){
+          if(type==='baselines')row.ready=true
+          if(type==='parent')Object.assign(row,{parent:event.parent,arrangement:event.arrangement})
+          if(type==='details'&&Number.isInteger(event.fields.count))row.quantity=event.fields.count
+        }
+      }
+      if(packet?.length>=25&&packet[18]===3&&itemInfo&&
+          [client.opcode('BaselinesMessage'),client.opcode('DeltasMessage')].includes(packet.readUInt32LE(2))){
+        const id=String(packet.readBigInt64LE(6)),row=objects.get(id)
+        if(row&&itemInfo(id,row.template)?.tangible===true){
+          const count=quantity(packet,client)
+          if(Number.isInteger(count))row.quantity=count
+        }
+      }
+      if(pending){guard();pending.observe(event)}
+    }catch(e){close(e)}
+  }
+  function position(){
+    guard()
+    return structuredClone(pose)
+  }
+  function move(kind,point,yaw,speed){
+    need(!pending,'Another action is pending')
+    const s=guard()
+    need(s.exterior===true&&s.posture===0&&s.mounted===false&&pose&&
+      (pose.parent==='0'||pose.parent===null&&s.parent==='0')&&xyz(point)&&Number.isFinite(yaw)&&
+      Number.isFinite(speed)&&speed>=0&&ground(pose.position.slice(),point.slice())===true,'Unsupported movement')
+    if(kind==='walk')need(speed>0&&speed<=s.walkSpeed,'Invalid walk speed')
+    const stamp=peer.stamp,seq=sequence()
+    need(uint(stamp)&&(lastStamp===undefined||((stamp-lastStamp)>>>0)>0&&((stamp-lastStamp)>>>0)<0x80000000),'Movement clock')
+    lastStamp=stamp
+    const packet=client.movement(actor,seq,stamp,{parent:'0',position:point,yaw},speed)
+    const result=send({kind,actor,position:Object.freeze([...point]),yaw,speed,sequence:seq},packet,event=>{
+      if(event?.id===actor&&event.type==='parent'&&event.parent!=='0')throw Error('Entered interior')
+      if(event?.id===actor&&event.type==='transform')throw Error('Server correction')
+      if(!readPose&&event?.id===actor&&event.type==='motion'&&event.sequence===seq){
+        need(event.parent==='0','Unexpected movement parent')
+        complete(position())
+      }
+    })
+    const waiting=pending
+    if(readPose&&waiting)Promise.resolve().then(()=>{
+      guard()
+      return readPose({actor,scene,sequence:seq,signal})
+    }).then(value=>{
+      if(pending!==waiting)return
+      guard()
+      need(value.actor===actor&&value.scene===scene&&value.sequence===seq&&value.parent==='0'&&
+        value.authoritative===true,'Unmatched pose')
+      record(value.parent,value.position,value.yaw,value.speed,'owner')
+      complete(position())
+    }).catch(e=>{if(pending===waiting)close(e)})
+    return result
+  }
+  async function view(){
+    const original=position()
+    if(!renderer)return null
+    const frame=await renderer(structuredClone(original),signal)
+    guard()
+    need(frame?.rendered===true&&frame.actor===actor&&frame.scene===scene&&frame.yaw===original.yaw&&
+      xyz(frame.position)&&frame.position.every((n,i)=>n===original.position[i])&&frame.image&&
+      JSON.stringify(position())===JSON.stringify(original),'No matched rendered frame')
+    return frame
+  }
+  return Object.freeze({raw,close,readItem,transfer,equip:(item,slot)=>transfer(item,actor,slot),
+    expertise,purchase,position,view,walk(point,speed){
+      const [x,,z]=position().position
+      need(xyz(point)&&Math.hypot(point[0]-x,point[2]-z)>0,'Invalid step')
+      return move('walk',point,Math.atan2(point[0]-x,point[2]-z),speed)
+    },face:yaw=>move('face',position().position,yaw,0),
+    stop:()=>move('stop',position().position,position().yaw,0)})
+}
+
+// Pass Peer to World.start(target, Peer). The owner supplies the shared
+// sequencer and remains responsible for ordinary admission and input exclusion.
+export function worldActions({actor,nextCommand,client,...options}){
+  let connection
+  const actions=ordinaryActions({...options,client,peer:{
+    actor,nextCommand,get stamp(){return connection?.stamp},
+    send(packet){need(connection,'World not connected');return connection.send(packet)}
+  }})
+  class Peer extends client.GamePeer {
+    constructor(target,handlers){
+      need(!connection,'World already bound')
+      super(target,{...handlers,
+        receive(packet){
+          actions.raw(packet)
+          handlers.receive(packet)
+        },
+        fail(error){
+          actions.close(error)
+          handlers.fail(error)
+        }})
+      connection=this
+    }
+    close(){
+      actions.close()
+      super.close()
+    }
+  }
+  return Object.freeze({Peer,actions})
+}
