@@ -3436,7 +3436,14 @@
         double gap=b825Distance(t,q),radius=Math.max(.6f,sr);
         if(!(gap>radius+tr && gap<(tent?4:6) && Math.abs(q.y-t.y)<.5))return false;
         if(reached!=null)reached[0]=Math.max(reached[0],1);
-        if(!canSee(target,q))return false;
+        // Stock object LOS uses a standing endpoint, unlike the location overload.
+        // Keep q on the measured floor for collision, support and actual placement.
+        location sight=q;
+        if(tent) {
+            if(!jedi501Local(target) || !Float.isFinite(q.y) || !jedi501Local(q.cell))return false;
+            sight=new location(q.x,q.y+.8f,q.z,q.area,q.cell);
+        }
+        if(!canSee(target,sight))return false;
         if(reached!=null)reached[0]=Math.max(reached[0],2);
         if(!tent) {
             float y=getHeightAtLocation(q.x,q.z);
@@ -3582,6 +3589,19 @@
         }
         return hit;
     }
+    // Offsets from the historical north point. Only the last five extend its disc.
+    private static float[][] u1306Lanes() {
+        return new float[][]{{0,0},{0,.375f},{.375f,0},{-.375f,0},{0,-.375f},
+            {.25f,.25f},{-.25f,.25f},{.25f,-.25f},{-.25f,-.25f},
+            {0,1},{1,1},{-1,1},{0,2},{1,2}};
+    }
+    private static boolean u1306Approach(location p,location end) {
+        if(Math.hypot(p.x-end.x,p.z-end.z)<=.5)return true;
+        for(float[] d:u1306Lanes()) {
+            if(d[1]>=1 && Math.hypot(p.x-(end.x+d[0]),p.z-(end.z+d[1]))<=.5)return true;
+        }
+        return false;
+    }
     private static void t367Tick(obj_id s,java.util.Map<String,String> r,String phase) throws Exception {
         if(e1162Wait(s,r,phase,jedi577Ordinary(s)))return;
         jedi501Require("entertainer_1a".equals(getSkillTemplate(s)) && utils.isProfession(s,utils.ENTERTAINER)
@@ -3610,10 +3630,9 @@
         String[] reason=new String[1];
         if(select) {
             String first=null;
-            for(float[] offset:new float[][]{{0,0},{0,.375f},{.375f,0},{-.375f,0},{0,-.375f},
-                    {.25f,.25f},{-.25f,.25f},{.25f,-.25f},{-.25f,-.25f}}) {
+            for(float[] offset:u1306Lanes()) {
                 location p=new location(end.x+offset[0],end.y,end.z+offset[1],end.area);
-                jedi501Require(Math.hypot(p.x-end.x,p.z-end.z)<=.5,why+"pose");
+                jedi501Require(u1306Approach(p,end),why+"pose");
                 location q=t1192Ground(s,p,why,reason);
                 if(q!=null) {
                     if(e1162Room(s,term,q,false,r,false)) {
@@ -3627,7 +3646,7 @@
             throw new IllegalStateException(why+"center-"+first);
         }
         jedi501Require("1".equals(r.get("move")) && actor.area.equals(t.area)
-            && Math.hypot(actor.x-end.x,actor.z-end.z)<=.5,why+"pose");
+            && u1306Approach(actor,end),why+"pose");
         location ground=t1192Ground(s,actor,why,reason);
         if(ground==null)throw new IllegalStateException(why+reason[0]);
         jedi501Require(Math.abs(actor.y-ground.y)<=.25f,why+"landing-height");

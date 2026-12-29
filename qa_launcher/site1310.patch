@@ -1,0 +1,49 @@
+--- a/wire1192.py
++++ b/wire1192.py
+@@ -14,4 +14,5 @@
+ ORIGIN = (3473.98, 5, -4787.15)
+ SITE = "entertainer-" + TARGET
++APPROACH = ((0,3),(0,4),(1,4),(-1,4),(0,5),(1,5))
+
+
+@@ -25,5 +26,5 @@
+     if case==ENT:
+         return dict(site=SITE, target=TARGET, buildout=6076118, exterior=True,
+-                    origin=list(ORIGIN), north_m=3, placements=1, starter="mos_eisley")
++                    origin=list(ORIGIN), arrival_xz=[list(pair) for pair in APPROACH], placements=1, starter="mos_eisley")
+     return dict(site=site(case),target="S7-U44")
+
+@@ -50,5 +51,5 @@
+     x,y,z=r["target_xyz"]
+     a,b,c=r["actor_xyz"]
+-    need(math.hypot(a-x,c-(z+3))<=.5 and abs(b-y)<.5, "U1192 landing")
++    need(any(math.hypot(a-(x+dx),c-(z+dz))<=.5 for dx,dz in APPROACH) and abs(b-y)<.5, "U1192 landing")
+
+
+--- /dev/null
++++ b/test_site1310.py
+@@ -0,0 +1,24 @@
++import math, unittest, json, subprocess
++from pathlib import Path
++import wire1192 as w
++class Site(unittest.TestCase):
++ def test_bounds(self):
++    anchors=[[0,3],[0,4],[1,4],[-1,4],[0,5],[1,5]]
++    self.assertEqual(w.phase(w.ENT)['arrival_xz'],anchors)
++    checks=[(*p,0,True) for p in anchors]+[(1.5,5,.1,True),(-1,5,0,False),(1,3,0,False),(.5,4.5,0,False),(0,4,.5,False),(1.51,4,0,False),(0,2.499,0,False)]
++    target=list(w.ORIGIN)
++    points=[]
++    for dx,dz,dy,accept in checks:
++        actor=[target[0]+dx,target[1]+dy,target[2]+dz]
++        points.append(actor)
++        r=dict.fromkeys(w.COMMON|w.POSE|w.MORE[w.ENT])
++        r.update(status='ready',scene='tatooine',parent='0',target=w.TARGET,target_xyz=target,actor_xyz=actor,
++             world_xyz=actor,target_world_xyz=target,range=math.dist(actor,target),posture=0,level=90,solo=True,
++             specialty='intEntertainer',profession='entertainer_1a',template='object/tangible/terminal/terminal_mission_entertainer.iff')
++        if accept:w.ready(w.ENT,r)
++        else:self.assertRaises(ValueError,w.ready,w.ENT,r)
++    src=Path('mission1192.mjs').read_text()
++    js=src[src.index('const origin='):src.index('const need=')]
++    actual=subprocess.check_output(['node','-e',js+'console.log(JSON.stringify('+json.dumps(points)+'.map(p=>atTerminal(p,origin))))'])
++    self.assertEqual(json.loads(actual),[r[-1] for r in checks])
++    self.assertIn(w.sha(src.encode()),Path('batch_adapters1176.mjs').read_text())

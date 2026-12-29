@@ -29,7 +29,7 @@ const generator=adapt('./hunt_worker1077.mjs','da2d9678219e093cd31b45892ac8c6c1e
 const observer=adapt('./quest_world541.mjs','080e870dd15d176b095121be887ee3c91e3d97d9d0c27d32ef3d7c90e42e0bf4',[
   ['epoch<(trip?3:1)&&e.scene===(epoch===1?away:home)','epoch===0&&e.scene===(trip?away:home)']
 ])
-const board=adapt('./mission1192.mjs','4f3715dbcf94237ee4db2653d23dff53ad1a962578bac1542ca6c192b0e5afa5',[
+const board=adapt('./mission1192.mjs','ce24cfe9dd12a5b9f9382c69f8f3cde45cb4c17ae5e73921285bfe8cfc371004',[
   // Mirror combat6, pools6 and equipment484 on final unrelated fields
   // only. Do not discard any following data, especially a group change.
   ["else if(change&&f===23){",`else if(change&&i===n-1&&[3,5,6,7].includes(f)){

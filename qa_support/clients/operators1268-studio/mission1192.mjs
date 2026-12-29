@@ -26,7 +26,8 @@ const distance=(a,b)=>vector(a)&&vector(b)?Math.hypot(...a.map((v,i)=>v-b[i])):I
 // the planned ground, or accept a planar distance as the interaction range.
 function atTerminal(position,point){
   return vector(position)&&distance(point,origin)<=.001&&
-    Math.hypot(position[0]-point[0],position[2]-(point[2]+3))<=.5&&
+    [[0,3],[0,4],[1,4],[-1,4],[0,5],[1,5]].some(([x,z])=>
+      Math.hypot(position[0]-(point[0]+x),position[2]-(point[2]+z))<=.5)&&
     Math.abs(position[1]-point[1])<.5&&distance(position,point)<6
 }
 const need=x=>{if(!x)throw Error('Unverified SWG-367 frame or binding')}

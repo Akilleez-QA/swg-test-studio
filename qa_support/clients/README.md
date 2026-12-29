@@ -25,3 +25,15 @@ synthetic actor creation and movement with an in-memory sender.
 The server template lives in devtools/server_qa. The signed host and
 maintenance overlays are in qa_launcher. Do not install these snapshots
 over a running operator.
+
+For the prospective U1306 package use the paired mission1192.mjs and
+batch_adapters1176.mjs here with qa_launcher/site1310.patch on a separate
+operator copy. Keep the original M28 source for historical verification.
+W3 checks terminal 6076118 after a single server-selected placement.
+Arrival must be within 0.5 m of a paired X/Z offset from the terminal
+(0,3), (0,4), (1,4), (-1,4), (0,5) or (1,5), with vertical difference
+below 0.5 m and actual 3D range strictly between zero and six metres.
+The server keeps the original nine points first. No second list or walk.
+W8 keeps the original floor, vendor and two-way sight requirements.
+Only the server tent preview uses a standing reference for line of sight.
+These sources alone cannot schedule a successor.
