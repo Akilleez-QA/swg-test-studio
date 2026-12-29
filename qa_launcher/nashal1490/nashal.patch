@@ -1,0 +1,212 @@
+--- a/fresh_queue.py
++++ b/fresh_queue.py
+@@ -151,7 +151,35 @@
+     """)
+ 
+ 
+-def _deployment(root,state,job=None):
++class _NashalHistory:
++    """One supervisor, one authenticated board revision. Never cache live authority."""
++    def __init__(self):
++        self._last = None
++
++    def deployment(self,root,state,job,revision):
++        from service1441 import accepted, c
++        from swg_test_studio import qa194
++        import review1441
++        require(job["id"]=="Controller-P16-1194" and job["recipe"]=="dearic1194"
++                and job["tester"]=="W3" and job.get("phase1441") is True,"wrong survey")
++        key=(root,job["attempt"],revision)
++        if self._last is None or self._last[0]!=key:
++            self._last=None
++            dep=accepted(root,state,job=job)
++            self._last=(key,deepcopy(dep))
++            return dep
++        # The complete signed board is unchanged. Only reuse historical
++        # reconstruction. Reopen the current authority and measured evidence.
++        dep=self._last[1]
++        m=state["jobs"][c.MAINTENANCE]
++        review1441.scope(root,m)
++        verify(root,m["inspection"],{"evidence"})
++        require(qa194.accepted(root,state,c.MAINTENANCE)==dep["marker"],
++                "changed measured deployment")
++        return deepcopy(dep)
++
++
++def _deployment(root,state,job=None,*,survey=None):
+     # Startup and maintenance are never functions of a fresh tester.
+     from service1441 import accepted
+     require(not state.get("paused") and realm.healthy(state),"paused, stale or unavailable shared service")
+@@ -163,7 +191,8 @@
+     realm.validate_setup(r)
+     require(r["instance"]==state["instance"] and "tatooine" in r["scenes"],"wrong service")
+     verify(root,r["receipt"],{"evidence"})
+-    dep=accepted(root,state,job=job)
++    dep=(accepted(root,state,job=job) if survey is None else
++         survey[0].deployment(root,state,job,survey[1]))
+     if job and job.get("recipe")=="market769":
+         from market946 import COURT_XZ
+         from fresh_exchange import _MARKET_PAST
+@@ -262,12 +291,12 @@
+               j["plan"],j["deployment"],j["revision"],j["serial"]])
+ 
+ 
+-def _check(root,state,j):
++def _check(root,state,j,*,survey=None):
+     requested(root,state,j)
+     role,busy=_available(root,state,j)
+     require(j["epoch"]==state["epoch"] and j["member"]==role
+             and j["generation"]==state["realm"]["generation"] and j["baseline"]==realm.baseline(state["realm"])
+-            and j["deployment"]==_deployment(root,state,j) and j["revision"]==_code(j["recipe"])
++            and j["deployment"]==_deployment(root,state,j,survey=survey) and j["revision"]==_code(j["recipe"])
+             and j["authorization_sha"]==_authorize(state,j) and j["deadline"]>state["now"]>=j["issued"]
+             and j["plan"]["expires"]>state["now"] and j["world"] is False,"stale assignment, code or deployment")
+     require(not busy.intersection(j["locks"]) and j["id"] not in state["holds"]
+@@ -363,11 +392,11 @@
+     return public(j)
+ 
+ 
+-def _current(ctx,state,case,attempt):
++def _current(ctx,state,case,attempt,*,survey=None):
+     root,who,_=ctx
+     j=state["fresh766"][case]
+     require(j["tester"]==who!="W1" and j["attempt"]==attempt and j["status"]=="running","wrong tester or attempt")
+-    _check(root,state,j)
++    _check(root,state,j,survey=survey)
+     return j
+ 
+ 
+--- a/fresh_operator.py
++++ b/fresh_operator.py
+@@ -90,7 +90,7 @@
+     return admit_profiles(ctx,j,{j["bindings"]["actor"]:profile})
+ 
+ 
+-def poll1302(ctx,case,attempt):
++def poll1302(ctx,case,attempt,*,history=None):
+     """Read-only waiting poll. Precheck, CR and postcheck retain q.check transactions."""
+     import beta264,time
+     require((case,ctx[1]) in (("W1-1163","W2"),("Controller-P14-769","W7"),("Controller-P13-367","W3"),("Controller-P13-219","W8"),("Controller-P16-1194","W3"),("Controller-P16-1202","W8")),"assigned poll")
+@@ -99,6 +99,8 @@
+     require(now>=state["now"] and all(
+         job["status"] not in ("assigned","claimed","running","recovering") or now<job["deadline"]
+         for job in state["jobs"].values()),"require current board")
++    if history is not None:
++        return q._current(ctx,dict(state,now=now),case,attempt,survey=(history,fingerprint(state)))
+     return q._current(ctx,dict(state,now=now),case,attempt)
+ 
+ 
+@@ -153,8 +155,9 @@
+         return verify_active(lambda:q.check(*args))
+ 
+     if j.get("phase1441") is True and (j["recipe"],ctx[1]) in (("wayfar1163","W2"),("dearic1194","W3"),("endor1202","W8"),("entertainer367","W3")):
++        history=q._NashalHistory() if j["id"]=="Controller-P16-1194" else None
+         def poll():
+-            return verify_active(lambda:poll1302(*args))
++            return verify_active(lambda:poll1302(*args,history=history))
+         guard.poll1302=poll
+     return owner,guard
+ 
+@@ -327,6 +330,9 @@
+         frames=traceback.extract_tb(exc.__traceback__)
+         spot=next((f for f in reversed(frames) if f.name not in ("require","_check")),frames[-1])
+         result.update(issue=stage+"-"+type(exc).__name__,site=Path(spot.filename).name+":"+str(spot.lineno))
++        if stage=="observation" and j["recipe"]=="dearic1194":
++            result["nashal_partial"]=exchange.partial()
++            result["measured"]=False
+         import enter616
+         if stage=="enter-world" and getattr(exc,"entry_stage",None) in (*enter616.FINAL_STAGES,
+             "terminal","precheck","prompt","waiting","newline","not-return","extra-input","final-guard","guard"):
+--- a/dearic1335.py
++++ b/dearic1335.py
+@@ -59,14 +59,63 @@
+     def __init__(self,ticket,profile,birth,guard):
+         require((ticket["id"],ticket["tester"],ticket["recipe"])==("Controller-P16-1194","W3","dearic1194"))
+         super().__init__(ticket,profile,birth,guard.poll1302)
++        self.ready=[]
++        self.peer_through=None
++        self.boundary=None
++        self.pending=None
++
++    def partial(self):
++        return dict(last_ready=len(self.ready)-1 if self.ready else None,
++                    ready_sha=list(self.ready),peer_through=self.peer_through,
++                    pending=self.pending,boundary=self.boundary,reason=self.hold)
++
++    def _call(self,op,phase):
++        self.operation=op
++        self.boundary=op+"-before"
++        return super()._call(op,phase)
++
++    def _current(self):
++        if self.boundary and self.boundary.endswith("-channel"):
++            self.boundary=self.operation+"-after"
++        # Same predicates as fresh_exchange.Exchange._current, in the same order.
++        try:
++            x._check(self._guard() is not False)
++        except Exception:
++            self.hold="nashal-guard-failed"
++            raise
++        try:
++            same=fingerprint(self._inputs)==self._pin
++        except (TypeError,ValueError):
++            same=False
++        if not same:
++            self.hold="nashal-input-changed"
++            raise ValueError(x.ERR)
++        self._time_left()
++        x._check(x.os.environ.get("DOCKER_CONTEXT",x._CONTEXT)==x._CONTEXT and
++                 (not x.os.getenv("DOCKER_HOST") or x.os.environ["DOCKER_HOST"].startswith("unix:///")))
++        where=x.volume220._descriptor(self._root)
++        x._check(where["generation"]==self._ticket["generation"])
++        if self.boundary and self.boundary.endswith("-before"):
++            self.boundary=self.operation+"-channel"
++        return where
++
++    def _time_left(self):
++        if not x._ms()<self._end:
++            self.hold="nashal-permit-expired"
++            raise TimeoutError(x.ERR)
++
+     def frame(self,n,arm):
+         with self._lock:
+             require(self._phase==("setup" if n==0 else "walk") and 0<=n<=107)
+             self._phase=None
++            self.pending=n
++            self.boundary="validate-arm"
++            self.hold="nashal-unverified"
+             phase="approach" if n else "setup"
+             if n:
+                 require(n==self._serial+1 and arm=="|".join(("A766",self.request_sha,self._nonce,
+                         self._last[-1] if self._last else self.setup_sha,str(n))))
++                self.peer_through=n-1
+                 self._serial=n
+                 self._arm=arm
+                 require(self._call("arm",phase)==(None,False))
+@@ -74,10 +123,13 @@
+                 raw,done=self._call("poll",phase)
+                 if raw is not None:break
+                 time.sleep(.18)
++            self.boundary="validate-reply"
++            self._time_left()
+             row=x.loads(raw,max_bytes=4096)
+             require(done and row["request_sha"]==self.request_sha and row["nonce"]==self._nonce
+               and row["actor"]==self._actor and all(row[k]==self._ticket[k] for k in ("generation","recipe","attempt"))
+-              and self._start<=row["observed_ms"]<=x._ms()<self._end and row["status"] in ("ready","hold"))
++              and self._start<=row["observed_ms"]<=x._ms() and row["status"] in ("ready","hold"))
++            self._time_left()
+             if not n:self._prior,self._last,self.setup_sha=raw,[],digest(raw)
+             else:self._last.append(digest(raw))
+             if row["status"]=="hold":
+@@ -85,7 +137,10 @@
+                 clean=(set(row)==x._ENVELOPE|{"reason"} and type(reason) is str and reason in PUBLIC)
+                 self.hold="dearic-hold-"+(reason if clean else "unknown")
+                 return None
+-            require(row["index"]==n)
++            require(type(row["index"]) is int and row["index"]==n and len(self.ready)==n)
++            self.ready.append(digest(raw))
++            self.boundary="peer"
++            self.hold=None
+             self._phase="walk" if n<107 else None
+             return raw
+ 
