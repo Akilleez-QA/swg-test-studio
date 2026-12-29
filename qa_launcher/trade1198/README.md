@@ -62,3 +62,10 @@ owner and observe hooks before attachment. Each owner must supply current
 authenticated identity and affirmative supervisor clearance. Replicated
 direct inventory and end baselines cannot establish hidden capacity.
 Require the original server preflight and stock issue checks in the same flow.
+
+receiver1638.project consumes the verified original seal and the receiver's
+received row. It keeps the peer-observed rows separate from the stock
+scan guarantee. Use only with a matched implementation of scan1447 and
+refusal1447, which checks all three exact IDs, inventory and bank, requires
+room and performs one ordinary uniqueness attempt. Only pass refused
+after the received checkpoint is committed. No denial follows from absence.
