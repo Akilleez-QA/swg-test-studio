@@ -50,6 +50,13 @@ export class GamePeer {
 import {GamePeer} from './game-peer.js'
 export class World {
   #actor
+  #phase = 'ready'
+  #peer
+  receive(packet) {
+    const event = wire.parseWorld(packet, this.#actor);
+    if (event?.type === 'transform' && event.id === this.#actor.id)
+      this.#peer.send(wire.teleportAck(this.#actor.id, event.sequence));
+  }
   update(event) {
     if (event.id === this.#actor.id) { return }
   }

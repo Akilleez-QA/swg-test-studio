@@ -61,7 +61,7 @@ function pinned(url,hash){
   return b.toString('utf8')
 }
 const pins=pinned(new URL('parity_modules.json',worker),'605d958b71f98981e9041ed1d6410bdb0ad7da2a7c372ab874103ae322d66f6e')
-let source=pinned(worker,'377ec12ce697bffbe443ba28b8097456a496900441416a2c16b560da07368b0d')
+let source=pinned(worker,'8dc04e4a64352d720af3620a7067ddc9618a07bcc68f07f57a39abf304b61a57')
 function swap(a,b){
   need(source.split(a).length===2)
   source=source.replace(a,()=>b)

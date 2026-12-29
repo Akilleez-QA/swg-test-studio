@@ -38,7 +38,7 @@ const wire = {
   menuRequest: (actor, id, sequence) => ({type:'menu', id, sequence}),
   attributeRequest: (actor, id, sequence) => ({type:'attributes', id})
 }
-""" + modules["lib/world.js"].replace("  #actor", """
+""" + modules["lib/world.js"].replace("  #actor\n  #phase = 'ready'\n  #peer", """
   #sequence = 0
   #scene = {}
   #peer = {send: request => {
@@ -49,9 +49,7 @@ const wire = {
     setTimeout(() => this.receive({...request, entries, rows}), 25)
   }}
   #phaseChange() {}
-  receive(packet) {
-    const event = wire.parseWorld(packet, this.#actor);
-  }
+  #phase = 'ready'
   #actor""").replace("    this.emit({type:'chat'", """
     this.#phaseChange('ready', this.#scene);
     for (let i=1; i<=4; ++i) {

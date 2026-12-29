@@ -1,3 +1,4 @@
+import {install1596} from '../swg_test_studio/sync1596.mjs'
 // Bind only one preselected Cache role. runtime838 owns endpoint checks,
 // admission, clocks and stock leave. No action runs on a state callback.
 import {pending766,world766} from './fresh_input.mjs'
@@ -13,7 +14,7 @@ function inject(source,marker,before,after=''){
   return source.replace(marker,()=>before+marker+after)
 }
 function transformWorld(source){
-  source=world766(source)
+  source=world766(install1596(source))
   source=inject(source,'this.#timer = setInterval(() => {',`
     globalThis.studioSolo838.bind(this,this.#peer,{
       getStamp:()=>this.#peer.stamp,

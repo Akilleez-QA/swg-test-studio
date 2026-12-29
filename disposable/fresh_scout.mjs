@@ -278,7 +278,7 @@ export function freshScout(task,actor,Index,reader,sui){
 
 const worker='./swg_test_studio/parity_worker.mjs'
 export function program(){
-  let code=pinned(worker,'377ec12ce697bffbe443ba28b8097456a496900441416a2c16b560da07368b0d')
+  let code=pinned(worker,'8dc04e4a64352d720af3620a7067ddc9618a07bcc68f07f57a39abf304b61a57')
   const hashes=pinned('./swg_test_studio/parity_modules.json','605d958b71f98981e9041ed1d6410bdb0ad7da2a7c372ab874103ae322d66f6e')
   code=splice(code,'import { actionClient','import { createHash',`
 import {freshScout} from '../fresh_scout.mjs?observer'

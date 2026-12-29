@@ -1,3 +1,4 @@
+import {install1596} from '../swg_test_studio/sync1596.mjs'
 // One W2 operator, two admitted ordinary Worlds. No login, setup, movement,
 // target-changing action, clock injection, file handling or session creation.
 import {createHash} from 'node:crypto'
@@ -24,7 +25,7 @@ const once=(s,key,text)=>{need(s.split(key).length===2);return s.replace(key,()=
 // scene handling and leave. The host instruments its own GamePeer clock.
 export function world838(source){
   need(digest(source)==='73c602e5938b3f4f311fd884fab82f86235202d5c5dc9298a0d810f0e9f7afbd')
-  let s=world766(source)
+  let s=world766(install1596(source))
   const timer='    this.#timer = setInterval(() => {'
   s=once(s,timer,`    ${marker}.peer(this,this.#peer,this.#actor.id,{
       ready:()=>!this.#closed&&this.#phase==='ready',

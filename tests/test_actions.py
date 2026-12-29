@@ -35,14 +35,12 @@ export class EntityIndex {
 }
 """
     driver = Path(__file__).with_name("offline_actions.mjs").read_text()
-    data["lib/world.js"] = driver + data["lib/world.js"].replace("  #actor", """
+    data["lib/world.js"] = driver + data["lib/world.js"].replace("  #actor\n  #phase = 'ready'\n  #peer", """
   #sequence = 0
   #scene = {}
   #peer = {send: p => this.scenario.send(p)}
   #phaseChange() {}
-  receive(packet) {
-    const event = wire.parseWorld(packet, this.#actor);
-  }
+  #phase = 'ready'
   #actor""").replace("    this.emit({type:'chat'", """
     this.#phaseChange('ready', this.#scene);
     this.scenario = new Scenario(this.#actor.id, p=>this.receive(p))

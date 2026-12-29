@@ -17,7 +17,7 @@ function pinned(url,key){
 }
 
 export function edition1077(){
-  let source=pinned(worker,'377ec12ce697bffbe443ba28b8097456a496900441416a2c16b560da07368b0d')
+  let source=pinned(worker,'7f2b2f688b6356298908e72b79bbcc7c2f8f62e337fca1ed92a3012d0affbb68')
   const pins=pinned(new URL('parity_modules.json',worker),'605d958b71f98981e9041ed1d6410bdb0ad7da2a7c372ab874103ae322d66f6e')
   function swap(from,to){
     need(source.split(from).length===2)

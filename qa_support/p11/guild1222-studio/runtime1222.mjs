@@ -1,3 +1,4 @@
+import {install1596} from '../../../swg_test_studio/sync1596.mjs'
 // One disposable process, both founders under one W2 assignment.
 // The caller owns the two typed source transformations, real entry actions,
 // signed scope and controls. No commands except stock leave originate here.
@@ -261,7 +262,7 @@ import {world766} from './input1222.mjs'
 const used=new Set()
 function observe(source){
   need(sha(source)==='73c602e5938b3f4f311fd884fab82f86235202d5c5dc9298a0d810f0e9f7afbd')
-  let text=world766(source)
+  let text=world766(install1596(source))
   const marker='    this.#timer = setInterval(() => {'
   need(text.split(marker).length===2)
   text=text.replace(marker,'    globalThis.guild1222.open(this,this.#peer,this.#actor.id);\n'+marker)

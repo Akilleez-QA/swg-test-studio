@@ -11,6 +11,7 @@ import { scoutPeer236 } from './scout_worker236.mjs'
 import { extendArmor236 } from './armor236.mjs'
 import { interaction } from './gameplay.mjs'
 import { createHash } from 'node:crypto'
+import {install1596} from '../../swg_test_studio/sync1596.mjs'
 import { readFileSync, renameSync } from 'node:fs'
 import { registerHooks } from 'node:module'
 import { createInterface } from 'node:readline'
@@ -118,6 +119,7 @@ function loadLibrary(root, hashes, gameplay) {
         .replace(reply, reply + ' globalThis.studioReply(this.#socket, this.#clockSent);')
     }
     if (path === 'lib/world.js') {
+      source = install1596(source)
       const actorEvent = 'if (event.id === this.#actor.id) {'
       check(source.split(actorEvent).length === 2)
       source = source.replace(actorEvent, actorEvent +

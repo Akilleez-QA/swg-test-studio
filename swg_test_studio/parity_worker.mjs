@@ -4,6 +4,7 @@ import { actionClient, visibilityObserver } from './action_client.mjs'
 import { ordinary } from './protocol_read.mjs'
 import { interaction } from './gameplay.mjs'
 import { createHash } from 'node:crypto'
+import {install1596} from './sync1596.mjs'
 import { readFileSync, renameSync } from 'node:fs'
 import { registerHooks } from 'node:module'
 import { createInterface } from 'node:readline'
@@ -77,6 +78,7 @@ function loadLibrary(root, hashes, gameplay) {
         .replace(reply, reply + ' globalThis.studioReply(this.#socket, this.#clockSent);')
     }
     if (path === 'lib/world.js') {
+      source = install1596(source)
       const actorEvent = 'if (event.id === this.#actor.id) {'
       check(source.split(actorEvent).length === 2)
       source = source.replace(actorEvent, actorEvent +
