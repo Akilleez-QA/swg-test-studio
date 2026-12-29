@@ -1,0 +1,38 @@
+
+// Append inside fresh_input.mjs beside pairInput825. Authenticated _task rows
+// both carry job recipe give1198. Per-side recipes remain in Studio's grant.
+export function inputs1647(tasks,events,actors){
+  const roles=['actor','partner'],routes=new Map(),out={}
+  for(const x of [tasks,events,actors])need(x&&Object.keys(x).sort().join(',')==='actor,partner')
+  const {actor:a,partner:b}=tasks
+  need(!globalThis.studioInput766&&events.actor!==events.partner&&actors.actor!==actors.partner&&
+    ['attempt','scope','generation','expires','setup','build','player_utility'].every(k=>a[k]===b[k])&&
+    ['slot','profile','actor_binding','digest'].every(k=>a[k]!==b[k]))
+  for(const role of roles){
+    const t=Object.freeze({...tasks[role]}),event=Object.freeze({...events[role]}),actor=actors[role]
+    need(t.id==='Controller-P15-1198'&&t.mode==='give1198'&&t.tester==='W8'&&t.role===role&&
+      t.generation==='@GENERATION@'&&
+      t.build==='@BUILD@'&&
+      Object.keys(t).length===marketFields.size+1&&Object.keys(t).every(k=>marketFields.has(k)||k==='role')&&
+      hex(t.profile)&&hex(t.setup)&&hex(t.player_utility)&&typeof actor==='string'&&/^[1-9]\d{0,18}$/.test(actor)&&
+      t.actor_binding===hashActor1647('sha256').update(JSON.stringify(['object',actor])).digest('hex'))
+    const enter=control(t,event,routes)
+    let original,connected=false,closed=false
+    out[role]=Object.freeze({role,actor,slot:t.slot,attempt:t.attempt,generation:t.generation,
+      bindWorld(world){
+        need(!closed&&!original&&!routes.has(world))
+        enter(world)
+        original=world
+      },
+      connect(world,scene,send,peer){
+        need(!closed&&!connected&&peer&&world===original&&routes.get(world)===enter)
+        connected=true
+        return enter.connect(world,scene,send,peer)
+      },
+      close(){closed=true;enter.close();routes.delete(original)}
+    })
+  }
+  admitted.add(a.attempt)
+  return Object.freeze(out)
+}
+import {createHash as hashActor1647} from 'node:crypto'

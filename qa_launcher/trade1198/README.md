@@ -85,3 +85,13 @@ after the matching owner and bag baselines. Bind these values to the original
 grant in the supervisor before bind1628. The two World objects and indexes
 stay in place. Initial owner vetoes run at arrival, once per packet. No
 packet is sent by the probe, and a lost root invalidates the handoff.
+
+The paired supervisor uses entry1647.run after authenticated W8 admission.
+Append staged input1647.inc once to the checked fresh_input module. The two
+original input events are distinct and role-specific. worlds1647 accepts
+only actual World connection tickets. owner1647 needs current independent
+supervision from first receive and full owner checks at the baseline boundary.
+Keep the two signed ordinary role tickets in the supervisor. Publish both
+original permits before login. Confirm setup consumption and both clearances
+before pair authorization. Require the two issued server receipts after
+authorization and before any offer. These modules do not authorize a release.

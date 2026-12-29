@@ -1,0 +1,73 @@
+// One original authenticated receive stream per owner. No inventory, IO or commands.
+import {observe541} from './quest_world541.mjs'
+import {loginPages} from './login423.mjs'
+const scene='terrain/tatooine.trn'
+const generation='@GENERATION@'
+const fields=['actor','peer','session','attempt','generation']
+const pin=s=>typeof s==='string'&&/^[a-f0-9]{32}$/.test(s)&&!/^0+$/.test(s)
+export function owner1647(identity,edition,{current,now}){
+  const id=structuredClone(identity)
+  if(typeof id.actor!=='string'||!(/^[1-9][0-9]{0,18}$/).test(id.actor)||BigInt(id.actor)<=1n||
+    BigInt(id.actor)>=2n**63n||typeof id.peer!=='string'||!id.peer.length||id.generation!==generation||
+    !pin(id.session)||!pin(id.attempt)||id.session===id.attempt||typeof current!=='function'||
+    typeof now!=='function'||![id.openedAt,id.expiresAt].every(Number.isSafeInteger)||
+    id.openedAt>=id.expiresAt)throw Error('owner1647-scope')
+  const self=observe541(id.actor,false,edition,true)
+  const notices=loginPages({serverClose:true,expertiseReset:true})
+  const pages=['SuiCreatePageMessage','SuiUpdatePageMessage'].map(x=>edition.reader.opcode(x))
+  let issue=null, at=id.openedAt,ready=false, frames=0
+  function need(ok,field,expected=true,actual=null){
+    if(!ok){
+      issue??={field,expected,actual,at,frames}
+      throw Error('owner1647-'+field)
+    }
+  }
+  function control(){
+    const t=now()
+    need(Number.isSafeInteger(t)&&t>=at&&t<id.expiresAt,'clock',[at,id.expiresAt],t)
+    at=t
+    const c=current()
+    for(const k of fields)need(c?.[k]===id[k],'changed-'+k)
+    need(c.current===true,'current',true,c.current)
+    need(c.clear===true,'clear',true,c.clear)
+    need(c.ordinary===true,'ordinary',true,c.ordinary)
+  }
+  function observe(packet,event){
+    if(issue)return false
+    try{
+      control()
+      need(Buffer.isBuffer(packet)&&packet.length>=6,'frame')
+      frames++
+      self.receive(packet)
+      const hazard=self.hazard()
+      need(!hazard,hazard||'owner')
+      if(event?.type==='serverReady'){
+        const s=self.current()
+        need(!ready&&s.scene===scene&&s.epoch===1,'phase')
+        self.state({type:'state',phase:'ready',scene})
+        ready=true
+      }
+      if(pages.includes(packet.readUInt32LE(2)))need(event?.type==='page'&&packet.readUInt16LE(0)===2,'page')
+      if(event?.type==='page'||event?.type==='pageClose'){
+        notices.receive(event,true)
+        need(!notices.blocked()||notices.settling(),'blocked-page')
+      }
+      return true
+    }catch{issue??={field:'receive-provider',at,frames};return false}
+  }
+  function owner(){
+    if(issue)return null
+    try{
+      control()
+      const s=self.current()
+      need(ready&&s.epoch===1&&s.scene===scene&&s.actor===id.actor&&s.connected,'scene-ready')
+      need(s.ordinary===true,'ordinary-frame',true,s.ordinary)
+      need(s.combat===false,'combat',false,s.combat)
+      need(s.piloting===false&&s.posture===0&&s.exterior&&s.ready,'ground')
+      need(!notices.blocked()&&!notices.pending(),'notice')
+      return Object.freeze({actor:s.actor,peer:id.peer,session:id.session,attempt:id.attempt,
+        generation:id.generation,current:true,clear:true,ordinary:s.ordinary,phase:'ready',scene:s.scene})
+    }catch{issue??={field:'owner-provider',at,frames};return null}
+  }
+  return Object.freeze({observe,owner,issue:()=>structuredClone(issue)})
+}

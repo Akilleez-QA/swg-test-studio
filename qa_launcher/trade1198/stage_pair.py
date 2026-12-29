@@ -25,3 +25,12 @@ def stage(directory, *, generation, build):
             data = (source / module).read_bytes()
         with (root / module).open("xb") as out:
             out.write(data)
+
+    for module in ('worlds1647.mjs', 'owner1647.mjs', 'input1647.inc'):
+        text = (source / (module + '.in')).read_text(encoding='utf8')
+        if text.count('@GENERATION@') != 1 or text.count('@BUILD@') != int(module == 'input1647.inc'):
+            raise ValueError("pair-startup-source")
+        with (root / module).open("xb") as out:
+            out.write(text.replace('@GENERATION@', generation).replace('@BUILD@', build).encode())
+    with (root / 'entry1647.py').open("xb") as out:
+        out.write((source / 'entry1647.py').read_bytes())

@@ -1,0 +1,53 @@
+// World is Studio's checked world1619 class. No loader, start, or authorization.
+const seen=new WeakSet()
+const need=(ok,k)=>{if(!ok)throw Error('gift-worlds-'+k)}
+const roles=['actor','partner']
+const scope='@GENERATION@'
+export function worlds1647(World,lanes){
+  need(typeof World?.prototype?.attach1619==='function'&&typeof World.prototype.action==='function','class')
+  const rows=roles.map(k=>lanes[k])
+  for(const [i,l] of rows.entries()){
+    const {identity:id,slot,ticket,input,control}=l
+    need(id.generation===scope&&/^[1-9]\d{0,18}$/.test(id.actor)&&typeof id.actor==='string'&&
+       BigInt(id.actor)<2n**63n&&ticket.character.id===id.actor&&Buffer.isBuffer(ticket.token)&&
+       /^[a-f0-9]{32}$/.test(id.attempt)&&/^[a-f0-9]{32}$/.test(id.session)&&
+       typeof id.peer==='string'&&id.peer.length>0&&/^qa(0[1-9]|10)$/.test(slot),'identity')
+    need(input.role===roles[i]&&input.actor===id.actor&&input.slot===slot&&input.attempt===id.attempt&&
+       input.generation===id.generation&&[input.bindWorld,input.connect,input.close,control.owner,
+       control.observe,l.state,l.end,l.exit].every(f=>typeof f==='function'),'hooks')
+    need([ticket,input,control].every(x=>!seen.has(x)),'spent')
+  }
+  const [a,b]=rows
+  need(a.slot!==b.slot&&a.ticket!==b.ticket&&a.ticket.token!==b.ticket.token&&a.input!==b.input&&
+    a.control!==b.control&&['actor','session','peer'].every(k=>a.identity[k]!==b.identity[k])&&
+    ['attempt','generation','openedAt','expiresAt'].every(k=>a.identity[k]===b.identity[k]),'pair')
+  const hosts={}
+  try{
+    for(const [i,l] of rows.entries()){
+      const {identity:{actor,session,generation,attempt},slot,input,ticket,control}=l
+      for(const o of [ticket,input,control])seen.add(o)
+      let ended=false,leaving=false,phase
+      const state=l.state.bind(l),end=l.end.bind(l),exit=l.exit.bind(l)
+      const world=new World(ticket,e=>{
+        if(e.type==='state')phase=e.phase
+        state(e)
+      },reason=>{
+        if(ended)return
+        ended=true
+        try{input.close()}finally{end(reason)}
+      })
+      input.bindWorld(world)
+      hosts[roles[i]]={actor,session,generation,attempt,slot,world,input,
+        owner:control.owner.bind(control),observe:control.observe.bind(control),exit,
+        leave(){
+          need(!ended&&!leaving&&phase==='ready','leave')
+          leaving=true
+          return world.action({kind:'leave'})
+        }}
+    }
+    return hosts
+  }catch(e){
+    for(const l of rows)l.input.close()
+    throw e
+  }
+}
