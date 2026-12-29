@@ -205,8 +205,23 @@ export function bindWorld(binding,snapshot,client,current,{registered=false,expe
 
 // Only for an existing private tester profile. A missing actor, mismatch or
 // refusal never falls back to enrollment. Run once per approved World session.
-export async function loginRegistered({profile,role,expires,previous},client,{catalog,current,signal}){
+export async function loginRegistered({profile,role,expires,previous,transition},client,{catalog,current,signal}){
   const {username,characterId,scene}=profile
+  let expected=previous
+  if(transition!==undefined){
+    const {before,after}=transition
+    need(before.sex===after.sex)
+    for(const side of [before,after]){
+      need(catalog.species[side.species]?.includes(side.sex)&&
+        side.body==='object/creature/player/'+side.species+'_'+side.sex+'.iff'&&
+        Object.hasOwn(catalog.professions,side.profession)&&
+        catalog.professions[side.profession].roadmap===side.roadmap&&
+        Number.isInteger(side.level)&&catalog.levels.includes(side.level))
+    }
+    if(previous)need(previous.body===after.body&&previous.roadmap===after.roadmap&&previous.level===after.level)
+    expected=Object.freeze({...previous,body:after.body,level:previous?after.level:before.level,
+      roadmap:previous?after.roadmap:before.roadmap})
+  }
   const scope=Object.freeze({username,characterId,scene,role,expires})
   const active=()=>valid(scope)&&!signal?.aborted&&current(scope)===true
   need(typeof username==='string'&&/^[a-zA-Z0-9_-]{1,64}$/.test(username)&&
@@ -228,12 +243,12 @@ export async function loginRegistered({profile,role,expires,previous},client,{ca
       if([client.opcode(body),client.opcode(body.replace('/player/','/player/shared_'))].includes(template))
         bodies.push(body)
     }
-    need(bodies.length===1)
+    need(bodies.length===1&&(!expected||bodies[0]===expected.body))
     const binding=Object.freeze({...scope,name,station,galaxy,body:bodies[0]})
     if(previous)need(['name','station','galaxy','body'].every(k=>binding[k]===previous[k]))
     need(active()&&current(binding)===true)
     const session=bindWorld(binding,snapshot,client,()=>active(),{registered:true,
-      expectedLevel:previous?.level,expectedRoadmap:previous?.roadmap})
+      expectedLevel:expected?.level,expectedRoadmap:expected?.roadmap})
     return {binding,...session}
   }})
 }

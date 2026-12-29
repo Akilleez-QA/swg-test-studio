@@ -1004,11 +1004,14 @@ The separate isolated fixture tooling keeps its own restrictions.
 * Use the authenticated roster and the connected World's first scene, level and
   roadmap to construct `Registered`. Keep that original object through verification.
   Resolve `Settings` against the matching server source root with `resolve`.
-  Omitted level preserves the original level. Higher levels include normal
-  primary progression, XP and working skill updates without roadmap rewards.
-  Sex, species and primary profession (including specific Trader paths) constrain
-  selection. Incompatible bodies, a primary switch and downward respec are
-  unsupported. A supplemental profession grants missing skills through the named
+  Omitted level preserves the original level. An explicit level can move up or
+  down within the selected table. A primary profession switch selects the exact
+  roadmap, including each Trader branch. Switching or lowering resets expertise
+  allocations and rebuilds primary skills, XP, working skill and level stats.
+  Authorize these effects explicitly. The helper skips bonus roadmap rewards,
+  leaves unrelated skill trees alone and refuses an in-progress NPC or token respec.
+  Use `skill_tree` alongside a primary profession, or specify a supplemental
+  profession alone to keep the existing primary. This grants through the named
   skill or the entire selected tree. Supply an explicit faction for GCW rank.
   Existing opposing allegiance is rejected. Inventory templates are minimum
   direct object counts, including repeated entries. No extra objects are removed.
@@ -1068,3 +1071,39 @@ Call `peer.challenge(payload, current)`, externally authorize and sign, then
 use `peer.withdraw(scope)`. The peer retains the original challenged bytes.
 An exception leaves the reservation unresolved. The external authority
 owns durable issuance, live authorization and reconciliation across restarts.
+
+
+#### Existing character body changes
+
+Keep the original authenticated `Registered` throughout. For a change, the
+operator must authenticate the original and target body, sex, profession,
+roadmap and level. Sign both ends of the transition. The console envelope keeps
+its field count. Body and roadmap fields encode `old>new` when changed.
+
+Species changes require a separate disconnected operation **before** setup.
+The game derives its species from the persisted creature template. A costume
+cannot satisfy this check. Keep sex unchanged. Use `character_body.convert`
+only with a deployment-approved, exclusive serializable `offline_transaction`
+exposing the matching game and login tables through the same DB-API cursor.
+No connection or permission is supplied by Studio. Both writes must commit
+atomically. An exception must abort both. Never emulate this with two commits.
+
+* The host resolves `BodyChange` from registered ownership, server template
+  mappings, cluster, account features and the authorized settings. `current`
+  must verify those facts, the assignment, absence of active sessions and
+  exclusion from cached loads and saves until a fresh reload.
+* `retain` consumes the authorization once and durably saves complete original
+  images for recovery. `prepare` must validate or normalize the target's
+  customization, scale, hair and equipped objects in the same transaction.
+  Refuse incompatible or unknown state. Callbacks must return literal true.
+* Studio checks both original bindings and writes just their template IDs
+  under the same character ID. It checks both results before commit. Require
+  independent postcommit readback and verified cache invalidation before login.
+  Keep the operation held on any uncertainty. No create or restore fallback.
+* Pass the independently authorized `transition={before,after}` to
+  `loginRegistered`. Each side has body, species, sex, profession, roadmap and
+  level. Both rosters must show the target body. The first World must show
+  original profession and level. The helper checks native species, reconciles
+  the old and new species skill via the game's innate grants, and checks actual
+  primary skill membership. Require the second World to confirm the requested
+  roadmap and level and the independent helper read to confirm saved state.

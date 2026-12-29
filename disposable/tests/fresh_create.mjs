@@ -251,3 +251,26 @@ test('registered character login only uses the selected saved identity and a liv
   assert.equal(verify(second,'trader_0b',2).status,'mismatch')
   assert.equal(verify(await login({},previous),'trader_0b',1).status,'verified')
 })
+
+test('registered transition checks migrated body and phase-specific World values',async()=>{
+  const options={...catalog,species:{...catalog.species,human:['female']},
+    professions:{...catalog.professions,medic:{roadmap:'medic_1a'}}}
+  const before={sex:'female',species:'human',body:'object/creature/player/human_female.iff',
+    profession:'medic',roadmap:'medic_1a',level:2}
+  const after={...settings,body:confirmation.body,roadmap:'trader_0b',level:1}
+  const profile={username,characterId:String(id.readBigInt64LE()),scene:'example'}
+  const login=(body,previous)=>loginRegistered({profile,role:'first',expires:ticket.expires,
+    previous,transition:{before,after}},{LoginSnapshot,opcode,Reader,parseWorld,
+    async exchange(_target,_cred,{selection}){
+      const roster=snapshot({...confirmation,body})
+      try{return selection(roster)}finally{roster.clear()}
+    }
+  },{catalog:options,current:()=>true})
+  await assert.rejects(login(before.body))
+  const first=await login(after.body)
+  assert.equal(verify(first,before.roadmap,before.level).verified,true)
+  const previous={...first.binding,level:after.level,roadmap:after.roadmap}
+  await assert.rejects(login(after.body,{...previous,roadmap:before.roadmap}))
+  const second=await login(after.body,previous)
+  assert.equal(verify(second,after.roadmap,after.level).verified,true)
+})

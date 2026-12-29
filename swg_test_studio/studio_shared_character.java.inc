@@ -5,6 +5,8 @@ import script.library.factions;
 import script.library.gcw;
 import script.library.respec;
 import script.library.utils;
+import script.library.skill;
+import script.library.skill_template;
 import java.nio.ByteBuffer;
 import java.nio.channels.FileChannel;
 import java.nio.file.*;
@@ -136,8 +138,85 @@ public class studio_shared_character extends base_script {
         require(Long.parseLong(x[6]) <= now && now < Long.parseLong(x[7]));
     }
 
+    private static String[] path(String road) throws Exception {
+        require(road.matches("[a-z][a-z0-9_]{0,47}") &&
+                dataTableGetInt(skill_template.TEMPLATE_TABLE,road,"levelBased")==1);
+        String[] result = skill_template.getSkillTemplateSkillsByTemplateName(road);
+        require(result != null && result.length > 0 && result[0].matches("class_[a-z0-9_]+_phase1_novice"));
+        for (String entry : result) require(entry.matches("class_[a-z0-9_]+") &&
+                dataTableGetInt("datatables/skill/skills.iff",entry,"GOD_ONLY")==0);
+        return result;
+    }
+
+    private static String pool(String road) {
+        return road.startsWith("trader") ? "crafting" : road.startsWith("entertainer") ? "entertainer" : "combat_general";
+    }
+
+    private static int prefix(obj_id p, String[] skills, int target) throws Exception {
+        int xp = dataTableGetInt("datatables/player/player_level.iff",target-1,"xp_required");
+        int n=0;
+        for (String entry : skills) {
+            int cost=respec.getSkillXpCost(p,entry);
+            require(cost>0);
+            if (xp<cost) break;
+            xp-=cost;
+            n++;
+        }
+        return Math.max(1,n);
+    }
+
+    private static void progress(obj_id p, String from, String to, int level) throws Exception {
+        String[] old = path(from), next = path(to);
+        int n=prefix(p,next,level);
+        // Remove dependents first. Never invoke the NPC respec that wipes unrelated
+        // skills, inventory rewards and unrelated XP pools or forces level five.
+        if (!from.equals(to) || level<getLevel(p)) {
+            resetExpertises(p);
+            for (int i=old.length-1; i>=(from.equals(to) ? n : 0); --i) {
+                if (hasSkill(p,old[i])) revokeSkillSilent(p,old[i]);
+                require(!hasSkill(p,old[i]));
+            }
+            if (from.startsWith("trader") && !to.startsWith("trader") && hasSkill(p,"class_trader"))
+                revokeSkillSilent(p,"class_trader");
+        }
+        for (String type : new HashSet<>(Arrays.asList(pool(from),pool(to)))) {
+            int amount=getExperiencePoints(p,type);
+            if (amount>0) grantExperiencePoints(p,type,-amount);
+            require(getExperiencePoints(p,type)==0);
+        }
+        if (!from.equals(to)) {
+            setSkillTemplate(p,to);
+            require(respec.setRespecVersion(p));
+        }
+        require(to.equals(getSkillTemplate(p)));
+        int remainder=dataTableGetInt("datatables/player/player_level.iff",level-1,"xp_required");
+        for (int i=0;i<n;i++) {
+            setWorkingSkill(p,next[i]);
+            if (!hasSkill(p,next[i])) require(grantSkill(p,next[i]));
+            remainder-=respec.getSkillXpCost(p,next[i]);
+        }
+        setWorkingSkill(p,n==next.length ? "" : next[n]);
+        if (to.startsWith("trader") && !hasSkill(p,"class_trader")) require(grantSkill(p,"class_trader"));
+        if (remainder>0) grantExperiencePoints(p,pool(to),remainder);
+        require(getExperiencePoints(p,pool(to))==Math.max(0,remainder));
+        require(setLevel(p,level) && getLevel(p)==level);
+        skill.setPlayerStatsForLevel(p,level);
+        skill.recalcPlayerPools(p,true);
+    }
+
+    private static String innate(String body) {
+        require(body.matches("[a-z]+_(male|female)"));
+        return "species_"+body.substring(0,body.indexOf('_'));
+    }
+
     private String inspect(String[] x, boolean write) throws Exception {
         valid(x);
+        String[] bodies=x[14].split(">",-1), roads=x[15].split(">",-1);
+        require(bodies.length<=2 && roads.length<=2);
+        String body=bodies[bodies.length-1], road=roads[roads.length-1];
+        String oldInnate=innate(bodies[0]), newInnate=innate(body);
+        boolean converted=!oldInnate.equals(newInnate);
+        require(body.endsWith(bodies[0].substring(bodies[0].indexOf('_'))));
         obj_id p = obj_id.getObjId(Long.parseLong(x[9]));
         require(isIdValid(p) && p.isAuthoritative() && isPlayer(p) && isPlayerConnected(p) &&
                 !isGod(p) && !isUsingAdminLogin(p) && getGodLevel(p)==0 && !isInAdminTable(p) &&
@@ -145,15 +224,44 @@ public class studio_shared_character extends base_script {
         require(Integer.toUnsignedLong(getPlayerStationId(p)) == Long.parseLong(x[10]) &&
                 hash(getPlayerAccountUsername(p).toLowerCase(Locale.ROOT)).equals(x[11]) &&
                 hash(getPlayerFullName(p)).equals(x[12]) && x[13].equals(getLocation(p).area) &&
-                ("object/creature/player/"+x[14]+".iff").equals(getTemplateName(p)) &&
-                x[15].equals(getSkillTemplate(p)));
+                ("object/creature/player/"+body+".iff").equals(getTemplateName(p)) &&
+                (x[3].equals("verify") ? road : roads[0]).equals(getSkillTemplate(p)));
+        if (converted) {
+            String actual;
+            switch (getSpecies(p)) {
+                case SPECIES_MON_CALAMARI: actual="moncal"; break;
+                case SPECIES_HUMAN: actual="human"; break;
+                case SPECIES_RODIAN: actual="rodian"; break;
+                case SPECIES_TWILEK: actual="twilek"; break;
+                case SPECIES_BOTHAN: actual="bothan"; break;
+                case SPECIES_WOOKIEE: actual="wookiee"; break;
+                case SPECIES_TRANDOSHAN: actual="trandoshan"; break;
+                case SPECIES_ZABRAK: actual="zabrak"; break;
+                case SPECIES_ITHORIAN: actual="ithorian"; break;
+                case SPECIES_SULLUSTAN: actual="sullustan"; break;
+                default: throw new IllegalArgumentException();
+            }
+            require(newInnate.equals("species_"+actual));
+        }
         int login = getPlayerLastLoginTime(p), prior = Integer.parseInt(x[23]);
         boolean apply = x[3].equals("apply"), verify = x[3].equals("verify");
         require(login > 0 && (apply ? login == prior : login > prior));
         int start = Integer.parseInt(x[16]), target = Integer.parseInt(x[17]);
-        require(start > 0 && target >= start && target <= 90 &&
+        require(start > 0 && start <= 90 && target >= 1 && target <= 90 &&
                 dataTableGetInt("datatables/player/player_level.iff",target-1,"level")==target &&
                 getLevel(p) == (verify ? target : start));
+        boolean progression = start!=target || !road.equals(roads[0]);
+        if (progression) require(!hasObjVar(p,"clickRespec") && !hasObjVar(p,"npcRespec.inProgress"));
+        String[] oldPath=path(roads[0]), newPath=path(road);
+        int learned=progression ? prefix(p,newPath,target) : 0;
+        if (progression) {
+            String xpType=pool(road);
+            for (String entry : newPath)
+                require(xpType.equals(dataTableGetString("datatables/skill/skills.iff",entry,"XP_TYPE")));
+            if (!roads[0].equals(road) && !verify) {
+                for (String entry : newPath) require(!hasSkill(p,entry));
+            }
+        }
         int count = Integer.parseInt(x[19]), rank = Integer.parseInt(x[21]);
         String[] skills = {};
         if (!x[18].equals("none")) {
@@ -190,6 +298,33 @@ public class studio_shared_character extends base_script {
                     (rank==0 || rank==pvpGetCurrentGcwRank(p));
             StringBuilder state = new StringBuilder(x[8]).append(':').append(getLevel(p))
                     .append(':').append(side(p)).append(':').append(pvpGetCurrentGcwRank(p));
+            state.append(':').append(getSkillTemplate(p));
+            ready &= road.equals(getSkillTemplate(p));
+            if (progression) {
+                for (int i=0;i<newPath.length;i++) {
+                    boolean trained=hasSkill(p,newPath[i]);
+                    ready &= trained==(i<learned);
+                    state.append(':').append(trained);
+                }
+                if (!road.equals(roads[0])) for (String entry : oldPath) {
+                    boolean retained=hasSkill(p,entry);
+                    ready &= !retained;
+                    state.append(':').append(retained);
+                }
+                state.append(':').append(getExperiencePoints(p,pool(road)))
+                        .append(':').append(getExperiencePoints(p,pool(roads[0])))
+                        .append(':').append(getWorkingSkill(p));
+                if (!road.equals(roads[0]) || target<start) {
+                    TreeSet<String> allocations=new TreeSet<>();
+                    for (String entry : getSkillListingForPlayer(p))
+                        if (entry.startsWith("expertise_")) allocations.add(entry);
+                    state.append(':').append(allocations);
+                }
+            }
+            if (converted) {
+                ready &= hasSkill(p,newInnate) && !hasSkill(p,oldInnate);
+                state.append(':').append(hasSkill(p,newInnate)).append(':').append(hasSkill(p,oldInnate));
+            }
             for (String s : skills) {
                 boolean has = hasSkill(p,s);
                 ready &= has;
@@ -220,7 +355,12 @@ public class studio_shared_character extends base_script {
                         pvpGetCurrentGcwRank(p)+":"+observed+":"+(ready ? "1":"0");
             }
             require(apply && !ready && (missing.isEmpty() || getVolumeFree(inv)>=missing.size()));
-            if (target!=start) require(respec.autoLevelPlayer(p,target,false) && getLevel(p)==target);
+            if (converted && (!hasSkill(p,newInnate) || hasSkill(p,oldInnate))) {
+                if (hasSkill(p,oldInnate)) revokeSkillSilent(p,oldInnate);
+                new script.player.species_innate().OnAttach(p);
+                require(hasSkill(p,newInnate) && !hasSkill(p,oldInnate));
+            }
+            if (progression) progress(p,roads[0],road,target);
             if (!x[20].equals("none") && oldSide.equals("none")) {
                 int row=factions.getFactionNumber(x[20].equals("imperial") ? factions.FACTION_IMPERIAL : factions.FACTION_REBEL);
                 require(row>=0 && factions.joinFaction(p,dataTableGetInt(factions.FACTION_TABLE,row,"pvpFaction"))

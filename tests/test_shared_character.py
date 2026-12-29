@@ -17,8 +17,9 @@ class SharedCharacter(unittest.TestCase):
         self.actor = sc.Registered('99', 'Example', 'Example', 7, 'object/creature/player/human_male.iff',
                                    'sample', 'medic_1a', 12)
         self.settings = sc.Settings(level=22)
-        data = dict(species={'human': ['male']}, levels=list(range(1, 91)),
-                    professions={'medic': dict(roadmap='medic_1a', skill='start')},
+        data = dict(species={'human': ['male'], 'rodian': ['male']}, levels=list(range(1, 91)),
+                    professions={'medic': dict(roadmap='medic_1a', skill='start'),
+                                 'trader_structures': dict(roadmap='trader_0b', skill='start')},
                     skill_trees={'politician': ['first', 'second']}, gcw_ranks={})
         loader = patch.object(sc, 'catalog', return_value=data)
         loader.start()
@@ -27,7 +28,7 @@ class SharedCharacter(unittest.TestCase):
     def test_resolution(self):
         plan = sc.resolve('.', self.actor, sc.Settings(profession='Politician'))
         self.assertEqual((plan['level'], plan['roadmap'], plan['skills']), (12, 'medic_1a', ['first', 'second']))
-        for change in [dict(level=0), dict(level=11), dict(level=91), dict(sex='female'),
+        for change in [dict(level=0), dict(level=91), dict(sex='female'),
                        dict(profession='spy'), dict(species='other'), dict(gcw_rank='general')]:
             with self.assertRaises(ValueError):
                 sc.resolve('.', self.actor, sc.Settings(**change))
@@ -120,3 +121,63 @@ class SharedCharacter(unittest.TestCase):
         raw = sc.envelope('.', self.actor, self.settings, replace(scope, use='2'*64), 'baseline')
         with self.assertRaises(ValueError):
             peer.execute(peer.challenge(raw, lambda p: True), b'x'*256, lambda p: True)
+
+    def test_existing_character_transition(self):
+        settings = sc.Settings(level=1, species='rodian', profession='trader_structures',
+                               skill_tree='politician', through_skill='first')
+        fields = sc.envelope('.', self.actor, settings, self.scope, 'baseline').decode().split(':')
+        self.assertEqual(fields[14:20], ['human_male>rodian_male', 'medic_1a>trader_0b',
+                                        '12', '1', 'politician', '1'])
+        self.assertEqual(len(fields), 27)
+        self.assertEqual(sc.resolve('.', self.actor, replace(settings, level=None))['level'], 12)
+
+    @patch('swg_test_studio.character_body.table', return_value=[
+        dict(objectTemplate='object/creature/player/rodian_male.iff', requiredGameFeatures='16')])
+    def test_body_transaction(self, _):
+        import sqlite3
+        from contextlib import contextmanager
+        from swg_test_studio.character_body import BodyChange, convert
+
+        db = sqlite3.connect(':memory:')
+        self.addCleanup(db.close)
+        db.executescript("""
+            CREATE TABLE cluster_list (id,group_id);
+            INSERT INTO cluster_list VALUES (3,1);
+            CREATE TABLE players (character_object,station_id,character_full_name);
+            INSERT INTO players VALUES (99,7,'Example');
+            CREATE TABLE object_templates (id,name);
+            INSERT INTO object_templates VALUES (10,'object/creature/player/human_male.iff'),
+              (20,'object/creature/player/rodian_male.iff');
+            CREATE TABLE objects (object_id, object_template_id,deleted);
+            INSERT INTO objects VALUES (99,10,0),(100,10,0);
+            CREATE TABLE swg_characters (object_id,station_id,cluster_id,character_name,
+                                        character_type,enabled,template_id);
+            INSERT INTO swg_characters VALUES (99,7,3,'Example',1,'Y',10);
+            CREATE TRIGGER stop_update BEFORE UPDATE ON swg_characters
+                BEGIN SELECT RAISE(ABORT,'roster unavailable'); END;
+        """)
+
+        @contextmanager
+        def transaction(change):
+            with db:
+                db.execute('BEGIN EXCLUSIVE')
+                yield db.cursor()
+
+        change = BodyChange(self.actor, sc.Settings(species='rodian'), self.scope.assignment, 3, 1, 16, 10, 20)
+        def run(request):
+            return convert('.', request, offline_transaction=transaction, current=lambda c: True,
+                           retain=lambda cursor, c: True, prepare=lambda cursor, c: True)
+        for invalid in [replace(change, features=0), replace(change, group=4),
+                        replace(change, actor=replace(self.actor, station=6))]:
+            with self.assertRaises(ValueError):
+                run(invalid)
+        with self.assertRaises(sqlite3.IntegrityError):
+            run(change)
+        self.assertEqual(db.execute('SELECT object_template_id FROM objects').fetchall(), [(10,), (10,)])
+        db.execute('DROP TRIGGER stop_update')
+        self.assertEqual(run(change), 'object/creature/player/rodian_male.iff')
+        self.assertEqual(db.execute('SELECT object_id,object_template_id FROM objects').fetchall(),
+                         [(99, 20), (100, 10)])
+        self.assertEqual(db.execute('SELECT object_id,template_id FROM swg_characters').fetchall(), [(99, 20)])
+        with self.assertRaises(ValueError):
+            run(change)

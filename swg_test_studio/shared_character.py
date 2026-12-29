@@ -64,6 +64,7 @@ class Settings:
     faction: str = None
     gcw_rank: str = None
     items: tuple = ()
+    skill_tree: str = None
 
 
 @dataclass(frozen=True)
@@ -84,16 +85,24 @@ def resolve(root, actor, settings):
               if actor.body == 'object/creature/player/'+s+'_'+sex+'.iff']
     require(len(bodies) == 1)
     species, sex = bodies[0]
-    require(settings.species is None or settings.species.lower() == species)
+    if settings.species is not None:
+        species = settings.species.lower()
+    require(sex in options['species'].get(species, ()))
     require(settings.sex is None or settings.sex.lower() == sex)
     primary, = [k for k, v in options['professions'].items() if v['roadmap'] == actor.roadmap]
     profession = primary if settings.profession is None else settings.profession.lower()
-    tree = profession if profession in options['skill_trees'] else None
-    require(tree or profession == primary or (profession == 'jedi' and primary == 'force_sensitive'))
+    tree = settings.skill_tree
+    if profession in options['skill_trees']:
+        require(tree is None)
+        tree = profession
+    else:
+        primary = 'force_sensitive' if profession == 'jedi' else profession
+        require(primary in options['professions'])
+    require(tree is None or tree in options['skill_trees'])
     require(not settings.through_skill or tree)
     require(type(actor.level) is int and actor.level in options['levels'])
     level = actor.level if settings.level is None else settings.level
-    require(type(level) is int and level >= actor.level)
+    require(type(level) is int and level in options["levels"])
     require(type(settings.items) is tuple)
     require(not settings.gcw_rank or settings.faction in ('imperial', 'rebel'))
     return profile(options, dict(level=level, profession=primary, species=species, sex=sex,
@@ -123,10 +132,15 @@ def envelope(root, actor, settings, scope, action, previous=None):
             require(previous.session == scope.session and previous.level == actor.level and not previous.satisfied)
         else:
             require(previous.session != scope.session and previous.satisfied)
+    def transition(old, new):
+        return old if old == new else old + '>' + new
+
+    original = actor.body.rsplit('/', 1)[1][:-4]
     fields = ['sc1', token(scope.deployment), token(scope.use), action, token(scope.assignment),
               token(scope.session), str(scope.issued), str(scope.expires), subject,
               actor.characterId, str(actor.station), digest(actor.username.lower()), digest(actor.name),
-              actor.scene, plan['body'], plan['roadmap'], str(actor.level), str(plan['level']),
+              actor.scene, transition(original, plan['body']), transition(actor.roadmap, plan['roadmap']),
+              str(actor.level), str(plan['level']),
               plan['tree'], str(len(plan['skills'])), plan['faction'], str(plan['rank']),
               ','.join(plan['items']) or '-', str(previous.login if previous else 0),
               token(previous.state) if previous else '-', str(scope.worker),
