@@ -32,3 +32,20 @@ PYTHON
 ```
 
 Expected SHA-256 is `abdca190f500dfb43ad1dc90d61681d9c665dfad7a983745786215244adcfece`. The example prints `36 trader_0b class_structures_phase1_novice`. The generator rejects other builds and refuses to overwrite existing files. Keep the output local.
+
+### Ordinary creation inputs
+
+Run here with Python 3.9+ and a new local output directory outside the checkout.
+Use full matching SWG-Source dsrc (90300187) and src (d0cd99e0) exports.
+Sparse users need both GameServer.cpp and SpeciesRestrictions.cpp at the paths
+in generate1597.py. Use the progression.json from generate.py above.
+
+```sh
+python3 -IB generate1597.py --dsrc "$DSRC" --src "$SRC" --output "$OUT/characters.json"
+python3 -IB selector1591.py --shared-datatables "$SHARED" --compiled-datatables "$COMPILED" --progression "$OUT/progression.json" --output "$OUT/ordinary1591.json"
+```
+
+Use only players for ordinary creation. Pass the local ordinary1591.json path
+to selector1591.selection with a resolved registry entry. The sealed runtime
+bound check expects this generated file alongside the staged selector.
+Neither inventory authorizes a launch. Keep all generated data local.
