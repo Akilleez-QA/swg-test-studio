@@ -30,3 +30,19 @@ read-only audit of a retired attempt. Stage beside jobs1335-studio and
 bind the three exact authenticated pins locally. Run test_reason and
 test_stage in separate interpreters because each initializes the isolated
 driver. Missing or ambiguous transfer evidence cannot prove travel.
+
+## Manager comparison after offers
+
+Once any fresh offer exists, run the following from the **jobs1366**
+release, using the same board and manager context.
+
+    python3 -IB qa_launcher/operation1366.py BOARD check
+
+The maintenance-only copy predates service1366.rewind. That module is
+loaded only when the current queue differs from the accepted snapshot.
+The jobs release contains the same transition checker and the successor
+validator. The comparison reconstructs earlier records in memory and
+checks their commitments against the signed forward. It still requires
+exactly the two retained driver members. If a new driver is active,
+defer this historical comparison until ordinary exit. Leave the offers
+and the accepted deployment in place.
