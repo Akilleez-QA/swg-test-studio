@@ -1,0 +1,52 @@
+--- a/host.py
++++ b/host.py
+@@ -3,2 +3,3 @@
+ from pair718 import compare
++import bank1599
+ FISH=('W7','fishing617','corellia')
+@@ -29,3 +30,3 @@
+ CUSTODY={'bm718.'+name for name in ('site','gun718','egg718','cd718','beast718','target718')}
+-REASONS=frozenset('''
++REASONS=bank1599.LABELS | frozenset('''
+ 617-area 617-arrival 617-attach 617-bank 617-bank-dry 617-cast
+@@ -67,3 +68,3 @@
+     x,y,z,angle,height=numbers([*xyz[1:-1].split(','),yaw,water])
+-    need(math.hypot(x+5434,z+2632.25)<=.18 and abs(math.remainder(angle,360))<.01)
++    bank1599.lane(x,z,angle)
+     return dict(pole=pole,bait=bait,count=int(count),position=[x,y,z],yaw=angle,water=height)
+@@ -128,2 +129,3 @@
+         reason=d.pop('reason')
++        detail=d.pop('bank1599') if self.mode==FISH and 'bank1599' in d else None
+         g=self.g
+@@ -132,2 +134,4 @@
+             generation=g['generation'],nonce=self.nonce,request_sha=g['request']))
++        if detail is not None:
++            self.bank1599=bank1599.project(detail,reason,bank1599.LABELS)
+         prefix='617-' if self.mode==FISH else '718-'
+--- a/fish1518.py
++++ b/fish1518.py
+@@ -104,3 +104,6 @@
+                 if phase!="cast" and "setup.json" in files and json.loads(files["setup.json"])["status"]=="hold":
+-                    self.ex.hold="setup-hold-"+e.Window(self.grant,self).hold(files)
++                    window=e.Window(self.grant,self)
++                    self.ex.hold="setup-hold-"+window.hold(files)
++                    self.ex.setup_sha=e.sha(files["setup.json"])
++                    self.out["bank1599"]=getattr(window,"bank1599",None)
+                     raise ValueError("held")
+--- a/diagnostic1561.py
++++ b/diagnostic1561.py
+@@ -66,2 +66,14 @@
+                 received=b,receiver=stop,replies=number(r.get('matched_replies')))
++    if j.get('recipe')=='fishing617' and hold:
++        import bank1599
++        if hold in bank1599.LABELS:
++            expected=bank1599.EXPECTED[hold[4:]]
++            correction='Correct the '+hold+' predicate at the first measured shore rejection before dispatch. Preserve the single selected point and ordinary cast.'
++            actual['bank']=None
++            data=o.get('bank1599')
++            if type(data) is dict:
++                try:
++                    restored={k:(dict(v,x=None,z=None) if k in ('first','last') and type(v) is dict else v) for k,v in data.items()}
++                    actual['bank']=bank1599.project(restored,hold,bank1599.LABELS)
++                except (TypeError,ValueError):pass
+     if j.get('recipe')=='fishing617' and type(o.get('condition1572')) is dict:
