@@ -1,0 +1,104 @@
+
+    // Private setup only. One sealed role and recipe. No command or craft entry point.
+    private static void domesticScope1632(obj_id s,java.util.Map<String,String> r,String phase) throws Exception {
+        jedi501Require(Thread.holdsLock(a766Runs) && a766Runs.get(s.toString())==r &&
+            "setup".equals(r.get("channel")) && phase.equals(r.get("phase")) &&
+            !r.containsKey("ready") && !r.containsKey("arm") && !r.containsKey("p1583.after"),"dom1632-scope");
+        String[] p=a766Bound(s,r);
+        jedi501Require("@ROLE@".equals(p[1]) && "bait607".equals(p[2]) && p[3].equals(s.toString())
+            && p[5].equals(r.get("generation")) && p[7].equals(r.get("nonce"))
+            && jedi501Seal(r.get("permit")).equals(r.get("sha")),"dom1632-binding");
+        jedi501Require(isPlayerActive(s) && s.isInitialized() && isInWorld(s) && !isGod(s)
+            && getGodLevel(s)==0 && !isUsingAdminLogin(s) && !hasObjVar(s,"npe.skippingTutorial")
+            && !combat.isInCombat(s) && getCurrentCommand(s)==0 && !buff.hasBuff(s),"dom1632-ordinary");
+        jedi501Require("trader_0a".equals(getSkillTemplate(s)) &&
+            java.util.Arrays.equals(domesticPath1632(),skill_template.getSkillTemplateSkills(s)),"dom1632-template");
+    }
+    private static String[] domesticPath1632(){return new String[]{@PATH@};}
+
+    private static String domesticRead1632(obj_id s) throws Exception {
+        String[] path=domesticPath1632();
+        StringBuilder bits=new StringBuilder();
+        for(String k:path)bits.append(hasSkill(s,k)?'1':'0');
+        dictionary xp=getExperiencePoints(s);
+        String working=getWorkingSkill(s);
+        return "{\"observed_ms\":"+System.currentTimeMillis()+",\"template\":"+p1583Key(getSkillTemplate(s))
+            +",\"level\":"+getLevel(s)+",\"skills\":\""+bits+"\",\"working\":"+(working==null?"null":p1583Key(working))
+            +",\"total\":"+respec.getCurrentXpTotal(s)+",\"crafting\":"+getExperiencePoints(s,"crafting")
+            +",\"ledger\":"+(xp!=null && xp.containsKey("crafting")?Integer.toString(xp.getInt("crafting")):"null")
+            +",\"cap\":"+getExperienceCap(s,"crafting")+",\"bait\":"+hasSchematic(s,"object/draft_schematic/food/synthetic_bait.iff")
+            +",\"jedi\":"+hasSchematic(s,"object/draft_schematic/furniture/furniture_jedi_banner.iff")
+            +",\"sith\":"+hasSchematic(s,"object/draft_schematic/furniture/furniture_sith_banner.iff")+"}";
+    }
+    private static void domesticCheck1632(obj_id s,int level) throws Exception {
+        boolean after=level==70;
+        int rank=after?19:18,bank=after?0:967900,total=after?7626600:7278700;
+        String[] path=domesticPath1632();
+        jedi501Require(getLevel(s)==level,"dom1632-level");
+        for(int i=0;i<path.length;i++)jedi501Require(hasSkill(s,path[i])==(i<rank),"dom1632-skills");
+        jedi501Require(path[rank].equals(getWorkingSkill(s)),"dom1632-working");
+        dictionary xp=getExperiencePoints(s);
+        jedi501Require(respec.getCurrentXpTotal(s)==total && getExperiencePoints(s,"crafting")==bank &&
+            xp!=null && (xp.containsKey("crafting")?xp.getInt("crafting")==bank:bank==0)
+            && getExperienceCap(s,"crafting")>=bank,"dom1632-ledger");
+        jedi501Require(hasSchematic(s,"object/draft_schematic/food/synthetic_bait.iff")==after,"dom1632-draft");
+        jedi501Require(hasSchematic(s,"object/draft_schematic/furniture/furniture_jedi_banner.iff")==after
+            && hasSchematic(s,"object/draft_schematic/furniture/furniture_sith_banner.iff")==after,"dom1632-banners");
+    }
+    private static void domesticBegin1632(obj_id s,java.util.Map<String,String> r) throws Exception {
+        domesticScope1632(s,r,"start");
+        if(!m1030Startup(s,r,a766Bound(s,r)))return;
+        String[] path=domesticPath1632();
+        jedi501Require(!r.containsKey("p1591Road.used") && getLevel(s)<69 && hasSkill(s,path[0])
+            && !hasSkill(s,path[1]) && path[1].equals(getWorkingSkill(s)),"dom1632-starter");
+        p1597Bind(s,r,true,false,false);
+        p1583Observe(s,r,false,new String[]{"trader_0a"},new String[][]{path},new String[]{"crafting"},
+            true,null,null,false,null,null,null,null,null);
+        String prior=p1583Road(s,"trader_0a","trader_0a",path,"crafting",true);
+        jedi501Require(!"null".equals(prior) && ("{"+p1583Key("trader_0a")+":"+prior+"}").equals(
+            r.get("p1583.progression.before")),"dom1632-before");
+        jedi501Require(!domesticRoad1632(s,r,"trader_0a",path,"crafting",69,69),"dom1632-road");
+        a766Queue(s,r,"m915-settle",2f);
+    }
+    private static void domesticBefore1632(obj_id s,java.util.Map<String,String> r) throws Exception {
+        domesticScope1632(s,r,"m915-settle");
+        jedi501Require(r.putIfAbsent("dom1632.before",domesticRead1632(s))==null,"dom1632-before-spent");
+        jedi501Require(r.containsKey("p1591Road.used") &&
+            domesticRoad1632(s,r,"trader_0a",domesticPath1632(),"crafting",69,69),"dom1632-unsettled");
+        domesticCheck1632(s,69);
+        r.put("dom1632.wait",jedi501Seal(r.get("dom1632.before")));
+    }
+    // Only after the trusted host has retained the matching 69 peer snapshot.
+    private static void domesticAdvance1632(obj_id s,java.util.Map<String,String> r,String retained69) throws Exception {
+        domesticScope1632(s,r,"m915-settle");
+        jedi501Require(retained69!=null && retained69.equals(r.get("dom1632.wait"))
+            && retained69.equals(jedi501Seal(r.get("dom1632.before"))) && r.get("sha").equals(r.get("p1591Road.used")),"dom1632-before-link");
+        domesticCheck1632(s,69);
+        String next=domesticPath1632()[18];
+        dictionary req=getSkillPrerequisiteExperience(next);
+        int cost=respec.getSkillXpCost(s,next),delta=cost-getExperiencePoints(s,"crafting");
+        jedi501Require(req!=null && req.size()==1 && req.containsKey("crafting") && req.getInt("crafting")==cost
+            && cost==1315800 && delta==347900 && getExperienceCap(s,"crafting")>=cost
+            && dataTableGetInt("datatables/player/player_level.iff",69,"xp_required")==7626600,"dom1632-cost");
+        jedi501Require(r.putIfAbsent("dom1632.used",retained69)==null,"dom1632-spent");
+        int credit=grantExperiencePoints(s,"crafting",delta);
+        r.put("dom1632.credit",Integer.toString(credit));
+        r.put("dom1632.postCredit",domesticRead1632(s));
+        jedi501Require(credit==delta,"dom1632-credit");
+        if(!hasSkill(s,next)){
+            jedi501Require(next.equals(getWorkingSkill(s)) && getExperiencePoints(s,"crafting")==cost
+                && skill_template.isQualifiedForWorkingSkill(s),"dom1632-qualification");
+            jedi501Require(skill_template.earnWorkingSkill(s),"dom1632-purchase");
+        }
+        r.put("dom1632.returned",r.get("sha"));
+        a766Queue(s,r,"bait70-settle",2f);
+    }
+    private static void domesticAfter1632(obj_id s,java.util.Map<String,String> r) throws Exception {
+        domesticScope1632(s,r,"bait70-settle");
+        jedi501Require(r.get("sha").equals(r.get("dom1632.returned")) && r.get("dom1632.wait").equals(r.get("dom1632.used"))
+            && r.putIfAbsent("dom1632.after",domesticRead1632(s))==null,"dom1632-after-link");
+        domesticCheck1632(s,70);
+        p1583Observe(s,r,true,new String[]{"trader_0a"},new String[][]{domesticPath1632()},new String[]{"crafting"},
+            true,null,null,false,null,null,null,null,null);
+        r.put("dom1632.done",jedi501Seal(r.get("dom1632.after")));
+    }
