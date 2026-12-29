@@ -91,3 +91,11 @@ marker. Stop on other prompts. Await actual delivery or confirmed terminal
 stop before arm. The adapter does not provide launcher admission, session
 tracking, packet decoders, an evidence archive or an XP/loot verdict from
 synthetic data. See check.mjs for in-memory interface examples.
+
+For the successor beast witness, provide the checked host as host718 and
+the matching fresh_exchange child. Packaging supplies build1638.verified_static()
+and verified_predecessor() from independently authenticated accepted bindings.
+The latter returns generation, auto766 and player_utility. Pass that same
+predecessor generation as previousGeneration in the JS preflight. Do not
+accept worker-provided pins. Require read.3 from the original setup directory
+before any arm and retain both the actual send and returned command index.
