@@ -108,3 +108,13 @@ Include the modules and local input hashes in the host release seal.
 Use capture1607.recover on the anchored original directory and check
 verify_character against authenticated before and after measurements.
 Do not authorize play on an inventory entry or creation receipt alone.
+
+### Bounded Medic receipt
+
+The compatible server supplies profession1611 on the original Medic setup
+envelope. Apply receipt1611.patch to an inactive matching C766 exchange
+and install receipt1611.py beside fresh_exchange.py. Preserve the original
+4096-byte envelope and its digest. Call split1611 only after verifying that
+envelope. Use the first view for strict setup checks and the second for the
+private evidence join. Preserve partial observations and missing values.
+This decoder alone cannot establish readiness or authorize a command.

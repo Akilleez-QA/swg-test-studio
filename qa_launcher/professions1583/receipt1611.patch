@@ -1,0 +1,23 @@
+--- a/fresh_exchange.py
++++ b/fresh_exchange.py
+@@ -963,6 +963,11 @@
+                    and (r["status"] == "hold" or closed is None and (consumed or phase == "read")
+                         and earliest <= r["observed_ms"])
+                    and all(r[k] == self._ticket[k] for k in ("recipe", "attempt", "generation")))
++            private1611 = None
++            if phase=="setup" and r["recipe"]=="medic404":
++                from receipt1611 import split1611
++                _check(self._ticket["tester"]=="W9" and len(raw.encode("ascii"))<=4096)
++                r,private1611=split1611(r)
+             poison1569 = phase=="setup" and r["recipe"]=="medic403"
+             if poison1569:
+                 from medic403 import training1569
+@@ -1013,6 +1018,8 @@
+             self.training403=deepcopy(r["m403"])
+             self.training403_sha=_sha(raw)
+         self._retain(phase, raw, r)
++        if private1611 is not None:
++            self._setup1611=deepcopy(private1611)
+         return r
+
+     def _check_ready(self, phase, row):
