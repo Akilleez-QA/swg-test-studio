@@ -1,4 +1,5 @@
 // One authorized ordinary World. No timer can turn a queued command into evidence.
+import {peerViews} from './ordinary_peers.mjs'
 import {containerNotice} from './transfer_notice.mjs'
 import {interactions} from './ordinary_interactions.mjs'
 import {waypointList} from './waypoints.mjs'
@@ -96,7 +97,7 @@ function quantity(packet,client){
   }
 }
 
-export function ordinaryActions({peer,client,current,authorize,signal,catalog,itemInfo,ground,readPose,renderer,onWaypoint,onObservation,assets}){
+export function ordinaryActions({peer,client,current,authorize,signal,catalog,itemInfo,ground,readPose,renderer,onWaypoint,onObservation,assets,peers=[],onPeer}){
   const actor=peer.actor,fields=actorFields(actor,client),objects=new Map()
   need(valid(actor)&&typeof authorize==='function'&&signal,'Missing ordinary session')
   const waypoints=waypointList(actor,client)
@@ -118,6 +119,7 @@ export function ordinaryActions({peer,client,current,authorize,signal,catalog,it
     const prior=pending
     pending=null
     prior?.reject(failure)
+    observers.close()
   }
   signal.addEventListener('abort',()=>close(Error('Authorization ended')),{once:true})
   function complete(value){
@@ -259,6 +261,7 @@ export function ordinaryActions({peer,client,current,authorize,signal,catalog,it
     const choices=itemInfo?.(row.id,row.template)?.arrangements??templates?.get(pathFor(row))?.arrangements
     return Array.isArray(choices)?structuredClone(choices):null
   }
+  const observers=peerViews({actor,peers,objects,onPeer,guard,valid,arrangements,pathFor})
   function readInventory(){
     guard()
     let result=null
@@ -501,6 +504,7 @@ export function ordinaryActions({peer,client,current,authorize,signal,catalog,it
           if(Number.isInteger(count))row.quantity=count
         }
       }
+      observers.observe(event,scene,oldParent)
       extra.observe(packet,event)
       if(itemPacket||['details','baselines','object','parent'].includes(event?.type))
         inventoryChanges(itemId,oldParent)
@@ -567,7 +571,7 @@ export function ordinaryActions({peer,client,current,authorize,signal,catalog,it
       JSON.stringify(position())===JSON.stringify(original),'No matched rendered frame')
     return frame
   }
-  return Object.freeze({...extra.api,raw,close,readItem,readInventory,readEquipment,readLocation,transfer:(item,dest,slot)=>transfer(item,dest,slot),transferObserved,readWaypoints,readWaypointProgress,
+  return Object.freeze({...extra.api,readPeer:observers.readPeer,raw,close,readItem,readInventory,readEquipment,readLocation,transfer:(item,dest,slot)=>transfer(item,dest,slot),transferObserved,readWaypoints,readWaypointProgress,
     createWaypoint:input=>waypoint('createWaypoint','0',input),
     deleteWaypoint:id=>waypoint('deleteWaypoint',id),equip:(item,slot)=>transfer(item,actor,slot),
     readCharacter,expertise,purchase,position,view,walk(point,speed){

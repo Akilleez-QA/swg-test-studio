@@ -385,3 +385,65 @@ test('owner inventory, arrangement and cell changes use observed links and disti
   assert.equal(api.readLocation().cell,null)
   assert.equal(api.readLocation().pose,null)
 })
+
+test('observed peer fields are lifetime scoped and disappear on loss',()=>{
+  const updates=[]
+  const {api,event,controller}=session({peers:['202'],onPeer:x=>updates.push(x)})
+  assert.throws(()=>api.readPeer('203'))
+  seen(event,'202','0')
+  api.raw(pack(6,cat(u(3,2),u(13,2),net(31),u(19,2),u(76),u(20,2),u(42)),true,'202'))
+  assert.equal(api.readPeer('202').group,'31')
+  assert.equal(api.readPeer('202').performanceType,42)
+  seen(event,'303','0')
+  seen(event,'302','303')
+  api.raw(pack(3,cat(u(6,2),u(2)),false,'302','TLCS'))
+  const move={id:'202',parent:'302',type:'motion',sequence:3,position:[2,4,6],rotation:[0,0,0,1],speed:1}
+  event(move)
+  event({...move,sequence:2,parent:'0'})
+  assert.equal(api.readPeer('202').cell.building,'303')
+  assert.deepEqual(api.readPeer('202').pose.position,[2,4,6])
+  seen(event,'204','202')
+  event({type:'parent',id:'204',parent:'202',arrangement:1})
+  assert.deepEqual(api.readPeer('202').equipment[0].slots,['hold_r'])
+  event({type:'object',id:'204',present:false})
+  assert.deepEqual(api.readPeer('202').equipment,[])
+  event({type:'parent',id:'202',parent:'0'})
+  assert.equal(api.readPeer('202').pose,null)
+  event({type:'object',id:'202',present:false})
+  assert.equal(updates.at(-1).observation,null)
+  seen(event,'202','0')
+  assert.equal(api.readPeer('202').performanceType,null)
+  controller.abort()
+  assert.equal(updates.at(-1).observation,null)
+})
+
+test('authorized participant observations carry only scoped fields and invalidate on gaps or loss',async()=>{
+  const {participantObservations}=await import('../participant_observations.mjs')
+  const {api,event}=session()
+  seen(event,'204',actor)
+  const self={actor,attempt:'a',session:'first',items:['204']}
+  const peer={actor:'202',attempt:'b',session:'next',items:[]}
+  let frame,ok=true
+  const opts={assignment:'group',current:()=>ok,send:f=>{frame=f;return true}}
+  const sender=participantObservations({...opts,self,peer,actions:api})
+  const receiver=()=>participantObservations({...opts,self:peer,peer:self,
+    actions:{readLocation:()=>({actor:'202'})}})
+  sender.publish()
+  assert.equal(frame.data.cash,undefined)
+  const r=receiver()
+  assert.equal(r.receive(frame).observation.equipment[0].id,'204')
+  assert.throws(()=>r.receive(frame))
+  assert.equal(r.read(),null)
+  for(const bad of [{sequence:3},{assignment:'other'},{from:{...frame.from,session:'lost'}},
+      {data:{...frame.data,extra:'unsupported'}}]){
+    const channel=receiver()
+    assert.throws(()=>channel.receive({...frame,...bad}))
+    assert.equal(channel.read(),null)
+  }
+  const ended=receiver()
+  ended.receive(frame)
+  ended.lost()
+  assert.equal(ended.read(),null)
+  ok=false
+  assert.throws(()=>sender.publish())
+})

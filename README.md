@@ -1902,3 +1902,37 @@ client supports local movement within known rooms. It lacks an exterior
 terrain and portal crossing path and guaranteed owner motion confirmation.
 This interface neither invents a crossing nor treats a submitted step as
 evidence of entry.
+
+### Ordinary participant observations
+
+For local observation, pass an authorized `peers` array of decimal actor IDs
+and optional `onPeer({subject,observation})` to ordinaryActions or worldActions
+before scene start. Use `readPeer(id)` for a snapshot. Null means unavailable.
+Object destruction, hidden actors and receiver close invalidate observations.
+Parent changes discard incompatible positions. Cell and building require
+loaded objects. Group, performanceStart and performanceType are replicated
+CREO fields. Zero is distinct from unknown. Equipment lists only visible
+separately replicated slotted children. Missing children cannot establish
+an empty outfit. These observations do not establish playback, continuous
+visibility, exact ground contact or accepted movement.
+
+When independent visibility is incomplete, import `participantObservations`
+from `disposable/participant_observations.mjs`. Construct one per authorized
+pair with `{actions,assignment,self,peer,current,send}`. The trusted host
+derives both endpoints from one current ordinary participant assignment.
+Each has actor, session, attempt and an optional ordered items list of
+approved object IDs. Use unique opaque session IDs for each connection.
+The synchronous current callback receives assignment, self and peer and
+must confirm both exact live members, their driver ownership, session
+continuity, freshness and allowed items on every operation. Return true
+only on confirmation. The host supplies an authenticated ordered channel
+and synchronous send(frame) returning true only on accepted delivery.
+
+Call publish() for an explicit local sample. Pass authenticated peer frames
+only to receive(frame). read() returns the last accepted sample or null.
+Call lost() immediately on transport, membership or session loss. A gap,
+replay, wrong scope or invalid data invalidates that adapter. Never recreate
+it for the same session to reset sequencing. Silence cannot establish current
+activity. Peer frames carry only the selected IDs, routing scope, sequence,
+observed scene and pose, cell, group, performance and the equipped slots
+of approved items. No profile files, balances or commands are exchanged.
