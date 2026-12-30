@@ -1,5 +1,5 @@
 // Synthetic pinned-library packets only. No socket or game connection.
-import {beginCharacter} from '../character_entry.mjs'
+import {beginCharacter,createReserved} from '../character_entry.mjs'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {load,enroll,observeOrdinary,takeEnrollment,bindWorld,loginRegistered} from '../fresh_create.mjs'
@@ -53,7 +53,8 @@ async function run({initial,confirmation={actors:[name]},permission=permitted(),
     return snapshot(selection==='empty'?initial:confirmation).enrollment(username,selection==='empty')
   }
   const client={LoginSnapshot,exchange,GamePeer:Peer,authenticate,opcode,Reader,parseWorld}
-  const out=custom?await beginCharacter('create',{username,name,role:'first',expires:task.expires,
+  const out=custom?.reservation?await createReserved({username,name,role:'first',expires:task.expires,
+    settings:custom.settings},client,{...custom,mode:'create'},custom.reservation):custom?await beginCharacter('create',{username,name,role:'first',expires:task.expires,
     settings:custom.settings,roster:custom.roster},client,{...custom,mode:'create'}):await enroll({username,name,ticket:task},client)
   return {out,sent,selections,closes}
 }
@@ -311,4 +312,20 @@ test('append preserves exact existing roster, enforces capacity and binds only n
   const full=await run({custom:scope,initial:{...initial,maximum:1}})
   assert.equal(full.out.reason,'account-full')
   assert.equal(full.sent.length,0)
+})
+
+test('reserved empty account consumes a single confirmed ordinary handoff', async()=>{
+  const {createHash}=await import('node:crypto')
+  const account='account_'+createHash('sha256').update(JSON.stringify(['user',username])).digest('hex')
+  const reservation={attempt:'b'.repeat(32),role:'first',status:'consumed',expires:ticket.expires,account}
+  const input={custom:{...custom,reservation},confirmation}
+  const {out,selections}=await run(input)
+  assert.deepEqual(selections,['empty','confirm'])
+  assert.equal(out.binding.characterId,'9007199254740993')
+  assert.equal(out.binding.attempt,reservation.attempt)
+  await assert.rejects(run(input))
+  const occupied=await run({...input,initial:{actors:[name]},custom:{...custom,
+    reservation:{...reservation,attempt:'c'.repeat(32)}}})
+  assert.equal(occupied.out.reason,'account-not-empty')
+  assert.equal(occupied.sent.length,0)
 })

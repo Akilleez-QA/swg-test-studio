@@ -92,6 +92,9 @@ def ledger(state):
     roster = list(state["setup"]["slots"].values())
     for entry in state.get("ordinary_profiles", {}).values():
         roster.append(dict(entry["identity"], roles=entry["roles"]))
+    for entry in state.get("ordinary_accounts", {}).values():
+        if entry["status"] != "bound":
+            roster.append(dict(account=entry["account"]))
     seen = list(state.get("fresh_actors", {}).values())
     require(all(type(row) is dict and set(_IDENTITY) <= set(row) for row in seen),
             "Incomplete signed creation identity")
@@ -119,6 +122,10 @@ def bind(spec, bindings, role, who, attempt, birth, seen, *, interaction=None, r
     # roles. Compare every published identifier, including any profile digest.
     # This does not allow a missing field on a signed creation receipt.
     for slot in roster:
+        if type(slot) is dict and set(slot) == {"account"}:
+            require(re.fullmatch("account_[a-f0-9]{64}", slot["account"]) and
+                    slot["account"] != birth["account"], "Reserved account")
+            continue
         require(type(slot) is dict and set(slot) in ({"actor", "account", "roles"},
                                                     {"actor", "account", "roles", "profile"})
                 and all(slot[k].casefold() != birth[k].casefold() for k in _IDENTITY if k in slot),

@@ -48,6 +48,43 @@ def exercise(root, state, routes, rejects):
         return op.bind(root,state,role,slot,folder,roles=['actor'],expected=identity,
                        approval=approval,legacy=verifier)
 
+    import ordinary_accounts as accounts
+    from copy import deepcopy
+    seed = deepcopy(state)
+    login = 'qa'+'a'*13
+    def approve(scope):
+        assert scope['key']=='create' and scope['account']==accounts.account(login)
+        return approval
+    options = dict(username=login, live=[], verify=approve)
+    def reserve():
+        return accounts.reserve(root,seed,'W4','chosen',key='create',approval=approval,expires=200,**options)
+    reserved = reserve()
+    attempt = reserved['attempt']
+    assert 'characterId' not in reserved and op.charged(seed,[])==1
+    rejects(reserve)
+    rejects(lambda: accounts.reserve(root,seed,'W5','another',key='separate',approval=approval,
+        expires=200,username=login,live=[],verify=lambda _:approval))
+    assert pull.occupied(seed)[0]['attempt']==attempt
+    with patch.dict(os.environ,{'CODEX_THREAD_ID':routes['W4']},clear=True):
+        rejects(lambda:accounts.claim(root,seed,attempt,**dict(options,username='qa'+'b'*13)))
+        claimed = accounts.claim(root,seed,attempt,**options)
+        rejects(lambda:accounts.claim(root,seed,attempt,**options))
+        assert accounts.current(root,seed,attempt,**dict(options,live=[(attempt,1)]))==claimed
+        seed['now']=200
+        rejects(lambda:accounts.current(root,seed,attempt,**options))
+        seed['now']=105
+    binding = dict(attempt=attempt, reservation=b.fingerprint(claimed), role='actor',expires=200,
+                   created_ms=102000,username=login,characterId='47',station=37,galaxy=7,
+                   name='Syntheticx',body='object/creature/player/human_male.iff',roadmap='medic_1a')
+    def complete(handoff):
+        return accounts.complete(root,seed,attempt,folder,binding=handoff,scene='tatooine',
+                                 verify=approve,live=[],legacy=legacy)
+    rejects(lambda:complete(dict(binding,attempt='changed')))
+    assert op.charged(seed,[])==1 and not (folder/'chosen.json').exists()
+    assert complete(binding)==b.fingerprint(seed[op.FIELD]['chosen'])
+    assert op.describe(folder,'chosen')==seed[op.FIELD]['chosen']['identity']
+    assert op.charged(seed,[])==0 and not pull.occupied(seed)
+    rejects(lambda:complete(binding))
     prior = b.fingerprint([conf,state['members'],state[op.pool.FIELD]])
     state['members']['W3']['slots'] = ['alpha']
     rejects(lambda:bind('W4','alpha',original))

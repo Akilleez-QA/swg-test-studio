@@ -86,3 +86,44 @@ the scope and reference. Only the host can authenticate what the source
 establishes. An unknown ID or a boolean cannot establish separation.
 
 Run `python3 -IB qa_launcher/pool1468/check1468.py` for synthetic coverage.
+
+### Reserve an empty QA account before Create
+
+Use `ordinary_accounts` under the same authenticated transactions and
+shared driver gate. The host chooses an available private lower-case QA
+username accepted by the ordinary empty-roster path and checks the private
+profile filename is unused. The account commitment is `account(username)`.
+Keep usernames, handoffs, credentials and profile files private.
+
+1. The manager calls `reserve(root,state,tester,slot,key=key,username=username,
+   approval=ref,expires=expiry,live=live,verify=verify,role=role)`. Use a
+   separate unused attempt for the supplied case. The returned row includes
+   the generated attempt. Commit before handing off. The host's trusted
+   `verify(scope)` authenticates the exact case, tester, private account,
+   approvals, allocation and disjointness including manual aliases and
+   original profiles. It returns the same pinned results, approvals or
+   evidence reference for this operation on each check. Raise on uncertainty.
+2. The selected tester calls `claim(root,state,attempt,username=username,
+   live=live,verify=verify)` once. Commit the consumed hold before starting
+   one host-controlled process. Recheck with `current` using the same
+   arguments. The host independently verifies its operation, driver owner,
+   reservation, selection and settings on every use. Pass the complete
+   claimed row unchanged to `createReserved(request,client,authorization,row)`
+   in `disposable/character_entry.mjs`. Supply normal Create settings with
+   the same expiry, username and role, omit roster, and use mode create.
+   The synchronous `authorization.current(grant,row)` must confirm that
+   exact current selection. Never launch from a saved consumed row.
+3. The ordinary client checks the empty roster, sends once and verifies
+   the new ID, account, galaxy and body on a new roster. Only a created
+   result carries a private binding from `takeEnrollment`. After confirmed
+   driver exit, the manager takes this exact handoff directly from the
+   trusted host process and calls `complete(root,state,attempt,directory,
+   binding=binding,scene=scene,live=live,verify=verify,disjoint=verify_separation)`.
+   Supply the actual verified scene. Never accept a caller-edited receipt.
+   The manager saves the private profile exclusively and converts the hold
+   into the ordinary binding. Use the dedicated assignment path above.
+
+On refusal, interrupted creation, lost confirmation, or failed conversion,
+retain the hold. Reconcile privately before any further action. A profile
+file can remain after a failed commit. Never overwrite it or repeat Create.
+This workflow grants no World entry and does not change append or modify.

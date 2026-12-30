@@ -47,7 +47,8 @@ def active(state):
 
 def occupied(state):
     """Human occupancy only. All resource checks still use active()."""
-    return [j for j in active(state) if j["tester"] is not None and not retained(state, j)
+    accounts = [h for h in state.get("holds", {}).values() if h.get("ordinary_account")]
+    return accounts + [j for j in active(state) if j["tester"] is not None and not retained(state, j)
             and not (j["status"] in {"quarantined", "reconciled"}
                                            and j.get("tester_detached"))]
 
@@ -223,6 +224,8 @@ def offline(job):
 def match(state, worker, job):
     plan = job["plan"]
     conf = state["setup"]
+    if any(h.get("ordinary_account") and h["id"] == job["id"] for h in state["holds"].values()):
+        return None, "account enrollment in progress"
     needed = {plan["kind"], *plan["requires"]}
     if plan.get("designated", worker["actor"]) != worker["actor"]:
         return None, "reserved for designated worker"
@@ -264,7 +267,7 @@ def match(state, worker, job):
     if locks & occupied:
         return None, "busy " + ", ".join(sorted(locks & occupied))
     dedicated = state.get("ordinary_profiles", {})
-    if dedicated and plan["roles"]:
+    if (dedicated or state.get("ordinary_accounts")) and plan["roles"]:
         rows = active(state) + list(state["holds"].values())
         charged = sum(max(len(j.get("bindings", {})), sum(k.startswith("slot:") for k in j["locks"]))
                       for j in rows if j.get("status") != "parked" and
@@ -535,6 +538,7 @@ def process(root, con, state, actor, action, key, data, expected, attempt, reaso
         return state["holds"][key]
     if action in ("hold-proof", "unhold"):
         hold = state["holds"][key]
+        require(not hold.get("ordinary_account"), "Reserved ordinary account")
         require(attempt == hold["nonce"], "Wrong legacy hold")
         if action == "hold-proof":
             require("recovery" in worker["capabilities"], "Need authorized recovery reviewer")
