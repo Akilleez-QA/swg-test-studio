@@ -969,6 +969,9 @@ test('owner native buff baseline and removal, faction and legacy quest bits rema
     pair,w(0),pair,u(0),pair,pair,Buffer.of(0),u(0),u(0),u(3),u(7),u(60),u(0),u(30),
     u(3),u(4),u(80),u(0),u(75),pair,str(''),Buffer.of(1),u(1),u(5),Buffer.of(0),entry)))
   assert.equal(api.readBuffs().rows[0].caster,'23')
+  assert.equal(api.readBuffTime(55,true).secondsAtSample,null)
+  api.raw(cat(header('ServerTimeMessage',2),net(19)))
+  assert.equal(api.readBuffTime(55,true).secondsAtSample,22)
   api.raw(pack(6,cat(w(1),w(26),u(1),u(6),Buffer.of(1),entry),true))
   assert.deepEqual(api.readBuffs(),{revision:6,rows:[]})
   api.raw(pack(3,cat(w(2),w(4),u(55),w(5),u(2)),true))
@@ -1141,4 +1144,25 @@ test('observed equip distinguishes refusal, unmatched message and actual placeme
   const placement=await last
   assert.equal(placement.status,'placed')
   assert.ok(placement.after.hands.hold_r.includes('204'))
+})
+
+test('authored quest counters, group scores and timestamp history are separate replicated records',()=>{
+  const {api,event}=session()
+  seen(event,'201',actor)
+  seen(event,'202','201')
+  const vec=(...elements)=>cat(u(elements.length),u(1),...elements)
+  api.raw(pack(6,cat(u(16,2),Buffer.alloc(12+1+8+4+24),vec(wide('first'),wide('second')),
+    vec(cat(u(2),u(5)),cat(u(1),u(3))),vec(u(4),u(5)),vec(),str(''),str(''),Buffer.of(0,0)),false,'202','SOQP'))
+  assert.deepEqual(api.readPlayerQuest('202').tasks[1],{index:1,task:'second',current:1,maximum:3,status:5})
+  api.raw(pack(6,cat(u(1,2),u(9,2),u(1),u(2),Buffer.of(2),u(1,2),u(3),u(3)),true,'202','SOQP'))
+  assert.equal(api.readPlayerQuest('202').tasks[1].current,3)
+  const score=cat(Buffer.of(0),str('group'),u(45))
+  api.raw(pack(6,cat(u(8,2),Buffer.alloc(12),vec(),vec(score),vec(),
+    vec(cat(Buffer.of(0),str('group'),u(101),u(45))),vec(),vec()),false,'303','DLIG'))
+  assert.equal(api.readGcwShare('group').historyTime,101)
+  api.raw(pack(6,cat(u(1,2),u(3,2),u(1),u(2),Buffer.of(2),str('group'),u(52)),true,'303','DLIG'))
+  assert.equal(api.readGcwShare('group').imperialPercent,52)
+  assert.equal(api.readGcwShare('group').historyTime,null)
+  event({type:'object',id:'202',present:false})
+  assert.equal(api.readPlayerQuest('202'),null)
 })

@@ -2327,3 +2327,24 @@ weapon, armor or conflicting equipment notice and unchanged state can give
 refusal-observed. Unattributed errors or conflicting observations give
 ambiguous. These notices have no native command sequence. A queue rejection
 is separate. Queue acceptance by itself keeps the operation pending.
+
+### Authored player quests, GCW groups and buff clocks
+
+Include `ordinary_records.mjs`. Use `readPlayerQuest(id)` on a current
+owned PQOS object. Verify the template, item attributes and lifetime.
+Task data, current and maximum counters and status are joined by zero-based
+native vector index. Missing or unequal vectors yield null. This is separate
+from the journal and questCounter messages.
+
+`readGcwShare(group)` requires the exact matched GCW group name from game
+data. It reads this galaxy's Imperial percentage from the current GILD.
+Only an independently verified planet mapping identifies a planetary group.
+historyTime is the latest matching history sample in Unix seconds when
+available. The current percentage field carries no timestamp.
+
+For `readBuffTime(crc,celestial)` supply the matching BuffManager celestial
+flag. True uses the last ServerTimeMessage, false uses replicated played
+time. secondsAtSample is raw expiry minus that sample and may be stale.
+An absent clock yields null. Permanent buffs have a separate flag.
+Compare buffs observations for application and removal. No removal cause
+is implied.

@@ -11,21 +11,21 @@ function series(r,delta,prior){
   need(advance<=count&&count<=r.packet.length-r.pos)
   return {count,revision,skip:count-advance}
 }
-function vector(r,delta,prior){
+export function vector(r,delta,prior,read=()=>r.text()){
   const {count,revision,skip}=series(r,delta,prior)
   const rows=prior?.rows.slice()??[]
   for(let i=0;i<count;i++){
-    if(!delta){rows.push(r.text());continue}
+    if(!delta){rows.push(read());continue}
     const op=r.byte(),at=op===4?0:r.u16()
     need(op<=4)
     if(op===3){
       // SETALL counts its embedded values as commands without opcodes.
       need(i+at<count&&(i>=skip||i+at<skip))
-      const all=Array.from({length:at},()=>r.text())
+      const all=Array.from({length:at},read)
       if(i>=skip)rows.splice(0,rows.length,...all)
       i+=at
     }else{
-      const value=op===1||op===2?r.text():null
+      const value=op===1||op===2?read():null
       if(i<skip)continue
       if(op===4)rows.length=0
       else{
@@ -85,6 +85,7 @@ function shared(r,f,s){
   else if(f===5||f===6)r.take(4*r.u32())
   else if(f===7)s.skillTitle=r.text()
   else if(f===11)r.text()
+  else if(f===9)s.playedTime=r.u32()
   else if(f===12)s.points=r.int()
   else if(f===13)s.kills=r.int()
   else if(f===14)s.lifetimePoints=r.take(8).readBigInt64LE().toString()
@@ -140,7 +141,7 @@ export function playerFacts(p,slot){
     return value
   }
   const gcw=stats?{points:stats.points,kills:stats.kills,lifetimePoints:stats.lifetimePoints,lifetimeKills:stats.lifetimeKills}:null
-  return structuredClone({gcw,skillTitle:stats?.skillTitle??null,rank:p[6]??null,
+  return structuredClone({gcw,playedTime:stats?.playedTime??null,skillTitle:stats?.skillTitle??null,rank:p[6]??null,
     drafts:o?{revision:o.drafts.revision,rows:[...o.drafts.rows.values()]}:null,
     pet:o?{id:o.petId,commands:o[21],toggled:o[22]}:null})
 }

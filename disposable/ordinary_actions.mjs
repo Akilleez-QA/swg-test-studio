@@ -1,3 +1,4 @@
+import {records} from './ordinary_records.mjs'
 import {ordinaryWork} from './ordinary_work.mjs'
 import {ownerBuffs} from './ordinary_creature.mjs'
 import {createHash} from 'node:crypto'
@@ -553,6 +554,7 @@ export function ordinaryActions({peer,client,current,authorize,signal,catalog,it
     need(xyz(position)&&Number.isFinite(yaw),'Invalid pose')
     pose={actor,scene,parent,position:[...position],yaw,speed:speed??null,source}
   }
+  const replicated=records({actor,guard,client,objects,readObject,owned,waypoints,buffs,attributes})
   function raw(packet,event){
     if(failure)return
     try{
@@ -615,6 +617,7 @@ export function ordinaryActions({peer,client,current,authorize,signal,catalog,it
       observers.observe(event,scene,oldParent)
       pages.observe(event)
       survey.observe(packet,event,pages.order())
+      replicated.observe(packet,event)
       work.observe(packet,pages.order())
       buffs.observe(packet,pages.order())
       selected.observe(packet,pages.order(),event)
@@ -706,7 +709,7 @@ export function ordinaryActions({peer,client,current,authorize,signal,catalog,it
       JSON.stringify(position())===JSON.stringify(original),'No matched rendered frame')
     return frame
   }
-  return Object.freeze({...extra.api,...work.api,readBuffs:buffs.readBuffs,readProgress,readTemplate,readQuestFlags:questId=>{guard();return waypoints.flags(questId)},...seller,...survey.api,...selected.api,...pages.api,readObject,readQuest,readExperience,
+  return Object.freeze({...extra.api,...replicated.api,...work.api,readBuffs:buffs.readBuffs,readProgress,readTemplate,readQuestFlags:questId=>{guard();return waypoints.flags(questId)},...seller,...survey.api,...selected.api,...pages.api,readObject,readQuest,readExperience,
     readPlayer(){guard();return waypoints.facts()},
     readCollection(slot){guard();need(slot,'Missing slot');return waypoints.facts(slot)},
     requestItemAttributes:attributes.requestItemAttributes,
