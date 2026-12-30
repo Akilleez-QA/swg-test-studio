@@ -163,9 +163,7 @@ def charged(state, live):
         if not attempt:
             continue
         _check(attempt not in counted)
-        counted[attempt] = 0 if (job.get('status') == 'parked' or
-            job.get('tester_detached') and not job.get('peer_uncertain')) else max(
-            len(job.get('bindings', {})), sum(k.startswith('slot:') for k in job.get('locks', ())))
+        counted[attempt] = pull.client_demand(state, job)
     seen = set()
     for attempt, clients in live:
         _check(type(attempt) is str and attempt and attempt not in seen and

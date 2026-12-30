@@ -1519,7 +1519,14 @@ The terminal row retains its original allocation and history. Use the
 updated board connection factory for every writer. Older connections
 without the reservation validator cannot commit updates on a protected
 board. Existing conflict triggers remain installed. The manager must
-confirm compatible imports before archival. Use `pull.active` for resource locks and capacity.
+confirm compatible imports before archival. Use `pull.active` for resource locks and `pull.client_demand(state,row)`
+for board client charges. A verified terminal unentered offer keeps every
+lock and consumes zero clients. Detached clients remain charged unless the
+original exit attestation and manager review agree and no peer is uncertain.
+Under the shared driver gate the host must still include every live or
+uncertain continuation in `ordinary_profiles.charged(state,live)`. Omit a
+detached driver mirror only after independently confirming its exact client
+ended and no continuation is outstanding. No lease or identity is released.
 `pull.occupied` excludes the unentered human. Use `maintenance_sessions`
 only for the maintenance drain. Existing holds remain independent.
 

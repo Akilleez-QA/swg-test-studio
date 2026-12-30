@@ -56,7 +56,7 @@ class Archive(unittest.TestCase):
             self.manager.archive_unentered(*self.args)
         with board.authenticated(*self.ctx) as (_,state):
             self.assertFalse(maintenance_sessions(state))
-            self.assertEqual(queue._resources(state),(1,set(self.row['locks'])))
+            self.assertEqual(queue._resources(state),(0,set(self.row['locks'])))
             self.assertFalse(pull.occupied(state))
             self.assertFalse(queue._held(state,testers=True))
         with sqlite3.connect(self.db) as legacy,self.assertRaises(sqlite3.DatabaseError):
@@ -64,12 +64,17 @@ class Archive(unittest.TestCase):
         for edit in [lambda st:st['fresh766'].clear(),
                      lambda st:st['jobs'].update(example={}),
                      lambda st:st['holds'].update(other={'locks':['resource:site']}),
-                     lambda st:st['holds'].update(other={'locks':['slot:'+str(n) for n in range(10)]}),
+                     lambda st:st['holds'].update(other={'locks':['slot:'+str(n) for n in range(11)]}),
                      lambda st:st['fresh766'].update(other=dict(self.row, id='other', attempt='3'*32)),
                      lambda st:st.setdefault('fresh_actors',{}).update({self.row['attempt']:{}}),
                      lambda st:st['fresh766']['example'].update(status='running')]:
             with self.assertRaises(sqlite3.DatabaseError),board.transaction(*self.ctx) as (_,state):
                 edit(state)
+        with board.transaction(*self.ctx) as (_,state):
+            state['holds']['ten'] = dict(locks=['slot:'+str(n) for n in range(10)])
+        with board.transaction(*self.ctx) as (_,state):
+            self.assertEqual(queue._resources(state)[0],10)
+            del state['holds']['ten']
         target=realm.baseline(old)
         target.update(setup='f'*64)
         s.request('W5-live')

@@ -227,6 +227,17 @@ def exercise(root, state, routes, rejects):
     mirrors = [(job['attempt'],1) for job in state['jobs'].values()]
     assert op.charged(state,mirrors)==10
     state['jobs']['W4'].update(status='quarantined',tester_detached={'ended':True})
+    assert op.charged(state,[])==10
+    job = state['jobs']['W4']
+    report = dict(cleanup=dict(sessions_closed=True))
+    proof = dict(tester='W4',attempt=job['attempt'],scope='client_exit_only',client_pid=42,observed_at=99,
+                 summary=b.fingerprint('summary'),timeline=b.fingerprint('timeline'),
+                 lease=b.fingerprint('member'),report_sha256=b.fingerprint(report))
+    job.update(report=report,report_sha256=b.fingerprint(report),exit_proof=proof,
+               tester_detached=dict(manager='W1',reviewed_at=100,proof=b.fingerprint(proof)))
     assert op.charged(state,[])==9 and op.charged(state,mirrors)==10
+    job['peer_uncertain']=True
+    assert op.charged(state,[])==10
+    job['peer_uncertain']=False
     rejects(lambda:op.charged(state,mirrors+[('more',1)]))
     print('Ten ordinary assignments, unchanged legacy profiles, detached and mirrored capacity passed')

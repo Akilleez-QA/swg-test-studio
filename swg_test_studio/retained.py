@@ -39,6 +39,31 @@ def retained(state, row):
     return True
 
 
+def client_demand(state, row):
+    """Resource ownership is independent of current client demand."""
+    if retained(state, row) or (row.get('status') == 'parked' and not row.get('peer_uncertain')):
+        return 0
+    count = max(len(row.get('bindings', {})),
+                sum(k.startswith('slot:') for k in set(row.get('locks', ()))))
+    review, proof, report = (row.get(k) for k in ('tester_detached', 'exit_proof', 'report'))
+    # Only the original single-client pull_exit attestation and manager review
+    # establish positive exit. A later driver continuation is additive in live.
+    if (count == 1 and row.get('status') in ('quarantined', 'reconciled')
+            and not row.get('peer_uncertain') and isinstance(review, dict)
+            and isinstance(proof, dict) and isinstance(report, dict)
+            and review.get('manager') == board.MANAGER and review.get('proof') == pin(proof)
+            and proof.get('scope') == 'client_exit_only' and proof.get('attempt')
+            and proof['attempt'] == row.get('attempt') and proof.get('tester') == row.get('tester')
+            and type(proof.get('client_pid')) is int and proof['client_pid'] > 0
+            and all(re.fullmatch('[0-9a-f]{64}', str(proof.get(k))) for k in ('summary','timeline','lease'))
+            and type(proof.get('observed_at')) is int and type(review.get('reviewed_at')) is int
+            and proof['observed_at'] <= review['reviewed_at']
+            and proof.get('report_sha256') == row.get('report_sha256') == pin(report)
+            and report.get('cleanup', {}).get('sessions_closed') is True):
+        return 0
+    return count
+
+
 def maintenance_sessions(state):
     """Filter the active jobs only. Existing holds and separate drain checks still apply."""
     from .pull import active
@@ -64,9 +89,7 @@ def _guard(body, case, expected, parent):
             check(not locks.intersection(row['locks']) and
                   not set(bindings.values()).intersection(row['bindings'].values()) and
                   other.get('attempt') != row['attempt'])
-        if other.get('status') == 'parked' or (other.get('tester_detached') and not other.get('peer_uncertain')):
-            continue
-        count += max(len(bindings), sum(k.startswith('slot:') for k in locks))
+        count += client_demand(state, other)
     check(count <= 10)
     return 1
 

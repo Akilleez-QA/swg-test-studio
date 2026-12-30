@@ -164,9 +164,7 @@ def _resources(state,exclude=None):
             continue
         locks=set(j.get("locks",[]))
         reserved.update(locks)
-        if j.get("status")=="parked" or j.get("tester_detached") and not j.get("peer_uncertain"):
-            continue
-        count+=max(len(j.get("bindings",{})),sum(x.startswith("slot:") for x in locks))
+        count+=pull.client_demand(state,j)
     return count,reserved
 
 

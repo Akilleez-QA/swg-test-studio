@@ -9,7 +9,7 @@ import secrets
 import os
 
 from .model import exact
-from .retained import retained
+from .retained import retained, client_demand
 from . import pull_realm as service, pull_window
 from .pull_board import (HELD, MANAGER, TESTERS, audit, case_name, fingerprint,
                          hex_digest, identity, name, pinned, require, transaction, verify)
@@ -269,9 +269,7 @@ def match(state, worker, job):
     dedicated = state.get("ordinary_profiles", {})
     if (dedicated or state.get("ordinary_accounts")) and plan["roles"]:
         rows = active(state) + list(state["holds"].values())
-        charged = sum(max(len(j.get("bindings", {})), sum(k.startswith("slot:") for k in j["locks"]))
-                      for j in rows if j.get("status") != "parked" and
-                      not (j.get("tester_detached") and not j.get("peer_uncertain")))
+        charged = sum(client_demand(state, j) for j in rows)
         if charged + len(plan.get("sequence", plan["roles"])) > 10:
             return None, "client capacity exceeded"
     conflicts = set()
