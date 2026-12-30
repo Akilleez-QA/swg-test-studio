@@ -1918,3 +1918,102 @@ test('LifeDaySnow retains ordered flags on the exact current surface only',()=>{
     assert.ok(log[1].order>log[0].order)
   }
 })
+
+test('visible bystander pair adds only selected CM204 lifetimes to owner observations',()=>{
+  const rows=[],{api,event,sent}=session({onImpact:r=>rows.push(r)})
+  seen(event,'202','0')
+  seen(event,'303','0')
+  const a=api.readObject('202').lifetime,b=api.readObject('303').lifetime
+  const impact=()=>api.raw(cat(header('ObjControllerMessage',5),u(27),u(204),net(202),u(0),
+    u(34),net(202),net(98),Buffer.alloc(3),u(22),u(0,1),u(2,2),net(303),Buffer.alloc(6),net(404),Buffer.alloc(6)))
+  impact()
+  assert.throws(()=>api.watchImpactPair('202',a,'303',b+1))
+  api.watchImpactPair('202',a,'303',b)
+  impact()
+  event({type:'object',present:false,id:'303'})
+  seen(event,'303','0')
+  impact()
+  assert.deepEqual(rows.map(x=>[x.actionId,x.actionNameCrc,x.weapon,x.attacker,x.target,x.attackerLifetime,x.targetLifetime]),
+    [[34,22,'98','202','303',a,b]])
+  assert.equal(sent.length,0)
+})
+
+test('no-target GCW commands require individual approval and exact owner reply',async()=>{
+  for(const kind of ['gcwscore','gcwSkirmishCityHelp']){
+    const {api,sent}=session({authorize:r=>r.kind===kind})
+    assert.throws(()=>api[kind]('202'))
+    assert.throws(()=>api[kind==='gcwscore'?'gcwSkirmishCityHelp':'gcwscore']())
+    const before=api.readStatus(),reply=api[kind](),n=sent[0].readUInt32LE(26)
+    assert.deepEqual(sent,[cat(header('ObjControllerMessage',5),u(35),u(278),net(actor),u(0),
+      u(n),u(opcode(kind.toLowerCase())),net(0),u(0))])
+    for(const who of ['202',actor])api.raw(cat(header('ObjControllerMessage',5),u(11),u(279),net(who),
+      u(0),u(n),u(0),u(who===actor?1:0),u(20)))
+    assert.equal((await reply).result,1)
+    assert.deepEqual(api.readStatus(),before)
+  }
+})
+
+test('owner lock children and fresh subscribed pages are separately authorized',async()=>{
+  const prop=(key,value)=>({code:3,wide:[value],narrow:[key,'Text']})
+  for(const [type,key,action] of [[113,'add_player','lockAddPlayer'],[114,'remove_player','lockRemovePlayer'],
+      [117,'view_access_list','lockAccessors']]){
+    let owner=actor,lifetime
+    const {api,sent,event}=session({itemInfo:()=>({container:true,privateContainer:true,lockOwner:owner,lifetime}),
+      authorize:r=>r.kind!=='submitLockName'||r.name==='Example'})
+    seen(event,'202','0')
+    lifetime=api.readObject('202').lifetime
+    const menu=api.objectMenu('202'),n=sent.at(-1).at(-1)
+    event({type:'menu',id:'202',sequence:n,entries:[
+      {item:1,parent:0,type:111,flags:1,label:'@spam:sid_lock_menu'},
+      {item:2,parent:1,type,flags:3,label:'@spam:sid_menu_lock_'+key}]})
+    await menu
+    owner='303'
+    assert.throws(()=>api[action]('202',n,2,lifetime))
+    owner=actor
+    assert.throws(()=>api[action]('202',n+1,2,lifetime))
+    api[action]('202',n,2,lifetime)
+    assert.equal(sent.at(-1).readUInt16LE(14),type)
+    const list=type===117,base='@spam:sid_sui_'+(list?'lock_accessors':key)
+    const rows=['Guild: Full Name','First Last']
+    const sendPage=cb=>event({type:'page',page:22,object:list?'0':'202',template:list?'Script.listBox':'Script.inputBox',
+      commands:[prop('bg.caption.lblTitle',base+'_title'),prop('Prompt.lblPrompt',base+'_prompt'),prop('btnOk','@ok'),
+        ...list?rows.flatMap((v,i)=>[{code:4,wide:[String(i)],narrow:['List.dataList','Name']},prop('List.dataList.'+i,v)]):[],
+        {code:5,wide:[],narrow:['',String.fromCharCode(9),cb,...list?['List.lstList','SelectedRow','bg.caption.lblTitle','Text']:['txtInput','LocalText','cmbInput','SelectedText']]}]})
+    sendPage('unexpected')
+    assert.equal(api.readLockPage(),null)
+    event({type:'pageClose',page:22})
+    sendPage(list?'onLockAccessList':action)
+    const offer=api.readLockPage()
+    if(list)assert.deepEqual(offer.rows,rows)
+    else{
+      assert.throws(()=>api.submitLockName(22,offer.order,'Example Last'))
+      assert.throws(()=>api.submitLockName(22,offer.order,'Another'))
+      assert.throws(()=>api.submitLockName(22,offer.order-1,'Example'))
+      api.submitLockName(22,offer.order,'Example')
+      assert.deepEqual(sent.at(-1),client.pageResponse(22,0,['Example','']))
+      assert.throws(()=>api.submitLockName(22,offer.order,'Example'))
+    }
+  }
+})
+
+test('visitor Open separates a personal permission error from an actual opened container',()=>{
+  let lifetime
+  const events=[],{api,sent,event}=session({onGameEvent:e=>events.push(e),
+    itemInfo:()=>({container:true,privateContainer:true,lifetime,lockOwner:'303'})})
+  seen(event,'202','0')
+  lifetime=api.readObject('202').lifetime
+  const {sequence}=api.openPrivateContainer('202',lifetime)
+  assert.equal(sent[0].readUInt32LE(30),opcode('opencontainer'))
+  assert.equal(sent[0].subarray(46).toString('utf16le'),sequence+' ')
+  const part=id=>cat(net(id),str(''),u(0),str(''),wide(''))
+  const body=cat(Buffer.of(1),u(0xffffffff),str('container_error_message'),u(0),str('container08'),
+    part(actor),part(202),part(0),Buffer.alloc(9))
+  const pad=body.length%2
+  api.raw(cat(header('ChatSystemMessage',4),Buffer.of(0),wide(''),u(1+(body.length+pad)/2),
+    u(pad,2),body,Buffer.alloc(pad)))
+  api.raw(cat(header('OpenedContainerMessage',2),u(sequence),net(202),str('')))
+  assert.equal(events[0].key,'container_error_message:container08')
+  assert.equal(events[0].sequence,undefined)
+  assert.equal(events.at(-1).kind,'openedContainer')
+  assert.equal(events.at(-1).sequence,sequence)
+})

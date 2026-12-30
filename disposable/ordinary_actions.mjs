@@ -161,6 +161,20 @@ export function ordinaryActions({peer,client,current,authorize,signal,catalog,it
       s.ordinary===true&&s.current===true&&scene&&s.scene===scene,'Inactive or changed session')
     return s
   }
+  let impactPair
+  function pairCurrent(p){
+    return p&&guard().session===p.session&&readObject(p.attacker)?.lifetime===p.attackerLifetime&&
+      readObject(p.target)?.lifetime===p.targetLifetime
+  }
+  function watchImpactPair(attacker,attackerLifetime,target,targetLifetime){
+    const session=guard().session
+    if(attacker===null){impactPair=null;return}
+    const pair={attacker,attackerLifetime,target,targetLifetime,session}
+    need(onImpact&&session&&valid(attacker)&&valid(target)&&attacker!==target&&
+      actor!==attacker&&actor!==target&&uint(attackerLifetime)&&uint(targetLifetime)&&pairCurrent(pair),
+      'Missing visible combat pair')
+    impactPair=pair
+  }
   function sequence(){
     const n=peer.nextCommand()
     need(uint(n)&&n>lastSequence,'Invalid command sequence')
@@ -783,7 +797,9 @@ export function ordinaryActions({peer,client,current,authorize,signal,catalog,it
       companion.observe(packet,event,pages.order())
       buffs.observe(packet,pages.order())
       if(scene&&onImpact){
-        for(const hit of receivedHits(packet,actor,client)){
+        const pair=pairCurrent(impactPair)?impactPair:null
+        for(const hit of receivedHits(packet,actor,client,pair)){
+          if(hit.attacker!==actor&&hit.target!==actor&&(pair!==impactPair||!pairCurrent(pair)))continue
           guard()
           const {modifiers,modifierRevision}=fields.read()
           onImpact({actor,scene,order:pages.order(),...hit,
@@ -881,7 +897,7 @@ export function ordinaryActions({peer,client,current,authorize,signal,catalog,it
       JSON.stringify(position())===JSON.stringify(original),'No matched rendered frame')
     return frame
   }
-  return Object.freeze({...extra.api,...replicated.api,...work.api,...incubation.api,selectMail:mail.selectMail,readCompanion:companion.readCompanion,readBuffs:buffs.readBuffs,readProgress,readTemplate,readQuestFlags:questId=>{guard();return waypoints.flags(questId)},...seller,...survey.api,...selected.api,...pages.api,readObject,readQuest,readExperience,
+  return Object.freeze({watchImpactPair,...extra.api,...replicated.api,...work.api,...incubation.api,selectMail:mail.selectMail,readCompanion:companion.readCompanion,readBuffs:buffs.readBuffs,readProgress,readTemplate,readQuestFlags:questId=>{guard();return waypoints.flags(questId)},...seller,...survey.api,...selected.api,...pages.api,readObject,readQuest,readExperience,
     requestBioLink:(item,arrangement,{exclusive}={})=>transfer(item,actor,arrangement,{bioLink:true,exclusive:exclusive===true}),
     acceptBioLink:(item,page,order)=>answerLink(item,page,order,true),
     declineBioLink:(item,page,order)=>answerLink(item,page,order,false),

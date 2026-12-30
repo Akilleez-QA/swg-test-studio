@@ -1,3 +1,4 @@
+import {containerNotice} from './transfer_notice.mjs'
 import {combatEvent} from './swg_test_studio/combat_event.mjs'
 // All reads belong to one World receiver. No page supplies the script owner.
 const check=b=>{if(!b)throw Error('Unavailable ordinary page')}
@@ -52,6 +53,11 @@ export function ordinaryPages({actor,client,guard,readObject,tangibleLife,visibl
     order++
     if(!(onDelivery||onGameEvent)||!packet||packet.length<6)return
     const op=packet.readUInt32LE(2),{opcode,Reader}=client
+    if(onGameEvent&&op===opcode('ChatSystemMessage')){
+      const error=containerNotice(packet,client,actor)
+      if(error)onGameEvent({kind:'containerError',recipient:actor,scene:guard().scene,order,
+        key:error.key,target:error.target,lifetime:readObject(error.target)?.lifetime??null})
+    }
     if(onGameEvent&&shipFrames.has(op))return shipEvent(packet,shipFrames.get(op))
     if(onGameEvent&&op===opcode('LifeDaySnow')&&packet.readUInt16LE()===2){
       if(packet.length<12||packet.readUInt16LE(6)!==packet.length-12)return
@@ -337,7 +343,41 @@ export function ordinaryPages({actor,client,guard,readObject,tangibleLife,visibl
     check(pages.get(page)?.data.order===order)
     pages.delete(page)
   }
-  return {before,consume,listAnswer,bioLink,answerLink,guildPage,observe,acceptsText,answerItem,order:()=>order,api:{readPrompts,downloadWaypoint,
+  function lockPage({kind,item,lifetime,sequence,after}){
+    const list=kind==='lockAccessors',callback=list?'onLockAccessList':kind
+    const matches=[...pages.values()].filter(({data:p})=>p.order>after&&
+      p.commands?.some(c=>c.code===5&&c.narrow[2]===callback))
+    if(matches.length!==1)return null
+    const {data:p,state}=matches[0],v=state?.view
+    const key='@spam:sid_sui_'+(list?'lock_accessors':kind==='lockAddPlayer'?'add_player':'remove_player')
+    if(!v||p.update||v.disabled||v.title!==key+'_title'||v.prompt!==key+'_prompt')return null
+    const buttons=v.buttons.filter(b=>b.role==='ok'&&!b.disabled)
+    if(buttons.length!==1)return null
+    const event=buttons[0].event,sub=state.subscriptions[event]
+    if(sub?.type!==9||p.commands.filter(c=>c.code===5)[event]?.narrow[2]!==callback)return null
+    const result={kind,item,lifetime,sequence,page:p.page,order:p.order,event}
+    if(list){
+      // The script associates the list with the player, not the box.
+      if(!['0',actor].includes(p.object)||p.template.toLowerCase()!=='script.listbox'||
+        !v.list||!sub.props.includes('list.lstlist.selectedrow'))return null
+      return {...result,rows:[...v.rows]}
+    }
+    if(p.object!==item||p.template.toLowerCase()!=='script.inputbox'||!v.input||
+      !sub.props.includes('txtinput.localtext'))return null
+    return result
+  }
+  function lockName(offer,name,recheck){
+    const {page,order,event}=offer,original=pages.get(page)
+    const answer=client.pageValues(original.state,{event,value:name})
+    check(answer.close&&answer.values.includes(name))
+    return submit({...offer,kind:'submitLockName',operation:offer.kind,actor,name},
+      client.pageResponse(page,answer.index,answer.values),()=>{
+        check(pages.get(page)===original)
+        recheck()
+        consume(page,order)
+      })
+  }
+  return {lockPage,lockName,before,consume,listAnswer,bioLink,answerLink,guildPage,observe,acceptsText,answerItem,order:()=>order,api:{readPrompts,downloadWaypoint,
     waypointOptions:(page,order,row,label)=>waypointChoice('waypointOptions',page,order,row,label),
     travelWaypoint:(page,order,row)=>waypointChoice('travelWaypoint',page,order,row,'Travel for free'),
     activateWaypoint:(page,order,row)=>waypointChoice('activateWaypoint',page,order,row,'Activate travel point'),

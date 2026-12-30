@@ -209,6 +209,64 @@ export function interactions({actor,client,assets,itemInfo,noTradeTable,staticId
     return submit(structuredClone({kind,actor,item,sequence:n,entry,target:old.offer.target}),
       selectPacket(item,entry.type),()=>{current();menu=null})
   }
+  let lock
+  function privateBox(item,lifetime,owner){
+    const row=visible(item),meta=itemInfo?.(item,row.template)
+    check(guard().session&&readObject(item)?.lifetime===lifetime&&meta?.container===true&&
+      meta.privateContainer===true&&meta.lifetime===lifetime&&valid(meta.lockOwner)&&
+      (owner?meta.lockOwner===actor:meta.lockOwner!==actor))
+    return meta.lockOwner
+  }
+  function lockMenu(kind,item,n,index,lifetime){
+    const old=menu,entry=old?.offer.entries.find(x=>x.item===index)
+    const [type,label]=kind==='lockAddPlayer'?[113,'add_player']:
+      kind==='lockRemovePlayer'?[114,'remove_player']:[117,'view_access_list']
+    check(old?.item===item&&old.n===n&&entry?.enabled&&entry.notify&&entry.type===type&&
+      entry.label==='@spam:sid_menu_lock_'+label&&entry.chain.length===1&&
+      entry.chain[0].type===111&&entry.chain[0].label==='@spam:sid_lock_menu')
+    const verify=()=>{
+      check(menu===old&&visible(item)===old.life&&old.session===guard().session&&
+        old.offer.target.lifetime===lifetime&&!lock)
+      privateBox(item,lifetime,true)
+      check(!pages.api.readPrompts().some(p=>p.commands?.some(c=>c.code===5&&
+        ['lockAddPlayer','lockRemovePlayer','onLockAccessList'].includes(c.narrow[2]))))
+    }
+    verify()
+    return submit({kind,item,actor,lifetime,sequence:n,index},selectPacket(item,type),()=>{
+      verify()
+      lock={kind,item,lifetime,sequence:n,session:old.session,after:pages.order()}
+      menu=null
+    })
+  }
+  function readLockPage(){
+    if(!lock)return null
+    const {kind,item,lifetime,sequence,session,after}=lock
+    check(guard().session===session)
+    privateBox(item,lifetime,true)
+    const result=pages.lockPage({kind,item,lifetime,sequence,after})
+    if(result){
+      if(lock.page!==undefined&&lock.page!==result.page)return null
+      lock.page=result.page
+    }
+    return result
+  }
+  function submitLockName(page,order,name){
+    const prior=lock,offer=readLockPage()
+    check(offer&&offer.page===page&&offer.order===order&&offer.kind!=='lockAccessors'&&
+      typeof name==='string'&&/^[A-Za-z]+(?:['-][A-Za-z]+)*$/.test(name))
+    return pages.lockName(offer,name,()=>{
+      check(lock===prior&&readLockPage()?.order===order)
+      lock=null
+    })
+  }
+  function openPrivateContainer(item,lifetime){
+    const owner=privateBox(item,lifetime,false),session=guard().session,n=sequence()
+    check(n<=2147483647)
+    return {...submit({kind:'openPrivateContainer',actor,item,lifetime,owner,sequence:n},
+      commandPacket(actor,n,item,n+' ','opencontainer',client.opcode),()=>{
+        check(guard().session===session&&privateBox(item,lifetime,false)===owner)
+      }),sequence:n}
+  }
   const ranks=rankControls({actor,guard,readGuild:()=>values.guildId,pages,submit,client})
   function guildMenu(kind,item,n,index){
     const old=menu,entry=old?.offer.entries.find(x=>x.item===index)
@@ -410,7 +468,11 @@ export function interactions({actor,client,assets,itemInfo,noTradeTable,staticId
   let packup
   function remoteCityHousePackup(...args){
     check(args.length===0)
-    const kind='remoteCityHousePackup',n=sequence(),name=kind.toLowerCase()
+    return noTarget('remoteCityHousePackup')
+  }
+  function noTarget(kind,...args){
+    check(!args.length)
+    const n=sequence(),name=kind.toLowerCase()
     const crc=client.opcode(name),request={kind,actor,sequence:n,crc}
     return send(request,commandPacket(actor,n,'0','',name,client.opcode),(_e,_c,_notice,packet)=>{
       if(!ownerFrame(packet,279)||packet.length<30||packet.readUInt32LE(26)!==n)return
@@ -420,7 +482,7 @@ export function interactions({actor,client,assets,itemInfo,noTradeTable,staticId
       const wait=r.float(),result=r.int(),detail=r.int()
       check(wait>=0)
       complete({...request,wait,result,detail})
-    },()=>{packup=request})
+    },()=>{if(kind==='remoteCityHousePackup')packup=request})
   }
   function ownerFrame(packet,code){
     return packet?.length>=26&&packet.readUInt16LE()===5&&
@@ -570,6 +632,11 @@ export function interactions({actor,client,assets,itemInfo,noTradeTable,staticId
     })
   }
   function observe(packet,e){
+    if(lock&&e?.type==='pageClose'&&lock.page===e.page)lock=null
+    if(lock&&e?.type==='page'&&!e.update&&e.commands?.some(c=>c.code===5&&
+      c.narrow[2]===(lock.kind==='lockAccessors'?'onLockAccessList':lock.kind))){
+      lock.page=lock.page===undefined||lock.page===e.page?e.page:null
+    }
     if(reading&&e?.type==='attributes'&&e.id===reading.item&&++reading.count>1)quoteEpoch++
     if(quote&&[quote.prior.item,quote.prior.owner.id,quote.prior.box.id,quote.prior.inventory?.id].includes(e?.id)&&
       (['parent','object'].includes(e?.type)||e?.type==='attributes'&&e.id===quote.prior.item))quote=null
@@ -694,6 +761,12 @@ export function interactions({actor,client,assets,itemInfo,noTradeTable,staticId
     objectMenu,useObject:(...args)=>chooseUse('useObject',...args),
     addRelic:(...args)=>chooseUse('addRelic',...args),learnSchematic:(...args)=>chooseUse('learnSchematic',...args),
     guildWaypoints:()=>command('guildWaypoints'),cityWaypoints:()=>command('cityWaypoints'),
+    lockAddPlayer:(...a)=>lockMenu('lockAddPlayer',...a),
+    lockRemovePlayer:(...a)=>lockMenu('lockRemovePlayer',...a),
+    lockAccessors:(...a)=>lockMenu('lockAccessors',...a),
+    readLockPage,submitLockName,openPrivateContainer,
+    gcwscore:(...a)=>noTarget('gcwscore',...a),
+    gcwSkirmishCityHelp:(...a)=>noTarget('gcwSkirmishCityHelp',...a),
     remoteCityHousePackup,vendorMenu,registerVendor,vendorCategories,selectVendorCategory,planetMap,
     invite:id=>{visible(id);return command('invite',id)},join,perform,
     listen:id=>{visible(id);return command('listen',id)},watch:id=>{visible(id);return command('watch',id)}}}

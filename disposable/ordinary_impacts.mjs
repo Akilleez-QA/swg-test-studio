@@ -51,7 +51,7 @@ export function combat(r,actor,target,Reader){
 }
 
 // The animation action ID is independent of the owner's queue sequence.
-export function impacts(r,actor,target,passive=false){
+export function impacts(r,actor,target,passive=false,pair){
   const actionId=r.u32()
   const attacker=r.id()
   if(!passive&&attacker!==actor)return []
@@ -65,21 +65,21 @@ export function impacts(r,actor,target,passive=false){
     const defender=r.id()
     r.byte()
     const defense=r.byte(),effect=r.byte(),hitLocation=r.byte(),damageAmount=r.u16()
-    if(passive?(attacker===actor||defender===actor):defender===target)
+    if(passive?(attacker===actor||defender===actor||(attacker===pair?.attacker&&defender===pair.target)):defender===target)
       rows.push({attacker,weapon,actionId,actionNameCrc,target:defender,defense,effect,hitLocation,damageAmount})
   }
   return rows
 }
 
 // No hit identifier links combat spam to an animation or to a buff change.
-export function receivedHits(packet,actor,{Reader,opcode}){
+export function receivedHits(packet,actor,{Reader,opcode},pair){
   if(!packet||packet.length<26||packet.readUInt16LE()!==5||
     packet.readUInt32LE(2)!==opcode('ObjControllerMessage')||packet.readFloatLE(22)!==0)return []
   const code=packet.readUInt32LE(10),flags=packet.readUInt32LE(6)
   const r=new Reader(packet.subarray(26))
   if(code===204&&flags===27){
     const subject=String(packet.readBigInt64LE(14))
-    return impacts(r,actor,null,true).filter(row=>row.attacker===subject)
+    return impacts(r,actor,null,true,pair).filter(row=>row.attacker===subject)
       .map(row=>({kind:'impact',...row}))
   }
   if(code===308&&(flags===27||flags===11)){

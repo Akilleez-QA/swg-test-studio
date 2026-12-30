@@ -2757,3 +2757,39 @@ For DNA collection, `readGrants()` and `readTargets()` can report owner
 command counts and currently observed target lifetimes. The game uses
 look-at before intended target. The command requires native toolbar input.
 The protocol-only client does not submit it.
+
+### Ordinary combat observers, private containers and GCW commands
+
+On one ordinaryActions receiver, call
+`watchImpactPair(attacker, attackerLifetime, target, targetLifetime)`
+with two visible IDs and their current readObject lifetimes. This adds
+only that directed pair's CM204 rows to the existing owner onImpact
+stream. Pass null to clear. Rows carry order, weapon, actionId and
+actionNameCrc. Delivery cannot confirm animation playback.
+
+For a verified private container, itemInfo must independently report
+`{container:true, privateContainer:true, lockOwner, lifetime}` for its
+current instance. Use a fresh objectMenu reply and call
+`lockAddPlayer(id, sequence, entry.item, lifetime)`, `lockRemovePlayer`
+or `lockAccessors` with the same arguments. The owner path checks
+the current Lock parent and enabled, notified stock child. Keep one
+lock interaction outstanding. On a new matching prompt, read
+`readLockPage()`. For add/remove, `submitLockName(page, order, firstName)`
+requires separate authorization. Only supply an independently selected
+first name. The server resolves the player. Request a fresh accessor
+view for independent evidence. Its rows retain full names and guild
+labels as supplied. This player-associated page lacks a container ID
+and the server can truncate the list. Neither a notice nor absence
+from a page proves settled permissions.
+
+A visitor can submit `openPrivateContainer(id, lifetime)`. Compare
+the returned sequence with onGameEvent openedContainer, container
+and lifetime. Personal containerError events carry the received key
+and target separately. container08 and container08_prose mean no
+permission. These errors have no action sequence and a missing target
+cannot identify the container. Silence leaves the result unknown.
+
+`gcwscore()` and `gcwSkirmishCityHelp()` each require host approval
+and return the matching owner queue reply. Observe onPrompt,
+onGameEvent and readStatus() separately for any delivered page,
+message or performance change. No command confirms continuous playback.
