@@ -2695,3 +2695,18 @@ separate, with receipt order and visible object lifetimes where available.
 The persisted weapon.original_max_range object variable has no independent
 ordinary readback here. Keep it unknown even when a displayed or effective
 range is available.
+
+### Owner defense samples
+
+Pass `onDefenseSample(sample)` to ordinaryActions before the scene. For
+the selected owner, each observed CREO4 modifier revision and CREO6 buff
+revision supplies source, order, current buff rows and the latest observed
+modifier values, modifierRevision and modifierOrder. A missing sample is
+null. Compare the two orders to identify an older modifier sample. Multiple
+writes can arrive together. The observations cannot establish a server
+cache refresh, the reason a buff disappeared or the value used on a hit.
+
+Successful combat spam preserves `damage.blockingArmor` as the wire object
+ID (including zero). Neither this ID nor blockedDamage measures armor
+absorption. rawDamage is the game's reported field. It cannot reconstruct
+the individual stages of bonuses, mitigation, armor or the original roll.

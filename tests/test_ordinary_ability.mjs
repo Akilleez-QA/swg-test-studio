@@ -116,7 +116,7 @@ attack.api.raw(ack(9))
 assert.equal((await removal).result,0)
 const ref=(a,b)=>cat(text(a),zero,text(b))
 attack.api.raw(event(308,tag(0),id(actor),Buffer.alloc(12),id(77),Buffer.alloc(12),id(99),
-  ref('combat','sample'),tag(1),pair,u(33),u(2),u(7),u(8),zero,zero,zero,u(27),u(1),
+  ref('combat','sample'),tag(1),id(71),u(33),u(2),u(7),u(8),zero,zero,zero,u(27),u(1),
   tag(0),tag(0),zero,tag(0),zero,tag(0),zero,tag(0),tag(0),tag(1),u(4)))
 const data=attack.api.read()
 assert.equal(data.ability.grantCount,null)
@@ -125,6 +125,7 @@ assert.equal(data.observations[0].damageAmount,27)
 assert.equal(data.observations[0].commandNameMatches,true)
 const spam=data.observations.at(-1)
 assert.equal(spam.selectedPair,true)
+assert.equal(spam.damage.blockingArmor,'71')
 assert.equal(spam.damage.damageType,2)
 assert.equal(spam.damage.elementalDamageType,8)
 assert.equal(spam.damage.finalDamage,27)

@@ -37,8 +37,8 @@ export function combat(r,actor,target,Reader){
     attack=ref(r)
     success=flag(r)
     if(success){
-      r.id() // armor
-      damage={rawDamage:r.int(),damageType:r.int(),elementalDamage:r.int(),elementalDamageType:r.int(),
+      const blockingArmor=r.id()
+      damage={blockingArmor,rawDamage:r.int(),damageType:r.int(),elementalDamage:r.int(),elementalDamageType:r.int(),
         bleedDamage:r.int(),critDamage:r.int(),blockedDamage:r.int(),finalDamage:r.int(),hitLocation:r.int()}
       defense={crushing:flag(r),strikethrough:flag(r),strikethroughAmount:r.float(),
         evadeResult:flag(r),evadeAmount:r.float(),blockResult:flag(r),block:r.int()}

@@ -111,7 +111,7 @@ function quantity(packet,client){
   }
 }
 
-export function ordinaryActions({peer,client,current,authorize,signal,catalog,itemInfo,ground,readPose,renderer,onWaypoint,onImpact,onObservation,onCommandTimer,onMail,onPersonalText,onDelivery,onGameEvent,onPrompt,assets,peers=[],onPeer,creatureTemplates=[],onCreature,onGrants,collectionSlots=[]}){
+export function ordinaryActions({peer,client,current,authorize,signal,catalog,itemInfo,ground,readPose,renderer,onWaypoint,onImpact,onObservation,onCommandTimer,onMail,onPersonalText,onDelivery,onGameEvent,onPrompt,assets,peers=[],onPeer,creatureTemplates=[],onCreature,onGrants,onDefenseSample,collectionSlots=[]}){
   const actor=peer.actor,fields=actorFields(actor,client),objects=new Map()
   need(valid(actor)&&typeof authorize==='function'&&signal,'Missing ordinary session')
   const watched=new Set(creatureTemplates),visible=new Map(),commands={}
@@ -131,6 +131,7 @@ export function ordinaryActions({peer,client,current,authorize,signal,catalog,it
       String(packet.readBigInt64LE(6))!==actor||packet.toString('ascii',14,18)!=='OERC')return
     const before=onGrants&&scene?readGrants():null
     fields.raw(packet)
+    if(onDefenseSample&&scene&&packet[18]===4)sampleDefense('modifiers')
     if(packet[18]===4&&bMode(packet,client,!!commands.current,commands)!==null)commands.current=null
     if(before){
       const after=readGrants()
@@ -208,7 +209,22 @@ export function ordinaryActions({peer,client,current,authorize,signal,catalog,it
   const incubation=incubator({actor,client,guard,owned,readObject,submit,onObservation,requestAttributes:id=>attributes.requestItemAttributes(id)})
   const work=ordinaryWork({actor,guard,objects,owned,client,onObservation,readObject})
   const companion=companions({actor,client,guard,objects,readObject,petId:()=>waypoints.facts()?.pet?.id})
-  const buffs=ownerBuffs(actor,client,guard,onObservation)
+  let modifierOrder=null,lastModifierRevision=null
+  function sampleDefense(source){
+    guard()
+    const {modifiers,modifierRevision}=fields.read(),order=pages.order()
+    if(source==='modifiers'){
+      if(modifierRevision==null||modifierRevision===lastModifierRevision)return
+      lastModifierRevision=modifierRevision
+      modifierOrder=order
+    }
+    onDefenseSample({actor,scene,order,source,buffs:buffs.readBuffs(),
+      modifiers,modifierRevision:modifierRevision??null,modifierOrder})
+  }
+  const buffs=ownerBuffs(actor,client,guard,onDefenseSample?event=>{
+    sampleDefense('buffs')
+    onObservation?.(event)
+  }:onObservation)
   const pages=ordinaryPages({actor,client,guard,readObject,visibleContents,submit,onPrompt,onDelivery,onGameEvent,visiblePeer:id=>peers.includes(id)&&observers.readPeer(id)})
   const extra=interactions({actor,client,assets,itemInfo,guard,sequence,objects,readItem,owned,send,
     submit,complete,commandPacket,valid,onObservation,onCommandTimer,readObject,readQuest,pages,vendorAttributes:(...args)=>attributes.vendor(...args)})

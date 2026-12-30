@@ -992,7 +992,9 @@ test('personal prose preserves explicit recipient and delivered object fields on
 })
 
 test('owner native buff baseline and removal, faction and legacy quest bits remain separate',()=>{
-  const {api,event}=session()
+  const samples=[]
+  const {api,event}=session({onDefenseSample:x=>samples.push(x)})
+  api.raw(pack(4,cat(u(16,2),Buffer.alloc(16),u(1),u(1),u(0,1),str('example'),u(3),u(1))))
   const pair=Buffer.alloc(8),w=n=>u(n,2),entry=cat(u(55),u(41),u(0),u(5),net(23),u(2))
   api.raw(pack(6,cat(w(27),u(0),pair,Buffer.of(0),pair,u(0),pair,pair,pair,w(1),u(0),w(0),w(0),pair,pair,
     pair,w(0),pair,u(0),pair,pair,Buffer.of(0),u(0),u(0),u(3),u(7),u(60),u(0),u(30),
@@ -1001,8 +1003,15 @@ test('owner native buff baseline and removal, faction and legacy quest bits rema
   assert.equal(api.readBuffTime(55,true).secondsAtSample,null)
   api.raw(cat(header('ServerTimeMessage',2),net(19)))
   assert.equal(api.readBuffTime(55,true).secondsAtSample,22)
-  api.raw(pack(6,cat(w(1),w(26),u(1),u(6),Buffer.of(1),entry),true))
-  assert.deepEqual(api.readBuffs(),{revision:6,rows:[]})
+  api.raw(pack(4,cat(w(1),w(3),u(1),u(2),Buffer.of(2),str('example'),u(4),u(1)),true))
+  api.raw(pack(6,cat(w(1),w(26),u(1),u(6),Buffer.of(2),entry),true))
+  api.raw(pack(6,cat(w(1),w(26),u(1),u(7),Buffer.of(1),entry),true))
+  assert.deepEqual(api.readBuffs(),{revision:7,rows:[]})
+  assert.deepEqual(samples.map(s=>[s.source,s.modifiers.example.base,s.buffs?.revision]),[
+    ['modifiers',3,undefined],['buffs',3,5],['modifiers',4,5],['buffs',4,6],['buffs',4,7]])
+  assert.equal(samples[4].modifierOrder,samples[2].order)
+  assert.equal(samples[4].buffs.rows.length,0)
+  assert.equal(samples[1].buffs.rows.length,1)
   api.raw(pack(3,cat(w(2),w(4),u(55),w(5),u(2)),true))
   assert.equal(api.readStatus().pvpFaction,55)
   event({type:'object',present:true,id:'111',template:'object/player/shared_player.iff'})
