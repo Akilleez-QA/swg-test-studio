@@ -1635,3 +1635,82 @@ test('location effects preserve receive order without inventing a caster',()=>{
   assert.ok(log[1].order>log[0].order)
   assert.equal(log[1].caster,undefined)
 })
+
+test('registry choices require the original row and fresh independent decision',()=>{
+  const property=(name,value,prop='Text')=>({code:3,wide:[value],narrow:[name,prop]})
+  for(const kind of ['City','Guild'])for(const action of ['activateWaypoint','travelWaypoint','deactivateWaypoint']){
+    const log=[],{api,event,sent}=session({authorize:r=>{log.push(r);return true}})
+    const active=action!=='activateWaypoint',manage=action!=='travelWaypoint'
+    const label=(active?'[Travel] ':'')+'Example (area, 1, 2)'
+    function page(id,title,prompt,button,rows,other=false){
+      event({type:'page',object:actor,page:id,template:'Script.ListBox',commands:[
+        property('bg.caption.lblTitle',title),property('Prompt.lblPrompt',prompt),property('btnOk',button),
+        ...other?[property('btnOther','true','Visible'),property('btnOther','Remove')]:[],
+        ...rows.flatMap((r,i)=>[{code:4,wide:[String(i)],narrow:['List.dataList','Name']},property('List.dataList.'+i,r)]),
+        {code:5,wide:[],narrow:['',String.fromCharCode(9),'callback','List.lstList','SelectedRow',...other?['this','otherPressed']:[]]}]})
+      return api.readPrompts().find(x=>x.page===id)
+    }
+    const root=page(21,kind+' Waypoints','Group (1/25)   Travel points 1/2','Options',[label],manage)
+    assert.throws(()=>api.waypointOptions(21,root.order,0,'stale'))
+    api.waypointOptions(21,root.order,0,label)
+    assert.equal(sent.length,1)
+    const options=['Download',active?'Travel for free':'Activate travel point']
+    if(active&&manage)options.push('Deactivate travel point')
+    const result=page(22,kind+' Waypoint',label,'@ok',options)
+    assert.equal(result.origin.label,label)
+    assert.throws(()=>api[action](22,result.order,0))
+    api[action](22,result.order,options.length-1)
+    assert.deepEqual(log.map(r=>r.kind),['waypointOptions',action])
+    assert.throws(()=>api[action](22,result.order,options.length-1))
+  }
+})
+
+test('dynamic creature samples follow template, CREO evidence and lifetime',()=>{
+  const template='object/mobile/shared_example.iff',rows=[]
+  const {api,event}=session({creatureTemplates:[template],onCreature:x=>rows.push(x)})
+  const spawn=()=>{
+    event({type:'object',present:true,id:'222',template})
+    event({type:'parent',id:'222',parent:'0'})
+    api.raw(pack(6,cat(u(2,2),u(8,2),u(20,2),u(17,2),net(101)),true,'222'))
+    event({type:'baselines',id:'222'})
+  }
+  spawn()
+  assert.equal(rows.length,1)
+  const life=rows[0].lifetime
+  assert.equal(api.readCreature('222',life).fields.level.value,20)
+  api.raw(pack(3,cat(u(1,2),u(13,2),Buffer.of(0)),true,'222'))
+  assert.equal(rows.at(-1).current.fields.posture.value,0)
+  event({type:'object',present:false,id:'222'})
+  assert.equal(rows.at(-1).current,null)
+  spawn()
+  assert.notEqual(rows.at(-1).lifetime,life)
+  assert.equal(api.readCreature('222',life),null)
+})
+
+test('skill and command grants preserve count revisions separately',async()=>{
+  const {fullOwner}=await import('./owner103.mjs')
+  const changes=[],{api}=session({onGrants:x=>changes.push(x)})
+  api.raw(pack(1,cat(u(4,2),Buffer.alloc(16),u(1),u(1),str('expertise'))))
+  api.raw(pack(4,fullOwner()))
+  assert.equal(api.readGrants().commandCount,2)
+  api.raw(pack(4,cat(u(1,2),u(14,2),u(1),u(3),Buffer.of(2),str('stand'),u(3)),true))
+  assert.equal(changes.at(-1).before.commands.stand,2)
+  assert.equal(changes.at(-1).after.commands.stand,3)
+  assert.equal(api.readGrants().skillCount,1)
+})
+
+test('projectile, hit and damage observations preserve separate identifiers',()=>{
+  const log=[]
+  const {api}=session({onGameEvent:x=>log.push(x)})
+  const floats=(...values)=>Buffer.from(new Float32Array(values).buffer)
+  api.raw(cat(header('CreateProjectileMessage',8),u(7,2),Buffer.of(3,1,255),u(32767,2),Buffer.alloc(10),u(50)))
+  api.raw(cat(header('ObjControllerMessage',5),u(27),u(1075),net(31),u(0),floats(0,1,0,1,2,3),u(2),floats(.25,.5)))
+  api.raw(cat(header('ObjControllerMessage',5),u(11),u(1013),net(31),u(0),net(0),floats(2,3,4,12)))
+  assert.deepEqual(log.map(x=>x.kind),['projectile','shipHit','shipDamage'])
+  assert.equal(log[0].shortShipId,7)
+  assert.equal(log[0].targetedComponent,-1)
+  assert.deepEqual(log[0].start,[8000,0,0])
+  assert.equal(log[1].integrity,.25)
+  assert.equal(log[2].attacker,'0')
+  assert.equal(log[2].damage,12)
+})

@@ -10,7 +10,7 @@ function registry(view){
 }
 
 export function ordinaryPages({actor,client,guard,submit,onPrompt,onDelivery,onGameEvent,visiblePeer}){
-  let order=0
+  let order=0,selection
   const pages=new Map()
   function before(packet){
     order++
@@ -25,13 +25,28 @@ export function ordinaryPages({actor,client,guard,submit,onPrompt,onDelivery,onG
         scene:guard().scene,effect,planet,position,cell,terrainDelta,label})
       return
     }
+    if(onGameEvent&&op===opcode('CreateProjectileMessage')&&packet.length===27&&packet.readUInt16LE()===8){
+      // PackedPosition encodes direction scaled by 7800, not velocity.
+      const vector=i=>[0,2,4].map(offset=>packet.readInt16LE(i+offset)*8000/32767)
+      onGameEvent({order,recipient:actor,scene:guard().scene,kind:'projectile',
+        shortShipId:packet.readUInt16LE(6),weaponIndex:packet.readInt8(8),projectileIndex:packet.readInt8(9),
+        targetedComponent:packet.readInt8(10),start:vector(11),scaledDirection:vector(17),syncStamp:packet.readUInt32LE(23)})
+      return
+    }
     const comm=op===opcode('CommPlayerMessage')
     if(onGameEvent&&op===opcode('ObjControllerMessage')&&packet.length>=30&&packet.readUInt16LE()===5){
       const flags=packet.readUInt32LE(6),code=packet.readUInt32LE(10)
       const subject=String(packet.readBigInt64LE(14))
       if(packet.readFloatLE(22)!==0)return
       let data
-      if(code===358&&flags===27&&packet.length===30){
+      if(code===1013&&flags===11&&packet.length===50){
+        const r=new Reader(packet.subarray(26))
+        data={kind:'shipDamage',subject,attacker:r.id(),attackerPosition:[r.float(),r.float(),r.float()],damage:r.float()}
+      }else if(code===1075&&flags===27&&packet.length===62){
+        const r=new Reader(packet.subarray(26))
+        data={kind:'shipHit',subject,upWorld:[r.float(),r.float(),r.float()],hitLocal:[r.float(),r.float(),r.float()],
+          type:r.int(),integrity:r.float(),previousIntegrity:r.float()}
+      }else if(code===358&&flags===27&&packet.length===30){
         if(subject!==actor&&!visiblePeer(subject))return
         data={kind:'musicFlourish',subject,index:packet.readInt32LE(26)}
       }else if((code===1211||code===1212)&&flags===11&&subject===actor){
@@ -68,6 +83,7 @@ export function ordinaryPages({actor,client,guard,submit,onPrompt,onDelivery,onG
   }
   function observe(e){
     if(e?.type==='pageClose'){
+      if(selection?.child===e.page)selection=null
       pages.delete(e.page)
       onPrompt?.({actor,order,page:e.page,closed:true})
     }
@@ -79,12 +95,57 @@ export function ordinaryPages({actor,client,guard,submit,onPrompt,onDelivery,onG
     const data={actor,order,page:e.page,template:e.template??null,owner:null,object:e.object??null,
       location:e.location??null,range:e.range??null,update:!!e.update,commands:e.commands??null,
       view,registry:view?registry(view):null}
-    pages.set(e.page,{data:structuredClone(data),state:view?state:null})
+    if(selection){
+      const s=selection
+      selection=null
+      if(!e.update&&!pages.has(e.page)&&s.child===undefined&&data.registry?.options&&
+        /^(Guild|City) Waypoint$/.test(view.title)&&
+        data.registry.kind===s.registry&&view.prompt===s.label&&[actor,'0'].includes(data.object)&&
+        !view.disabled&&s.session===guard().session){
+        const expected=s.active?['Download','Travel for free']:['Download','Activate travel point']
+        if(s.active&&view.rows.length===3)expected.push('Deactivate travel point')
+        if(JSON.stringify(view.rows)===JSON.stringify(expected)){
+          s.child=e.page
+          selection=s
+          data.origin={page:s.page,order:s.order,row:s.row,group:s.group,label:s.label}
+        }
+      }
+    }
+    pages.set(e.page,{data:structuredClone(data),state:view?state:null,session:data.registry?guard().session:null})
     onPrompt?.(structuredClone(data))
   }
   function readPrompts(){
     guard()
     return structuredClone([...pages.values()].map(p=>p.data).sort((a,b)=>a.order-b.order))
+  }
+  function waypointChoice(kind,page,revision,row,label){
+    const session=guard().session,original=pages.get(page)
+    check(session&&original?.session===session&&original.data.order===revision)
+    const {data:{view,registry:source,object},state}=original
+    check(source&&[actor,'0'].includes(object)&&!view.disabled&&Number.isInteger(row)&&
+      row>=0&&row<view.rows.length&&view.rows[row]===label)
+    const ok=view.buttons.filter(b=>b.role==='ok'&&!b.disabled)
+    check(ok.length===1&&state.subscriptions[ok[0].event]?.props.includes('list.lstlist.selectedrow'))
+    const previous=selection
+    let next=null
+    if(kind==='waypointOptions'){
+      check(!source.options&&/^(Guild|City) Waypoints$/.test(view.title)&&ok[0].label==='Options'&&typeof label==='string'&&
+        view.rows.filter(x=>x===label).length===1)
+      const active=label.startsWith('[Travel] ')
+      check(active||view.buttons.some(b=>b.role==='other'&&!b.disabled&&b.label==='Remove'))
+      next={session,page,order:revision,row,label,active,group:source.group,registry:source.kind}
+    }else{
+      check(source.options&&previous?.child===page&&previous.session===session&&
+        original.data.origin&&['OK','@ok'].includes(ok[0].label))
+    }
+    const result=client.pageValues(state,{event:ok[0].event,row})
+    check(result.close)
+    return submit({kind,actor,page,revision,row,label,registry:source.kind,
+      group:next?.group??previous.group,origin:structuredClone(original.data.origin)},client.pageResponse(page,result.index,result.values),()=>{
+      check(pages.get(page)===original&&previous===selection&&guard().session===session)
+      selection=next
+      pages.delete(page)
+    })
   }
   function downloadWaypoint(page,revision,row){
     guard()
@@ -187,5 +248,9 @@ export function ordinaryPages({actor,client,guard,submit,onPrompt,onDelivery,onG
     check(pages.get(page)?.data.order===order)
     pages.delete(page)
   }
-  return {before,consume,listAnswer,bioLink,answerLink,guildPage,observe,acceptsText,answerItem,order:()=>order,api:{readPrompts,downloadWaypoint}}
+  return {before,consume,listAnswer,bioLink,answerLink,guildPage,observe,acceptsText,answerItem,order:()=>order,api:{readPrompts,downloadWaypoint,
+    waypointOptions:(page,order,row,label)=>waypointChoice('waypointOptions',page,order,row,label),
+    travelWaypoint:(page,order,row)=>waypointChoice('travelWaypoint',page,order,row,'Travel for free'),
+    activateWaypoint:(page,order,row)=>waypointChoice('activateWaypoint',page,order,row,'Activate travel point'),
+    deactivateWaypoint:(page,order,row)=>waypointChoice('deactivateWaypoint',page,order,row,'Deactivate travel point')}}
 }

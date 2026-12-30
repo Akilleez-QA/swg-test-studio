@@ -2075,11 +2075,21 @@ exclusive coordination by the host.
 
 Call `guildWaypoints()` or `cityWaypoints()` for the empty-argument
 command. Inspect actual registry group, view.rows and view.buttons
-independently of the queue result. Only `downloadWaypoint(page, order, row)`
-submits a selected enabled Download (zero-based index). Options, removal,
-travel and management actions are unavailable. A submission gives no
-proof of download. Observe the normal server membership and capacity
-responses and `readWaypoints()` changes separately.
+independently of the queue result. Use `downloadWaypoint(page, order, row)`
+for an enabled Download. All indices are zero-based.
+
+For Options, supply an unchanged current().session and call
+`waypointOptions(page, order, row, exactRowText)`. Inactive rows require
+the separate management control because ordinary OK can download directly.
+Wait for a fresh singular waypoint page with matching origin. Inspect
+its offered rows and authorize exactly one of `travelWaypoint`,
+`activateWaypoint` or `deactivateWaypoint` with the new (page, order, row).
+The original selection and each decision are separately authorized. No
+deletion is supported. The stock script has no further confirmation page.
+Use the received system response, a fresh registry list or independent
+arrival observations to check results. Row coordinates are display values.
+No server serial, expiry, permission or travel success is inferred.
+Arrange expected scene changes separately before travel.
 
 ### Explicit object interactions
 
@@ -2604,3 +2614,26 @@ For a verified owned device use `requestItemAttributes(id)` for raw
 beast_loyalty_title, bm_single_max_training_points, bm_points_spent and
 bm_points_available when supplied. Missing values may be omitted by
 the server. Keep the device sample separate from the called creature.
+
+### Passive owner, creature and ship events
+
+Use the original authorized ordinaryActions receiver from scene entry.
+
+* `readGrants()` returns CREO1 skills and CREO4 command grant counts with
+  separate revisions. Include the same b_mode dependencies as ordinaryAbility.
+  `onGrants({actor,order,before,after})` observes changes per received package.
+  Missing or invalid command state gives null. commandCount counts distinct
+  names. The map gives individual grant counts. readCharacter().points is
+  calculated. No independent unspent balance or native write count is supplied.
+* Set `creatureTemplates` to exact authorized shared mobile or creature paths
+  and provide the matching template resolver for CRCs. `onCreature` supplies
+  id, lifetime, order and current. `readCreature(id,lifetime)` returns the
+  visible target and available CREO fields with observation orders. Null
+  indicates loss of visibility or session. A shared appearance cannot prove
+  encounter registration, NPC identity, cause of loss or continuation.
+* `onGameEvent` reports projectile, shipHit and shipDamage independently.
+  The projectile's shortShipId is a reusable short identifier. scaledDirection
+  encodes direction only. The damage attacker may be zero and its position
+  may then be the victim's. No volley linkage, shooter, gun selection, speed,
+  seat ownership or damage attribution is inferred. These observations do
+  not fire weapons or accept boarding.

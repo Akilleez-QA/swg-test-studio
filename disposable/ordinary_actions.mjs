@@ -1,3 +1,4 @@
+import {bMode} from './swg_test_studio/b_mode.mjs'
 import {receivedHits} from './ordinary_impacts.mjs'
 import {incubator} from './ordinary_incubator.mjs'
 import {mountedDraft,draftQuery} from './ordinary_drafts.mjs'
@@ -110,9 +111,33 @@ function quantity(packet,client){
   }
 }
 
-export function ordinaryActions({peer,client,current,authorize,signal,catalog,itemInfo,ground,readPose,renderer,onWaypoint,onImpact,onObservation,onCommandTimer,onMail,onPersonalText,onDelivery,onGameEvent,onPrompt,assets,peers=[],onPeer,collectionSlots=[]}){
+export function ordinaryActions({peer,client,current,authorize,signal,catalog,itemInfo,ground,readPose,renderer,onWaypoint,onImpact,onObservation,onCommandTimer,onMail,onPersonalText,onDelivery,onGameEvent,onPrompt,assets,peers=[],onPeer,creatureTemplates=[],onCreature,onGrants,collectionSlots=[]}){
   const actor=peer.actor,fields=actorFields(actor,client),objects=new Map()
   need(valid(actor)&&typeof authorize==='function'&&signal,'Missing ordinary session')
+  const watched=new Set(creatureTemplates),visible=new Map(),commands={}
+  need(Array.isArray(creatureTemplates)&&watched.size===creatureTemplates.length&&watched.size<=256&&
+    creatureTemplates.every(x=>typeof x==='string'&&/^object\/(mobile|creature)\/[a-z0-9_/-]+\.iff$/.test(x)&&
+      !x.includes('/player/')),'Invalid creature templates')
+  function readGrants(){
+    guard()
+    const {skills,revision}=fields.read(),map=commands.current
+    return {actor,skills,skillRevision:revision??null,skillCount:skills?.length??null,
+      commands:map?Object.fromEntries(map.entries):null,commandRevision:map?.revision??null,
+      commandCount:map?.entries.size??null}
+  }
+  function grants(packet){
+    if(!packet||packet.length<25||![1,4].includes(packet[18])||
+      ![client.opcode('BaselinesMessage'),client.opcode('DeltasMessage')].includes(packet.readUInt32LE(2))||
+      String(packet.readBigInt64LE(6))!==actor||packet.toString('ascii',14,18)!=='OERC')return
+    const before=onGrants&&scene?readGrants():null
+    fields.raw(packet)
+    if(packet[18]===4&&bMode(packet,client,!!commands.current,commands)!==null)commands.current=null
+    if(before){
+      const after=readGrants()
+      if(after.commandRevision!==before.commandRevision||after.skillRevision!==before.skillRevision)
+        onGrants({actor,order:pages.order(),before,after})
+    }
+  }
   const waypoints=waypointList(actor,client)
   need(Array.isArray(collectionSlots)&&collectionSlots.length<=1024,'Invalid collection list')
   const slots=collectionSlots.map(({slotIdIndex,beginSlotId,endSlotId,counterTypeSlot})=>
@@ -143,6 +168,7 @@ export function ordinaryActions({peer,client,current,authorize,signal,catalog,it
     pending=null
     prior?.reject(failure)
     observers.close()
+    for(const [id,row] of visible)lost(id,row)
   }
   signal.addEventListener('abort',()=>close(Error('Authorization ended')),{once:true})
   function complete(value){
@@ -339,6 +365,45 @@ export function ordinaryActions({peer,client,current,authorize,signal,catalog,it
   }
   const places=new WeakMap()
   let life=0
+  function lost(id,row){
+    visible.delete(id)
+    if(row.reported)onCreature?.({actor,scene,id,lifetime:row.lifetime,order:pages.order(),current:null})
+  }
+  function readCreature(id,lifetime){
+    guard()
+    const row=visible.get(id),target=readObject(id)
+    if(!row?.reported||row.lifetime!==lifetime||target?.lifetime!==lifetime)return null
+    return {target,fields:structuredClone(row.fields)}
+  }
+  function observeCreature(packet,e){
+    if(!scene||!watched.size)return
+    const id=e?.id
+    if(!valid(id)||id===actor)return
+    let row=visible.get(id)
+    if(row&&(e.type==='object'||e.type==='details'&&e.fields.visible===false)){
+      lost(id,row)
+      row=null
+    }
+    const obj=objects.get(id),place=places.get(obj)
+    if(!place?.visible||!watched.has(pathFor(obj)))return
+    if(!row){
+      row={lifetime:place.lifetime,fields:{}}
+      visible.set(id,row)
+    }
+    if(e.type==='details'&&packet?.length>=23&&packet.toString('ascii',14,18)==='OERC'&&
+        String(packet.readBigInt64LE(6))===id&&[client.opcode('BaselinesMessage'),client.opcode('DeltasMessage')].includes(packet.readUInt32LE(2))){
+      row.creature=true
+      for(const key of ['level','posture','inCombat','intendedTarget','lookAt','group','states','pvpType','pvpFaction'])
+        if(Object.hasOwn(e.fields,key))row.fields[key]={value:e.fields[key],order:pages.order()}
+    }
+    if(!obj.ready||!row.creature)return
+    row.reported=true
+    const current=readCreature(id,row.lifetime)
+    const digest=JSON.stringify([current.target.parent,current.target.pose,current.fields])
+    if(row.digest===digest)return
+    row.digest=digest
+    onCreature?.({actor,scene,id,lifetime:row.lifetime,order:pages.order(),current})
+  }
   function locate(e){
     const row=objects.get(e?.id)
     if(!row||e.id===actor)return
@@ -620,7 +685,7 @@ export function ordinaryActions({peer,client,current,authorize,signal,catalog,it
       const itemId=itemPacket?String(packet.readBigInt64LE(6)):event?.id
       const oldParent=objects.get(itemId)?.parent
       attributes.clock(packet,event)
-      fields.raw(packet)
+      grants(packet)
       if(event?.id===actor){
         if(['parent','motion','transform'].includes(event.type)&&event.parent!==undefined){
           containment={parent:event.parent,source:event.type}
@@ -663,6 +728,7 @@ export function ordinaryActions({peer,client,current,authorize,signal,catalog,it
         }
       }
       locate(event)
+      observeCreature(packet,event)
       observers.observe(event,scene,oldParent,pages.order())
       pages.observe(event)
       if(link&&(event?.type==='page'||event?.type==='pageClose'||event?.id===link.offer.item&&
@@ -786,7 +852,7 @@ export function ordinaryActions({peer,client,current,authorize,signal,catalog,it
     readServerTime:attributes.readServerTime,readPeer:observers.readPeer,readPeerStatus,raw,close,readItem,readInventory,readEquipment,readLocation,transfer:(item,dest,slot)=>transfer(item,dest,slot),transferObserved,readWaypoints,readWaypointProgress,equipObserved,
     createWaypoint:input=>waypoint('createWaypoint','0',input),
     deleteWaypoint:id=>waypoint('deleteWaypoint',id),equip:(item,slot)=>transfer(item,actor,slot),
-    readCharacter,expertise,purchase,position,view,walk(point,speed){
+    readGrants,readCreature,readCharacter,expertise,purchase,position,view,walk(point,speed){
       const measured=position()
       need(measured,'Missing current pose')
       const [x,,z]=measured.position
