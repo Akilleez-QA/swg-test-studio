@@ -232,6 +232,8 @@ def exercise(root, state, routes, rejects):
         if i == 1:
             assert 'actor:'+tag in job['locks']
         selection = dict(key=role,attempt=result['attempt'],live=[])
+        if i==1:
+            assigned_lead = deepcopy(job)
         with patch.dict(os.environ,{'CODEX_THREAD_ID':routes.get(role,'original')},clear=True), \
              patch.object(op.managed,'select',return_value=(role,selected.get(role))):
             for action in ('claim','start'):
@@ -268,6 +270,59 @@ def exercise(root, state, routes, rejects):
             rejects(resolve)
             state['epoch']-=1
     assert prior==b.fingerprint([conf,state['members'],state[op.pool.FIELD]])
+    import ordinary_participants as group
+    for size in (1,2):
+        group_state=deepcopy(state)
+        lead = deepcopy(assigned_lead)
+        key=lead['id']
+        group_state['jobs']={key:lead}
+        digest=b.fingerprint(lead)
+        chosen={roles[n]:'dedicated'+str(n+1) for n in range(1,size+1)}
+        def verified(scope):
+            assert scope['lead']['attempt']==lead['attempt'] and set(scope['participants'])==set(chosen)
+            return approval
+        def attach(**overrides):
+            opts=dict(key=key,attempt=lead['attempt'],expected=digest,participants=chosen,
+                      approval=approval,live=[],verify=verified)
+            return group.attach(root,group_state,**dict(opts,**overrides))
+        rejects(lambda:attach(live=[('external',9)]))
+        rejects(lambda:attach(participants={roles[1]:'alpha'}))
+        tokens=attach()
+        rejects(attach)
+        assert b.fingerprint(lead)==digest and set(tokens.values())==set(group_state['holds'])
+        assert op.charged(group_state,[])==size+1
+        with patch.dict(os.environ,{'CODEX_THREAD_ID':routes[key]},clear=True):
+            args=dict(key=key,attempt=lead['attempt'],live=[])
+            for action in ('claim','start','refresh'):
+                op.transition(root,None,group_state,key,'alpha',action=action,
+                              data=state['jobs'][key]['checked'] if action=='refresh' else None,**args)
+            op.resolve(root,group_state,key,'alpha',folder,disjoint=separation,**args)
+            rejects(lambda:pull.process(root,None,op.view(root,group_state,key,'alpha'),
+                    key,'finish',key,{},None,lead['attempt'],None))
+        for tester,token in tokens.items():
+            slot=chosen[tester]
+            auth=dict(key=key,attempt=token,live=[],verify=verified)
+            with patch.dict(os.environ,{'CODEX_THREAD_ID':routes[tester]},clear=True):
+                group.claim(root,group_state,tester,**auth)
+                rejects(lambda:group.claim(root,group_state,tester,**auth))
+                owner=dict(pid=os.getpid(),pool=[slot],operation=token)
+                group.start(root,group_state,tester,owner=owner,**auth)
+                proofargs=dict(disjoint=separation) if tester==roles[1] else dict(legacy=legacy,original=describe_original)
+                location=folder if tester==roles[1] else separate
+                def read(owner):
+                    return group.resolve(root,group_state,tester,slot,location,owner=owner,**auth,**proofargs)
+                rejects(lambda:read(dict(owner,pool=['alpha'])))
+                assert read(owner)['characterId']==str(roles.index(tester)+1)
+        for tester,token in tokens.items():
+            with patch.dict(os.environ,{'CODEX_THREAD_ID':routes[tester]},clear=True):
+                def end(live):
+                    return group.finish(root,group_state,tester,key=key,attempt=token,live=live,
+                                        verify=verified,closed=lambda _:receipt)
+                rejects(lambda:end([(token,1)]))
+                end([])
+                rejects(lambda:end([]))
+        assert op.charged(group_state,[])==1 and lead['status']=='running'
+    print('Pair and trio share one lead job with independent driver ownership and exit')
     mirrors = [(job['attempt'],1) for job in state['jobs'].values()]
     assert op.charged(state,mirrors)==10
     state['jobs']['W4'].update(status='quarantined',tester_detached={'ended':True})

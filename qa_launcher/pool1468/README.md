@@ -194,3 +194,36 @@ same account. Return exit_ms, observed_ms and a pinned results or evidence
 source, or raise if uncertain. This records spent-empty and removes only
 that hold. A new reservation requires a distinct approved account and a
 new attempt. This operation grants no access or retry.
+
+### Additional participants on an ordinary protocol job
+
+Use `ordinary_participants` inside the same authenticated host transactions
+and driver gate. Each tester retains a separate dedicated binding and process.
+Apply the same live-client accounting and approval checks as for single
+profiles. The lead uses the existing ordinary_profiles path unchanged.
+
+* The manager calls `attach(root,state,key=key,attempt=lead_attempt,
+  expected=lead_digest,participants={tester:slot},approval=ref,live=live,
+  verify=verify)` once for all additional participants. Supply the fingerprint
+  of the current assigned, claimed or running lead job. Each additional
+  tester must qualify for the same ordinary role. The returned map gives
+  each tester its own participant attempt, also its hold key. Attachment
+  preserves the original lead digest. The host checks the exact lead,
+  participant set, slots, permissions, work and independent reservations
+  in `verify(scope)` at every stage and returns a stable pinned approval,
+  evidence or results reference. It must raise on any uncertainty.
+* Each participant calls `claim(root,state,tester,key=key,attempt=token,
+  live=live,verify=verify)`. For subsequent methods reuse those keywords
+  with fresh live evidence. After lead start and health refresh, use
+  `resolve(root,state,tester,slot,directory,...)` with the normal profile
+  verifiers. Bind the dedicated host driver with
+  `start(root,state,tester,...,owner=owner)` before launch. The owner
+  includes the actual pid, a single-slot pool and unique operation.
+  Revalidate via resolve with that same owner while active.
+* Once that exact client and driver have exited, call
+  `finish(root,state,tester,...,closed=closed)`. The trusted verifier
+  receives the hold copy, verifies exact ownership, confirmed logout,
+  driver exit and no outstanding activity, and returns a pinned evidence
+  or results reference. Uncertain participants stay held. Participant
+  finish removes only that hold. Only the lead submits the original
+  result once every participant has ended.

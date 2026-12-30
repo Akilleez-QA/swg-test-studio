@@ -47,7 +47,7 @@ def active(state):
 
 def occupied(state):
     """Human occupancy only. All resource checks still use active()."""
-    accounts = [h for h in state.get("holds", {}).values() if h.get("ordinary_account")]
+    accounts = [h for h in state.get("holds", {}).values() if h.get("ordinary_account") or h.get("ordinary_participant")]
     return accounts + [j for j in active(state) if j["tester"] is not None and not retained(state, j)
             and not (j["status"] in {"quarantined", "reconciled"}
                                            and j.get("tester_detached"))]
@@ -224,7 +224,9 @@ def offline(job):
 def match(state, worker, job):
     plan = job["plan"]
     conf = state["setup"]
-    if any(h.get("ordinary_account") and h["id"] == job["id"] for h in state["holds"].values()):
+    if any(h.get("id") == job["id"] and (h.get("ordinary_account") or
+            h.get("ordinary_participant") and (job["status"]=="ready" or
+            h["ordinary_participant"] != job.get("attempt"))) for h in state["holds"].values()):
         return None, "account enrollment in progress"
     needed = {plan["kind"], *plan["requires"]}
     if plan.get("designated", worker["actor"]) != worker["actor"]:
@@ -536,7 +538,7 @@ def process(root, con, state, actor, action, key, data, expected, attempt, reaso
         return state["holds"][key]
     if action in ("hold-proof", "unhold"):
         hold = state["holds"][key]
-        require(not hold.get("ordinary_account"), "Reserved ordinary account")
+        require(not hold.get("ordinary_account") and not hold.get("ordinary_participant"), "Reserved ordinary assignment")
         require(attempt == hold["nonce"], "Wrong legacy hold")
         if action == "hold-proof":
             require("recovery" in worker["capabilities"], "Need authorized recovery reviewer")
@@ -661,6 +663,7 @@ def process(root, con, state, actor, action, key, data, expected, attempt, reaso
     if action in ("claim", "withdraw"):
         require(job["status"] == "assigned" and job["attempt"] == attempt, "Stale or accepted offer")
         if action == "withdraw":
+            require(attempt not in state.get("ordinary_groups", {}), "Attached participants")
             change(job, "ready", reason=message(reason))
         else:
             require(actor == job["tester"] and not state["paused"], "Only the named tester may accept")
@@ -822,6 +825,13 @@ def process(root, con, state, actor, action, key, data, expected, attempt, reaso
         else:
             require(job["status"] == "running", "Worker must start first")
             require(not job["driver_active"], "Driver still holds this assignment")
+            group = state.get("ordinary_groups", {}).get(attempt)
+            if group:
+                require(set(group["exits"]) == set(group["scope"]["participants"]) and
+                        not any(h.get("ordinary_participant") == attempt for h in state["holds"].values()),
+                        "Participants still hold this operation")
+                for ref in group["exits"].values():
+                    verify(root, ref, {"results","evidence"})
             clean = validate_result(root, state, job, data, actor)
             if data["outcome"] == "partial" and job["plan"]["kind"] == "maintenance":
                 verify(root, job["inspection"], {"evidence"})
@@ -839,6 +849,8 @@ def process(root, con, state, actor, action, key, data, expected, attempt, reaso
             change(job, "submitted" if clean else "quarantined", report=data,
                    report_sha256=fingerprint(data), reason="" if clean else "Uncertain release")
     elif action == "reconcile":
+        require(not any(h.get("ordinary_participant") == attempt for h in state["holds"].values()
+                        if h.get("ordinary_participant")), "Attached participants")
         require(job["status"] == "quarantined" and job["attempt"] == attempt
                 and actor != job["requester"] and (actor == job["tester"] or "recovery" in worker["capabilities"])
                 and not any(j["tester"] == actor and j["id"] != key for j in occupied(state)),
