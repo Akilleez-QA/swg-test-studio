@@ -17,14 +17,14 @@ const template='object/creature/player/human_male.iff'
 const success=msg('ClientCreateCharacterSuccess',id)
 const permitted=(fields=[1,1,0,1,0])=>msg('ClientPermissionsMessage',...fields.map(i=>Buffer.of(i)))
 
-function snapshot({station=37,user=username,actors=[],body=template}={}) {
+function snapshot({station=37,user=username,actors=[],maximum=8,body=template}={}) {
   const r=new LoginSnapshot()
   r.receive(msg('LoginClientToken',cat(u(token.length),Buffer.from(token)),u(station),str(user)))
-  r.receive(msg('LoginEnumCluster',cat(u(1),u(7),str('swg'),u(0)),u(8)))
+  r.receive(msg('LoginEnumCluster',cat(u(1),u(7),str('swg'),u(0)),u(maximum)))
   r.receive(msg('LoginClusterStatus',cat(u(1),u(7),str('not-a-target'),u(44463,2),u(49153,2),
     u(1),u(0),u(8),u(0),u(2),Buffer.of(0),u(100),u(10))))
   r.receive(msg('EnumerateCharacterId',cat(u(actors.length),
-    ...actors.map(s=>cat(wide(s),u(opcode(body)),id,u(7),u(1))))))
+    ...actors.map(s=>cat(wide(s),u(opcode(body)),s==='Prior'?Buffer.alloc(8,1):id,u(7),u(1))))))
   return r
 }
 
@@ -49,11 +49,12 @@ async function run({initial,confirmation={actors:[name]},permission=permitted(),
     assert.deepEqual(target,{host:'127.0.0.1',port:44453})
     assert.deepEqual(cred,{username})
     selections.push(selection)
+    if(typeof selection==='function')return selection(snapshot(initial))
     return snapshot(selection==='empty'?initial:confirmation).enrollment(username,selection==='empty')
   }
-  const client={exchange,GamePeer:Peer,authenticate,opcode,Reader,parseWorld}
+  const client={LoginSnapshot,exchange,GamePeer:Peer,authenticate,opcode,Reader,parseWorld}
   const out=custom?await beginCharacter('create',{username,name,role:'first',expires:task.expires,
-    settings:custom.settings},client,{...custom,mode:'create'}):await enroll({username,name,ticket:task},client)
+    settings:custom.settings,roster:custom.roster},client,{...custom,mode:'create'}):await enroll({username,name,ticket:task},client)
   return {out,sent,selections,closes}
 }
 
@@ -294,4 +295,20 @@ test('explicit choice requires matching host scope and never changes mode',async
   const {sent,out}=await run({custom,initial:{actors:[name]}})
   assert.equal(sent.length,0)
   assert.notEqual(out.status,'created')
+})
+
+test('append preserves exact existing roster, enforces capacity and binds only new ID',async()=>{
+  const scope={...custom,roster:'append'}
+  const initial={...confirmation,actors:['Prior']}
+  const both={...confirmation,actors:['Prior',name]}
+  const {out}=await run({custom:scope,initial,confirmation:both})
+  assert.equal(out.status,'created')
+  const binding=takeEnrollment(out,scope.current)
+  const bind=data=>bindWorld(binding,snapshot(data),{opcode,Reader,parseWorld,LoginSnapshot},()=>true)
+  assert.throws(()=>bind(confirmation))
+  assert.equal(bind(both).handoff.character.id,out.characterId)
+  assert.equal((await run({custom:scope,initial,confirmation})).out.status,'uncertain')
+  const full=await run({custom:scope,initial:{...initial,maximum:1}})
+  assert.equal(full.out.reason,'account-full')
+  assert.equal(full.sent.length,0)
 })

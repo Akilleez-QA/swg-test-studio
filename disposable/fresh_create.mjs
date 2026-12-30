@@ -15,7 +15,7 @@ function replace(s,needle,body) {
 }
 
 // The stock selection handoff is only for an existing character. This
-// separate method requires a fresh empty roster on the same online galaxy.
+// separate method defaults to an empty roster unless explicitly appending.
 // The token stays private to this process and can be handed off only once.
 export function freshSnapshot(source) {
   source=replace(source,'  #token;', '  #token; #qaStation; #qaName;')
@@ -28,7 +28,9 @@ export function freshSnapshot(source) {
     const snap=this.result();
     if(!this.#token||!snap||!this.#qaStation||this.#qaStation===0xffffffff||
        this.#qaName.toLowerCase()!==username)throw new LoginError('account-mismatch');
-    if(empty && snap.characters.length!==0)throw new LoginError('account-not-empty');
+    if(empty==='append' && (!Number.isSafeInteger(snap.maxCharacters)||snap.characters.length>=snap.maxCharacters))
+      throw new LoginError('account-full');
+    if(empty===true && snap.characters.length!==0)throw new LoginError('account-not-empty');
     const galaxy=snap.galaxies[0];
     const gamePort=this.#ports.get(galaxy?.id);
     if(snap.galaxies.length!==1||galaxy.name!=='swg'||galaxy.status!=='Online'||
@@ -138,9 +140,19 @@ export function enroll(data,client) {
 
 // The existing host owns authorization and one-shot account allocation. Never
 // allow a queue field to change the legacy enrollment branch or its grants.
-export async function createOrdinary(input, client, {catalog,current,signal}={}) {
+function rosterKey(rows,galaxy){
+  const ids=new Set()
+  return JSON.stringify(rows.map(({id,name,template,galaxyId,type})=>{
+    need(galaxyId===galaxy&&BigInt(id)>1n&&!ids.has(id))
+    ids.add(id)
+    return JSON.stringify([id,name,template,galaxyId,type])
+  }).sort())
+}
+
+export async function createOrdinary(input, client, {catalog,current,signal,roster}={}) {
   let choice,grant
   try {
+    need(input.roster===roster&&(roster===undefined||roster==='append'))
     const {username,name,expires,role,settings}=input
     if(Object.hasOwn(settings,'level'))return blocked('level-setting-unavailable')
     need(Object.keys(settings).every(k=>['profession','species','sex','expectedLevel'].includes(k)))
@@ -160,17 +172,29 @@ export async function createOrdinary(input, client, {catalog,current,signal}={})
   const authorized=()=>{
     try{return !signal?.aborted && current(grant)===true}catch{return false}
   }
-  const outcome=await submit({username,name,ticket:{profession:choice.roadmap,expires}},client,choice,authorized,signal)
+  const append=roster==='append'
+  if(append)grant=Object.freeze({...grant,roster})
+  const select=append?snapshot=>{
+    need(authorized()&&snapshot instanceof client.LoginSnapshot)
+    const view=snapshot.enrollment(username.toLowerCase(),false)
+    rosterKey(view.characters,view.galaxy)
+    need(!view.characters.some(row=>row.name.toLowerCase()===name.toLowerCase()))
+    grant=Object.freeze({...grant,station:view.station,galaxy:view.galaxy,
+      existing:Object.freeze(view.characters.map(c=>c.id))})
+    need(authorized())
+    return snapshot.enrollment(username.toLowerCase(),'append')
+  }:undefined
+  const outcome=await submit({username,name,ticket:{profession:choice.roadmap,expires}},client,choice,authorized,signal,select)
   if(outcome.status!=='created')return outcome
   const receipt=Object.freeze({status:'created',characterId:outcome.characterId,created_ms:outcome.created_ms,
     species:grant.species,sex:grant.sex,rosterConfirmed:true,requestedRoadmap:choice.roadmap,
     expectedLevel:grant.expectedLevel,verified:false})
   receipts.add(receipt)
-  handoffs.set(receipt,{grant,authorized,current,station:outcome.station,galaxy:outcome.galaxy})
+  handoffs.set(receipt,{grant,authorized,current,prior:outcome.prior,station:outcome.station,galaxy:outcome.galaxy})
   return receipt
 }
 
-const receipts=new WeakSet(),handoffs=new WeakMap()
+const receipts=new WeakSet(),handoffs=new WeakMap(),appended=new WeakMap()
 
 // Private in-process handoff only. No credentials or station in the public
 // receipt. Only the original authorized host can consume the binding once.
@@ -179,8 +203,10 @@ export function takeEnrollment(receipt, current) {
   need(row&&receipts.has(receipt)&&row.current===current&&valid(row.grant)&&row.authorized())
   handoffs.delete(receipt)
   const {username,name,role,expires,body,roadmap}=row.grant
-  return Object.freeze({username,name,role,expires,body,roadmap,station:row.station,galaxy:row.galaxy,
+  const binding=Object.freeze({username,name,role,expires,body,roadmap,station:row.station,galaxy:row.galaxy,
     characterId:receipt.characterId,created_ms:receipt.created_ms})
+  if(row.prior!==undefined)appended.set(binding,row.prior)
+  return binding
 }
 
 // Integrate into the independently approved World login. The host must
@@ -193,7 +219,9 @@ export function bindWorld(binding,snapshot,client,current,{registered=false,expe
   const matches=roster.characters.filter(row=>row.id===characterId)
   const actor=matches[0]
   need(roster.station===station&&roster.galaxy===galaxy&&matches.length===1&&
-    (registered||roster.characters.length===1)&&
+    (appended.has(binding)?
+      appended.get(binding)===rosterKey(roster.characters.filter(c=>c.id!==characterId),galaxy):
+      registered||roster.characters.length===1)&&
     actor.id===characterId&&actor.name===name&&actor.type==='Normal'&&actor.galaxyId===galaxy&&
     [client.opcode(body),client.opcode(body.replace('/player/', '/player/shared_'))].includes(actor.template))
   const receipt=Object.freeze({characterId,requestedRoadmap:expectedRoadmap??roadmap,expectedLevel,rosterConfirmed:true})
@@ -367,24 +395,24 @@ export function observeOrdinary(receipt,{Reader,opcode,parseWorld}) {
   }})
 }
 
-async function submit({username,name,ticket},{exchange,GamePeer,authenticate,opcode,Reader},choice,current,signal) {
+async function submit({username,name,ticket},{exchange,GamePeer,authenticate,opcode,Reader},choice,current,signal,select) {
   let packet,login
   if(!current())return blocked('permission')
   if (!valid(ticket))return blocked('expired')
   try {
-    need(/^qa[0-9a-z]{13}$/.test(username))
+    need(select ? typeof username==='string'&&/^[A-Za-z0-9_-]{1,15}$/.test(username) : /^qa[0-9a-z]{13}$/.test(username))
     packet=request(ticket,name,opcode,choice)
   } catch {return blocked('unsupported')}
   try {
-    login=await exchange(target,{username},{selection:'empty',signal})
-    if(login.characters.length){login.token?.fill(0);return blocked('account-not-empty')}
+    login=await exchange(target,{username},{selection:select??'empty',signal})
+    if(!select&&login.characters.length){login.token?.fill(0);return blocked('account-not-empty')}
     if(![44463,44464].includes(login.gamePort)||!login.token?.length||!login.station){
       login.token?.fill(0)
       return blocked('authentication')
     }
   } catch(e) {
     const code=e?.code
-    if(['account-not-empty','account-mismatch','galaxy'].includes(code))return blocked(code)
+    if(['account-full','account-not-empty','account-mismatch','galaxy'].includes(code))return blocked(code)
     if(['EPERM','EACCES','ERR_ACCESS_DENIED','denied'].includes(code))return blocked('login-denied')
     if(['ECONNREFUSED','ENETUNREACH','EHOSTUNREACH','offline'].includes(code))return blocked('login-offline')
     const known=['invalid','version','rejected','closed','incomplete','protocol','cancelled']
@@ -468,15 +496,18 @@ async function submit({username,name,ticket},{exchange,GamePeer,authenticate,opc
     if(ack.status)return ack
     if(!valid(ticket)||!current())return uncertain('timeout')
     const next=await exchange(target,{username},{selection:'confirm',signal})
-    const actor=next.characters[0]
+    const actor=next.characters.find(c=>c.id===ack.id)
+    const prior=select?rosterKey(login.characters,login.galaxy):undefined
+    if(select&&(login.characters.some(c=>c.id===ack.id)||
+      rosterKey(next.characters.filter(c=>c.id!==ack.id),next.galaxy)!==prior))return uncertain('roster')
     const body=choice?.body??human
     if(!valid(ticket)||!current()||next.station!==login.station||next.galaxy!==login.galaxy||
-        next.characters.length!==1||actor.id!==ack.id||actor.galaxyId!==next.galaxy||
+        next.characters.length!==login.characters.length+1||!actor||actor.id!==ack.id||actor.galaxyId!==next.galaxy||
         actor.name!==name||actor.type!=='Normal'||(!choice&&actor.species!=='Human')||
         ![opcode(body),opcode(body.replace('/player/', '/player/shared_'))].includes(actor.template))
       return uncertain('roster')
     return {status:'created',verified:true,characterId:actor.id,created_ms:ack.at,
-      ...(choice?{station:login.station,galaxy:login.galaxy}:{})}
+      ...(choice?{prior,station:login.station,galaxy:login.galaxy}:{})}
   } catch {return fail('roster')}
   finally {login.token.fill(0)}
 }

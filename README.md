@@ -1554,7 +1554,7 @@ Check exclusive account or character reservation, role, expiry and the
 exact operation in that callback. Never derive authorization from the draft.
 
 * `create` accepts username, name, role, expires and settings for
-  `createOrdinary`. It requires a reserved empty ordinary account.
+  `createOrdinary`. It defaults to a reserved empty ordinary account.
   On confirmed creation use `takeEnrollment(receipt, authorization.current)`
   once and `bindWorld` with a fresh approved login snapshot.
 * `modify` accepts profile, role, expires and optional previous and transition
@@ -1583,3 +1583,21 @@ Rank names are observed learned skills. Available points are calculated
 from the matching level table and learned ranks, never an independent
 server counter. A missing modifier has no numeric delta. Changes alone
 cannot establish their cause. Reading sends no commands.
+
+
+### Add to an assigned ordinary account
+
+For a populated account, set `roster: 'append'` on both the create
+request and the matching local host selection in `beginCharacter`.
+Keep the existing exclusive account reservation through confirmation.
+The local `current` callback receives the selected username, then the
+station, galaxy and frozen `existing` ID list before creation. This is a
+local ownership and concurrency check. No Studio login, signer or prompt
+is involved. Ordinary game login and creation permissions still apply.
+
+Creation checks advertised roster capacity and requires a new ID from
+the server. The original roster must match by ID, name, template, galaxy
+and type on confirmation and again at World handoff. Use the exact
+in-process binding from `takeEnrollment`. A changed roster after submission
+is uncertain. Do not repeat or switch accounts. The ordinary route keeps
+the existing ten-letter character name format and 15-byte account limit.
