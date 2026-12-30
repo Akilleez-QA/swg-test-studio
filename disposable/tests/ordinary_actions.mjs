@@ -559,3 +559,50 @@ test('explicit no-target packup preserves owner timers and exact queue fields in
     {actor,kind:'commandTimer',sequence:0,crc:0,flags:4,values,matched:false}])
   assert.equal(sent.length,1)
 })
+
+test('owner attributes require a current item lifetime, owner reply and raw revision',async()=>{
+  let sessionId='first'
+  const current=()=>({actor,scene,session:sessionId,current:true,ordinary:true,connected:true,inventory:'201'})
+  const {api,sent,event}=session({current})
+  seen(event,'201',actor)
+  seen(event,'202','201')
+  seen(event,'203','204')
+  assert.throws(()=>api.requestItemAttributes('203'))
+  assert.equal(api.readServerTime(),null)
+  api.raw(cat(header('ServerTimeMessage',2),net(1234)))
+  const ack=(seq,who=actor,result=0)=>api.raw(cat(header('ObjControllerMessage',5),
+    u(11),u(279),net(who),u(0),u(seq),u(0),u(result),u(0)))
+  const answer=(rev,id=202)=>api.raw(cat(header('AttributeListMessage',5),net(id),str(''),
+    u(1),str('storyteller_time_remaining'),wide('5 min'),u(rev)))
+  const first=api.requestItemAttributes('202')
+  assert.deepEqual(sent[0],client.attributeRequest(actor,'202',1))
+  answer(10,203)
+  ack(1,203)
+  answer(7)
+  ack(1)
+  const r=await first
+  assert.equal(r.item.parent,'201')
+  assert.deepEqual(r.sample,{staticName:null,rows:[['storyteller_time_remaining','5 min']],
+    revision:7,serverTime:{seconds:'1234',epoch:null,source:'ServerTimeMessage'}})
+  const stale=api.requestItemAttributes('202')
+  ack(2)
+  answer(6)
+  assert.equal((await stale).status,'older-revision')
+  const changed=api.requestItemAttributes('202')
+  answer(8)
+  event({type:'details',id:'202',fields:{count:2}})
+  ack(3)
+  assert.equal((await changed).status,'changed')
+  const gone=api.requestItemAttributes('202')
+  event({type:'object',present:false,id:'202'})
+  seen(event,'202','201')
+  ack(4)
+  assert.equal((await gone).status,'disappeared')
+  const next=api.requestItemAttributes('202')
+  ack(5,actor,1)
+  const refusal=await next
+  assert.equal(refusal.status,'rejected')
+  assert.notEqual(refusal.item.lifetime,r.item.lifetime)
+  sessionId='other'
+  assert.throws(()=>api.requestItemAttributes('202'))
+})

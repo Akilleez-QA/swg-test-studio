@@ -83,4 +83,67 @@ const aborted=fixture()
 const pending=aborted.api.activate(entry.commandName,'self')
 aborted.owner.abort()
 await assert.rejects(pending)
+
+const melee={...entry,commandName:'meleeHit',scriptHook:'meleeHit',characterAbility:'',
+  targetType:'required',target:'enemy',validWeapon:'MELEE',invalidWeapon:'',
+  addToCombatQueue:1,commandCategory:'commandClicky',cooldownGroup:'defaultattack',toolbarOnly:1}
+for(const change of [{commandName:'other'},{fromServerOnly:1},{disabled:1},{godLevel:1},
+    {target:'friend'},{validWeapon:'ALL'},{characterAbility:'missing'}]){
+  const x=fixture({...melee,...change})
+  assert.throws(()=>x.api.basicAttack(change.commandName??'meleeHit','77'))
+  assert.equal(x.sent.length,0)
+  x.api.close()
+}
+for(const commandName of ['saberHit','rangedShotpistol','rangedShotrifle','rangedShotlightRifle']){
+  const saber=commandName==='saberHit'
+  const row={...melee,commandName,scriptHook:saber?'saberHit':'rangedShot',
+    targetType:saber?'optional':'required',validWeapon:saber?'ALL_LIGHTSABERS':'ALL',invalidWeapon:saber?'':'HEAVY'}
+  assert.equal(abilityCatalog([row])(commandName).basic,true)
+}
+const attack=fixture(melee)
+assert.throws(()=>attack.api.learned('meleeHit'))
+assert.throws(()=>attack.api.activate('meleeHit','77'))
+assert.throws(()=>attack.api.basicAttack('meleeHit',actor))
+const removal=attack.api.basicAttack('meleeHit','77')
+assert.equal(attack.sent[0].readBigInt64LE(34),77n)
+const hit=event(204,u(17),id(actor),id(99),Buffer.alloc(3),u(opcode('meleehit')),tag(0),
+  w(2),id(88),Buffer.alloc(4),w(5),id(77),Buffer.alloc(4),w(27))
+hit.writeUInt32LE(27,6)
+attack.api.raw(hit)
+attack.api.raw(ack(9))
+assert.equal((await removal).result,0)
+const ref=(a,b)=>cat(text(a),zero,text(b))
+attack.api.raw(event(308,tag(0),id(actor),Buffer.alloc(12),id(77),Buffer.alloc(12),id(99),
+  ref('combat','sample'),tag(1),pair,u(33),u(2),u(7),u(8),zero,zero,zero,u(27),u(1),
+  tag(0),tag(0),zero,tag(0),zero,tag(0),zero,tag(0),tag(0),tag(1),u(4)))
+const data=attack.api.read()
+assert.equal(data.ability.grantCount,null)
+assert.equal(data.observations[0].damageAmount,27)
+assert.equal(data.observations[0].commandNameMatches,true)
+const spam=data.observations.at(-1)
+assert.equal(spam.selectedPair,true)
+assert.equal(spam.damage.damageType,2)
+assert.equal(spam.damage.elementalDamageType,8)
+assert.equal(spam.damage.finalDamage,27)
+assert.equal(spam.proc,true)
+assert.deepEqual(spam.attack,{table:'combat',key:'sample'})
+attack.api.close()
+
+const dots=fixture(melee)
+const queued=dots.api.basicAttack('meleeHit','77')
+const spamBody=bytes=>event(308,tag(2),id(actor),Buffer.alloc(12),id(77),Buffer.alloc(12),
+  u(bytes.length/2),bytes,tag(0),tag(0))
+dots.api.raw(cat(spamBody(Buffer.from('@proc/example:trigger','utf16le')),tag(1),u(3)))
+const noParticipant=cat(pair,ref('',''),zero)
+const body=cat(tag(1),u(0xffffffff),ref('dot_message','fire_dmg_atkr'),
+  noParticipant,noParticipant,noParticipant,u(17),f(0),tag(0))
+const pad=body.length%2
+dots.api.raw(cat(spamBody(cat(w(pad),body,Buffer.alloc(pad))),tag(0),u(4)))
+dots.api.raw(ack(9))
+await queued
+const reports=dots.api.read().observations
+assert.equal(reports[0].procMessage.key,'trigger')
+assert.equal(reports[1].tick.message.key,'fire_dmg_atkr')
+assert.equal(reports[1].tick.integer,17)
+dots.api.close()
 console.log('Ordinary ability checks passed')

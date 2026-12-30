@@ -104,10 +104,10 @@ export async function load(library,{ordinaryWorld=false}={}) {
     }
   })
   try{
-    const [{exchange},{GamePeer},{authenticate,parseWorld,movement,menuRequest,pageResponse},{opcode,Reader,LoginSnapshot},{buildPage,pageValues},{ItemTemplates}]=await Promise.all(
-      ['exchange','game-peer','world-messages','login','sui','inventory'].map(f=>import(new URL('lib/'+f+'.js'+tag,base))))
+    const [{exchange},{GamePeer},{authenticate,parseWorld,movement,menuRequest,pageResponse,attributeRequest},{opcode,Reader,LoginSnapshot},{buildPage,pageValues},{ItemTemplates},{readPool,mergePool}]=await Promise.all(
+      ['exchange','game-peer','world-messages','login','sui','inventory','status'].map(f=>import(new URL('lib/'+f+'.js'+tag,base))))
     need(typeof LoginSnapshot.prototype.enrollment==='function')
-    const client={exchange,GamePeer,authenticate,movement,opcode,Reader,LoginSnapshot,parseWorld,menuRequest,pageResponse,buildPage,pageValues,ItemTemplates}
+    const client={exchange,GamePeer,authenticate,movement,opcode,Reader,LoginSnapshot,parseWorld,menuRequest,pageResponse,buildPage,pageValues,ItemTemplates,attributeRequest,readPool,mergePool}
     if(ordinaryWorld)client.World=(await import(new URL('lib/world.js'+tag,base))).World
     return client
   }finally{hooks.deregister()}

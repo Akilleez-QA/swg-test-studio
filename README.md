@@ -2002,3 +2002,56 @@ zero sequence and CRC have matched false. The receiver continues observing
 after the queue reply until the session ends or another explicit packup
 supersedes the selection. Neither timers nor queue replies establish a
 change to a structure. There is no automatic follow-up.
+
+### Reading owner item attributes
+
+On the original ordinary receiver, call `await actions.requestItemAttributes(id)`
+for one currently owned object. Supply the current inventory ID and stable,
+unique World session in `current()`. Keep only one reader for that item,
+including any stock inspection UI. The host authorizes requestItemAttributes
+with actor, sequence and item. The implementation uses the pinned client's
+getAttributesBatch refresh. An observed result requires a new object-specific
+attribute packet and a successful owner queue reply. The packet has no
+request sequence, so an unsolicited same-item update cannot be distinguished
+from a solicited reply. A repeated revision is possible for a fresh read.
+
+The result includes the original template, available asset path, lifetime,
+parent, arrangement, observed quantity and prior revision in item. The sample
+contains raw ordered rows, revision, staticName and the latest serverTime
+sample. Instance replies normally leave staticName null. A static definition
+reply alone cannot establish an item's identity. Keep time fields such as
+`storyteller_time_remaining` in their original representation.
+`actions.readServerTime()` returns the latest actual game seconds as a decimal
+string and starting epoch when supplied. It does not extrapolate to the
+item's expiry. Missing measurements remain null.
+
+A change, disappearance, ambiguous update, older revision or rejection
+does not return usable attribute rows. Continue observing inventory events
+for parent and stack changes. SceneDestroyObject means removal from the
+receiver. It gives no proof of a merge or permanent destruction.
+
+### Targeted basic attacks
+
+Use the same ordinaryAbility host and receiver described above. For one
+explicit target call `await ability.basicAttack(commandName, targetId)`.
+Provide effective command rows with commandCategory, scriptHook, target,
+validWeapon, invalidWeapon, addToCombatQueue and cooldownGroup alongside
+the ordinary permission fields. Only matching player meleeHit, saberHit
+and pistol, rifle and light rifle rangedShot variants support an empty
+characterAbility. Base rangedShot still requires its live grant. A complete
+ordinary owner command map, host approval of the selected target and stock
+game checks remain required. No skills or procs are granted.
+
+Impact events report the selected defender, action ID, action name CRC,
+defense and reported damage amount. Combat events include selectedPair,
+raw damage fields and types when present, attack string ID, proc flag,
+explicit procMessage and supported damage-over-time tick prose. Flytext
+and prose retain emitter and dot flag. Queue sequences do not travel on
+these observations or Action pool changes. Name and target matches alone
+cannot establish which activation caused an effect.
+
+For existing owner progression readback use `actions.readCharacter(observation,
+options)` with the bound World observer and matching profession catalog.
+Inspect level, profession, roadmap, the expertise root in skills, ranks
+and learned. Free points are derived from matching level and rank tables.
+Missing skills or unmatched data cannot establish a balance.

@@ -1,4 +1,5 @@
 // One authorized ordinary World. No timer can turn a queued command into evidence.
+import {ownerAttributes} from './owner_attributes.mjs'
 import {peerViews} from './ordinary_peers.mjs'
 import {containerNotice} from './transfer_notice.mjs'
 import {interactions} from './ordinary_interactions.mjs'
@@ -262,6 +263,7 @@ export function ordinaryActions({peer,client,current,authorize,signal,catalog,it
     const choices=itemInfo?.(row.id,row.template)?.arrangements??templates?.get(pathFor(row))?.arrangements
     return Array.isArray(choices)?structuredClone(choices):null
   }
+  const attributes=ownerAttributes({actor,client,guard,objects,owned,valid,pathFor,sequence,send,complete})
   const observers=peerViews({actor,peers,objects,onPeer,guard,valid,arrangements,pathFor})
   function readInventory(){
     guard()
@@ -465,6 +467,7 @@ export function ordinaryActions({peer,client,current,authorize,signal,catalog,it
         [client.opcode('BaselinesMessage'),client.opcode('DeltasMessage')].includes(packet.readUInt32LE(2))
       const itemId=itemPacket?String(packet.readBigInt64LE(6)):event?.id
       const oldParent=objects.get(itemId)?.parent
+      attributes.clock(packet,event)
       fields.raw(packet)
       if(event?.id===actor){
         if(['parent','motion','transform'].includes(event.type)&&event.parent!==undefined){
@@ -585,7 +588,8 @@ export function ordinaryActions({peer,client,current,authorize,signal,catalog,it
       JSON.stringify(position())===JSON.stringify(original),'No matched rendered frame')
     return frame
   }
-  return Object.freeze({...extra.api,readPeer:observers.readPeer,raw,close,readItem,readInventory,readEquipment,readLocation,transfer:(item,dest,slot)=>transfer(item,dest,slot),transferObserved,readWaypoints,readWaypointProgress,
+  return Object.freeze({...extra.api,requestItemAttributes:attributes.requestItemAttributes,
+    readServerTime:attributes.readServerTime,readPeer:observers.readPeer,raw,close,readItem,readInventory,readEquipment,readLocation,transfer:(item,dest,slot)=>transfer(item,dest,slot),transferObserved,readWaypoints,readWaypointProgress,
     createWaypoint:input=>waypoint('createWaypoint','0',input),
     deleteWaypoint:id=>waypoint('deleteWaypoint',id),equip:(item,slot)=>transfer(item,actor,slot),
     readCharacter,expertise,purchase,position,view,walk(point,speed){
