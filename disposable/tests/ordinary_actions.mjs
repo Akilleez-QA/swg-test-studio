@@ -1456,3 +1456,22 @@ test('stock incubator binds four local selections, owner purity, session and one
     assert.throws(()=>api.cancelIncubator(order))
   }
 })
+
+test('Bio-Link ownership refusal requires the actual native target for attribution',async()=>{
+  for(const target of [0,204,205]){
+    const {api,event}=session()
+    seen(event,'201',actor)
+    seen(event,'204','201')
+    event({type:'details',id:'204',fields:{count:1}})
+    const p=api.equipObserved('204',1,{exclusive:true})
+    const role=id=>cat(net(id),str(''),u(0),str(''),wide(''))
+    const b=cat(Buffer.of(1),u(0xffffffff),str('container_error_message'),u(0),
+      str(target?'container31_prose':'container31'),role(actor),role(target),role(0),Buffer.alloc(9))
+    const bytes=cat(u(b.length%2,2),b,Buffer.alloc(b.length%2))
+    api.raw(cat(header('ChatSystemMessage',4),Buffer.of(0),wide(''),u(bytes.length/2),bytes))
+    event({type:'result',sequence:1,result:0})
+    const result=await p
+    assert.equal(result.status,target===204?'refusal-observed':'ambiguous')
+    assert.equal(result.notice.target,String(target))
+  }
+})

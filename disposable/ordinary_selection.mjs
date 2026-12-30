@@ -146,6 +146,8 @@ export function selections({actor,client,guard,submit,readObject,readQuest,onObs
       return {key,target,other,itemMatched:false}
     if(['spam:armor_no_cert','spam:weapon_no_cert'].includes(key))
       return {key,target,other,itemMatched:target===item}
+    if(['container_error_message:container31','container_error_message:container31_prose'].includes(key))
+      return {key,target,other,itemMatched:roles.actor.id===actor&&target===item&&other==='0'}
     if(/^container_error_message:container(?!00)\d\d(_prose)?$/.test(key))
       return {key,target,other,itemMatched:roles.actor.id===actor&&key.endsWith('32_prose')&&other===item}
   }
