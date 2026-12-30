@@ -1601,3 +1601,29 @@ and type on confirmation and again at World handoff. Use the exact
 in-process binding from `takeEnrollment`. A changed roster after submission
 is uncertain. Do not repeat or switch accounts. The ordinary route keeps
 the existing ten-letter character name format and 15-byte account limit.
+
+### Ordinary Character Builder level control
+
+No Studio authentication, signature or helper installation is needed on
+this path. The host keeps the local tester selection and reservation current.
+Ordinary game login, roster checks and game permissions still apply.
+
+Use `builderLevel` from `disposable/builder_level.mjs` only at an accessible
+stock Character Builder with builder and skills enabled. **The stock game
+resets and reallocates expertise on Set Level** and can revoke skills when
+lowering level. Select this operation only when those changes are intended.
+The ordinary game denies Select Roadmap to non-administrators. Use the
+profession choice at creation for a new character.
+
+Pass `{observation,current,dialogues,terminal,menu,level,catalog,signal}`.
+Use the current ordinary World observation, its Dialogues instance and
+the live Interactions menu for this exact terminal ID and lifetime.
+The local current callback returns connected, ordinary, current, actor and
+the observed terminal with id, life, template path and range in meters.
+Supply the matching character catalog. The function consumes the real Use
+entry. Route only the next three corresponding Dialogues window events to
+`flow.advance(window)` in order, stopping on refusal, cancellation, loss of
+contact or interleaved UI. The UI must offer Skills, Set Level and the
+level input. After submission call `flow.read()` on World updates.
+Only `observed` reports a matching live level. Confirm persistence on
+reconnect and recheck expertise. No terminal location or access is assumed.
