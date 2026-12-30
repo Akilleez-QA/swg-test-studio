@@ -42,7 +42,8 @@ export function freshSnapshot(source) {
   clear() { this.#token?.fill(0); }`)
 }
 
-export async function load(library) {
+export async function load(library,{ordinaryWorld=false}={}) {
+  need(typeof ordinaryWorld==='boolean')
   const base=pathToFileURL(library+'/')
   const hashes=JSON.parse(readFileSync(new URL('swg_test_studio/parity_modules.json',import.meta.url)))
   const files=new Map()
@@ -50,6 +51,11 @@ export async function load(library) {
     const url=new URL(path,base), bytes=readFileSync(url)
     need(hash(bytes)===h)
     let source=bytes.toString('utf8')
+    if(ordinaryWorld&&path==='lib/world.js'){
+      const {ordinaryWorldSource}=await import('../swg_test_studio/ordinary_world.mjs')
+      const {install1596}=await import('../swg_test_studio/sync1596.mjs')
+      source=install1596(ordinaryWorldSource(source))
+    }
     if(path==='lib/login.js')source=freshSnapshot(source)
     if(path==='lib/exchange.js'){
       // Preserve local OS denial separately from a server rejection. Retain
@@ -63,7 +69,7 @@ export async function load(library) {
     files.set(url.href,source)
   }
   // Keep the enrollment adapter out of the stock World module cache.
-  const tag='?studio-enrollment'
+  const tag=ordinaryWorld?'?studio-ordinary-world':'?studio-enrollment'
   const hooks=registerHooks({
     resolve(specifier,ctx,next){
       const resolved=next(specifier,ctx)
@@ -84,7 +90,9 @@ export async function load(library) {
     const [{exchange},{GamePeer},{authenticate,parseWorld,movement},{opcode,Reader,LoginSnapshot}]=await Promise.all(
       ['exchange','game-peer','world-messages','login'].map(f=>import(new URL('lib/'+f+'.js'+tag,base))))
     need(typeof LoginSnapshot.prototype.enrollment==='function')
-    return {exchange,GamePeer,authenticate,movement,opcode,Reader,LoginSnapshot,parseWorld}
+    const client={exchange,GamePeer,authenticate,movement,opcode,Reader,LoginSnapshot,parseWorld}
+    if(ordinaryWorld)client.World=(await import(new URL('lib/world.js'+tag,base))).World
+    return client
   }finally{hooks.deregister()}
 
 }

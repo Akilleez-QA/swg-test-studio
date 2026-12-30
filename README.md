@@ -1627,3 +1627,26 @@ contact or interleaved UI. The UI must offer Skills, Set Level and the
 level input. After submission call `flow.read()` on World updates.
 Only `observed` reports a matching live level. Confirm persistence on
 reconnect and recheck expertise. No terminal location or access is assumed.
+
+### Event-driven ordinary Studio World
+
+Use `const client = await load(library, {ordinaryWorld: true})` from
+`disposable/fresh_create.mjs` for the entire session, including login.
+Construct `new client.World(handoff, emit, end, assets)` and use the same
+`start(target, Peer)`, `action({kind:'leave'})` and explicit `close()`.
+The optional World removes the startup and leaving deadlines only. Scene
+baselines, server readiness, transport behavior, game permissions and
+ordinary cancellation still apply. Existing source loaders can instead call
+`ordinaryWorldSource(source)` from `swg_test_studio/ordinary_world.mjs`
+on the pinned original World before applying `install1596` and their hooks.
+Use one integration path. Neither modifies the installed web client.
+
+`world.lifecycle()` returns a frozen snapshot. `end(reason, snapshot)`
+preserves the original close code and final phase. Logout starts as
+`notRequested`. A submitted request stays `pending` even after a zero
+command result or loss of transport. A correlated nonzero logout result
+reports `refused`. Only a server LogoutMessage after the request yields
+`confirmed`. An unrelated LogoutMessage is `unsolicited`. The optional
+`sitResult` and `logoutResult` carry sequence, numerical result and available
+detail. Refusal does not force a disconnect or a retry. If the game stays
+silent, the host can explicitly cancel and retain the pending state.
