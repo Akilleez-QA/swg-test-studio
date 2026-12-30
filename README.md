@@ -1610,8 +1610,11 @@ Ordinary game login, roster checks and game permissions still apply.
 
 Use `builderLevel` from `disposable/builder_level.mjs` only at an accessible
 stock Character Builder with builder and skills enabled. **The stock game
-resets and reallocates expertise on Set Level** and can revoke skills when
-lowering level. Select this operation only when those changes are intended.
+resets expertise on Set Level** and can revoke skills when lowering level.
+Above level 9 the stock script grants the expertise root and opens the
+introduction. It purchases no ranks. Check the actual level, skills and
+learned ranks with `actions.readCharacter` before selecting any purchases.
+Select Set Level only when those changes are intended.
 The ordinary game denies Select Roadmap to non-administrators. Use the
 profession choice at creation for a new character.
 
