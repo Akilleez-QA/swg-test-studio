@@ -259,6 +259,26 @@ export function interactions({actor,client,assets,itemInfo,noTradeTable,staticId
       lock=null
     })
   }
+  function acknowledgeLockAccessors({item,lifetime,sequence,page,order},row){
+    const prior=lock
+    function current(){
+      const offer=readLockPage()
+      check(lock===prior&&offer?.kind==='lockAccessors'&&offer.item===item&&
+        offer.lifetime===lifetime&&offer.sequence===sequence&&offer.page===page&&
+        offer.order===order&&Number.isInteger(row)&&row>=0&&row<offer.rows.length)
+      return offer
+    }
+    const offer=current()
+    const result=submit({kind:'acknowledgeLockAccessors',actor,item,lifetime,sequence,page,order,
+      row,label:offer.rows[row]},pages.listAnswer(page,offer.event,row),current)
+    // A synchronous inbound close may already have retired this interaction.
+    if(lock===prior){
+      current()
+      pages.consume(page,order)
+      lock=null
+    }
+    return result
+  }
   function openPrivateContainer(item,lifetime){
     const owner=privateBox(item,lifetime,false),session=guard().session,n=sequence()
     check(n<=2147483647)
@@ -764,7 +784,7 @@ export function interactions({actor,client,assets,itemInfo,noTradeTable,staticId
     lockAddPlayer:(...a)=>lockMenu('lockAddPlayer',...a),
     lockRemovePlayer:(...a)=>lockMenu('lockRemovePlayer',...a),
     lockAccessors:(...a)=>lockMenu('lockAccessors',...a),
-    readLockPage,submitLockName,openPrivateContainer,
+    readLockPage,submitLockName,acknowledgeLockAccessors,openPrivateContainer,
     gcwscore:(...a)=>noTarget('gcwscore',...a),
     gcwSkirmishCityHelp:(...a)=>noTarget('gcwSkirmishCityHelp',...a),
     remoteCityHousePackup,vendorMenu,registerVendor,vendorCategories,selectVendorCategory,planetMap,

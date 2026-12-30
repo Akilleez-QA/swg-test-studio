@@ -2814,3 +2814,10 @@ final string ID, prose and response. Keep each revision, including empty
 choice lists. These observations do not create interaction tokens or
 send replies. The current stock conversation window supplies its own
 response token and localized labels.
+
+After reading a current lockAccessors list, call
+`acknowledgeLockAccessors(offer, row)` with that readLockPage result
+and an explicit zero-based row. Studio requests separate authorization
+for the matching OK response. Submission retires that page and allows
+a fresh menu request. A real inbound close also retires the interaction.
+Neither event establishes a change to any permission.

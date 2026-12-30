@@ -1959,7 +1959,7 @@ test('owner lock children and fresh subscribed pages are separately authorized',
       [117,'view_access_list','lockAccessors']]){
     let owner=actor,lifetime
     const {api,sent,event}=session({itemInfo:()=>({container:true,privateContainer:true,lockOwner:owner,lifetime}),
-      authorize:r=>r.kind!=='submitLockName'||r.name==='Example'})
+      authorize:r=>r.kind==='acknowledgeLockAccessors'?r.row===1:r.kind!=='submitLockName'||r.name==='Example'})
     seen(event,'202','0')
     lifetime=api.readObject('202').lifetime
     const menu=api.objectMenu('202'),n=sent.at(-1).at(-1)
@@ -1984,7 +1984,34 @@ test('owner lock children and fresh subscribed pages are separately authorized',
     event({type:'pageClose',page:22})
     sendPage(list?'onLockAccessList':action)
     const offer=api.readLockPage()
-    if(list)assert.deepEqual(offer.rows,rows)
+    if(list){
+      assert.deepEqual(offer.rows,rows)
+      const ack=api.acknowledgeLockAccessors
+      for(const patch of [{sequence:n+1},{page:21},{order:offer.order-1},{lifetime:lifetime+1},{item:'203'}])
+        assert.throws(()=>ack({...offer,...patch},1))
+      owner='303'
+      assert.throws(()=>ack(offer,1))
+      owner=actor
+      assert.throws(()=>ack(offer,0))
+      assert.throws(()=>ack(offer,2))
+      assert.deepEqual(api.readLockPage(),offer)
+      ack(offer,1)
+      assert.deepEqual(sent.at(-1),client.pageResponse(22,0,['1',base+'_title']))
+      assert.equal(api.readLockPage(),null)
+      assert.throws(()=>ack(offer,1))
+      const again=api.objectMenu('202'),sequence=sent.at(-1).at(-1)
+      event({type:'menu',id:'202',sequence,entries:[
+        {item:1,parent:0,type:111,flags:1,label:'@spam:sid_lock_menu'},
+        {item:2,parent:1,type,flags:3,label:'@spam:sid_menu_lock_'+key}]})
+      await again
+      api.lockAccessors('202',sequence,2,lifetime)
+      sendPage('onLockAccessList')
+      assert.throws(()=>ack(offer,1))
+      const fresh=api.readLockPage()
+      event({type:'pageClose',page:22})
+      assert.throws(()=>ack(fresh,1))
+      assert.equal(api.readLockPage(),null)
+    }
     else{
       assert.throws(()=>api.submitLockName(22,offer.order,'Example Last'))
       assert.throws(()=>api.submitLockName(22,offer.order,'Another'))
