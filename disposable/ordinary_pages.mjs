@@ -95,6 +95,33 @@ export function ordinaryPages({actor,client,guard,submit,onPrompt,onDelivery,onG
       pages.delete(page)
     })
   }
+  function bioLink(item){
+    const [page]=pages.values()
+    if(pages.size!==1||!page.state)return null
+    const {view,object,range,commands,template,update}=page.data
+    if(!Number.isInteger(page.data.page)||page.data.page<=0||commands?.length!==8||update||template!=='Script.messageBox'||view.disabled||view.layout!=='message'||
+      view.prompt!=='@sui:bio_link_item_prompt'||view.title!=='@sui:bio_link_item_title'||
+      !((object===item&&range===16)||(object==='0'&&range===0))||
+      view.buttons.length!==2||!commands?.slice(0,2).every((c,i)=>c.code===5&&
+        c.narrow.length===3&&c.narrow[0]===''&&c.narrow[1]===String.fromCharCode(9+i)&&
+        c.narrow[2]==='handleEquipBioLinkSui'&&!c.wide.length))return null
+    for(const [i,b] of view.buttons.entries()){
+      if(b.disabled||b.role!==(i?'cancel':'ok')||b.label!==(i?'@no':'@yes'))return null
+      const r=client.pageValues(page.state,{event:b.event})
+      if(r.index!==i||!r.close||r.values.length)return null
+    }
+    return structuredClone(page.data)
+  }
+  function answerLink(offer,yes,recheck){
+    const {page,item,order}=offer
+    check(bioLink(item)?.order===order)
+    return submit({...offer,kind:yes?'acceptBioLink':'declineBioLink',actor},
+      client.pageResponse(page,yes?0:1,[]),()=>{
+        check(bioLink(item)?.order===order)
+        recheck()
+        pages.delete(page)
+      })
+  }
   function guildPage(kind,page,revision,value,readGuild){
     guard()
     const original=pages.get(page),state=original?.state,view=state?.view
@@ -142,5 +169,5 @@ export function ordinaryPages({actor,client,guard,submit,onPrompt,onDelivery,onG
     return page?.data.order===order&&page.state?.subscriptions[event]?.props.some(
       prop=>prop==='txtinput.localtext'||prop==='txtinput.text')
   }
-  return {before,guildPage,observe,acceptsText,answerItem,order:()=>order,api:{readPrompts,downloadWaypoint}}
+  return {before,bioLink,answerLink,guildPage,observe,acceptsText,answerItem,order:()=>order,api:{readPrompts,downloadWaypoint}}
 }

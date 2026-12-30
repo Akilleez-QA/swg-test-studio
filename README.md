@@ -2423,3 +2423,17 @@ personalProse roles.target.text.
 
 equipObserved includes notices in receiver order up to settlement.
 Prop skill and combat messages without an item link stay ambiguous.
+
+### Explicit ordinary Bio-Link
+
+Verify the owned item with requestItemAttributes and inspect its bio_link
+row. With exclusive page and input ownership, call
+`await requestBioLink(item,arrangement,{exclusive:true})`. This sends
+an ordinary equip request and can equip an already linked item. Only
+status offered permits a separate `acceptBioLink(item,page,order)` or
+`declineBioLink(item,page,order)` from offer. Preserve prompt for its
+raw commands. An unassociated stock page (object zero) requires the
+same exclusive transfer, matching receipt and single exact prompt.
+A stale or competing page invalidates the choice. No answer to further
+faction spending prompts is automatic. Compare actual Examine rows and
+containment again. A reported owner name alone does not identify an ID.

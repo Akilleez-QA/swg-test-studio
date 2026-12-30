@@ -1319,3 +1319,31 @@ test('unlinked prop notices stay ambiguous in original order',async()=>{
   assert.deepEqual(row.notices.map(x=>x.key),keys)
   assert.deepEqual(row.before,row.after)
 })
+
+test('exclusive Bio-Link equip binds a single fresh native prompt and separately authorized answer',async()=>{
+  for(const yes of [true,false]){
+    const {api,event,sent}=session()
+    seen(event,'201',actor)
+    seen(event,'204','201')
+    event({type:'details',id:'204',fields:{count:1}})
+    assert.throws(()=>api.requestBioLink('204',1))
+    const result=api.requestBioLink('204',1,{exclusive:true})
+    const prop=(name,k,v)=>({code:3,narrow:[name,k],wide:[v]})
+    event({type:'page',page:21,object:yes?'204':'0',range:yes?16:0,template:'Script.messageBox',update:false,
+      commands:[...[9,10].map(t=>({code:5,narrow:['',String.fromCharCode(t),'handleEquipBioLinkSui'],wide:[]})),
+      prop('Prompt.lblPrompt','Text','@sui:bio_link_item_prompt'),
+      prop('bg.caption.lblTitle','Text','@sui:bio_link_item_title'),
+      prop('btnRevert','Enabled','False'),prop('btnRevert','Visible','False'),
+      prop('btnCancel','Text','@no'),prop('btnOk','Text','@yes')]})
+    event({type:'result',sequence:1,result:0})
+    const {status,offer}=await result
+    assert.equal(status,'offered')
+    assert.equal(sent.length,1)
+    assert.throws(()=>api.acceptBioLink('205',21,offer.order))
+    assert.throws(()=>api.acceptBioLink('204',21,offer.order-1))
+    const action=yes?api.acceptBioLink:api.declineBioLink
+    action('204',21,offer.order)
+    assert.deepEqual(sent.at(-1),client.pageResponse(21,yes?0:1,[]))
+    assert.throws(()=>action('204',21,offer.order))
+  }
+})

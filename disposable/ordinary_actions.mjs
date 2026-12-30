@@ -395,6 +395,17 @@ export function ordinaryActions({peer,client,current,authorize,signal,catalog,it
     need(typeof exclusive==='boolean','Missing exclusivity')
     return transfer(item,actor,arrangement,{exclusive})
   }
+  let link
+  function answerLink(item,page,order,yes){
+    const old=link
+    function verify(){
+      need(old&&old===link&&old.offer.item===item&&old.offer.page===page&&old.offer.order===order&&
+        guard().session===old.session&&!old.changed(),'Stale Bio-Link offer')
+      owned(item,guard().inventory)
+    }
+    verify()
+    return pages.answerLink(old.offer,yes,()=>{verify();link=null})
+  }
   function handState(){
     const hands={hold_l:[],hold_r:[],unknown:[]}
     for(const row of objects.values()){
@@ -428,6 +439,9 @@ export function ordinaryActions({peer,client,current,authorize,signal,catalog,it
       const dest=readItem(destination)
       need(arrangement===-1&&itemInfo(destination,dest.template)?.container===true,'Invalid destination')
     }
+    const linking=observation?.bioLink,session=guard().session
+    let prompt
+    if(linking)need(equip&&session&&observation.exclusive&&pages.api.readPrompts().length===0,'Exclusive Bio-Link action required')
     const seq=sequence()
     let accepted=false,placed=false,reply,notice,ambiguous=false,replySeen=false,displaced=false
     const snapshot=()=>({
@@ -442,9 +456,12 @@ export function ordinaryActions({peer,client,current,authorize,signal,catalog,it
     if(equip&&observation)need(before.lifetime,'Missing item lifetime')
     const changed=()=>JSON.stringify(snapshot())!==JSON.stringify(before)
     const evidence=()=>({actor,sequence:seq,reply,notice,...(equip?{notices}:{}),before,after:snapshot()})
-    const mode=observation?{observeRefusal:true,exclusive:observation.exclusive}:{}
+    const mode=observation?{observeRefusal:true,exclusive:observation.exclusive,...(linking?{bioLink:true}:{})}:{}
     return send({kind:equip?'equip':'transfer',actor,item,destination,arrangement,sequence:seq,...mode},
       transferPacket(actor,seq,item,destination,arrangement,kind,client.opcode),(event,_changes,_capacity,packet)=>{
+        if(linking&&(event?.type==='page'||event?.type==='pageClose')){
+          if(prompt||event.type==='pageClose'||!(prompt=pages.bioLink(item)))ambiguous=true
+        }
         if(observation){
           const incoming=equip?selected.equipmentNotice(packet,item):containerNotice(packet,client,actor)
           if(incoming){
@@ -481,6 +498,13 @@ export function ordinaryActions({peer,client,current,authorize,signal,catalog,it
           }else need(event.parent===destination&&event.arrangement===arrangement,'Unexpected placement')
           placed=true
         }
+        if(linking&&accepted&&(prompt||ambiguous)){
+          if(ambiguous||notice||placed||changed()||session!==guard().session||pages.bioLink(item)?.order!==prompt.order)
+            return complete({status:'ambiguous',...evidence()})
+          const offer={item,page:prompt.page,order:prompt.order,lifetime:before.lifetime,sequence:seq,arrangement}
+          link={session,offer,changed}
+          return complete({status:'offered',offer:{...offer},prompt,...evidence()})
+        }
         if(equip&&observation&&accepted&&(displaced||placed&&(notice||ambiguous)||readObject(item)?.lifetime!==before.lifetime||readItem(item)?.quantity!==row.quantity))
           return complete({status:'ambiguous',...evidence()})
         if(placed&&accepted){
@@ -496,7 +520,7 @@ export function ordinaryActions({peer,client,current,authorize,signal,catalog,it
           const status=observation.exclusive&&unchanged&&!ambiguous?'refusal-observed':'ambiguous'
           complete({status,unchanged,...evidence()})
         }
-      },observation?()=>need(!changed(),'Transfer selection changed'):undefined)
+      },observation?()=>need(!changed()&&(!linking||guard().session===session&&!pages.api.readPrompts().length),'Transfer selection changed'):undefined)
   }
   const samples=new WeakMap()
   function readCharacter(observation,options,previous){
@@ -620,6 +644,8 @@ export function ordinaryActions({peer,client,current,authorize,signal,catalog,it
       locate(event)
       observers.observe(event,scene,oldParent)
       pages.observe(event)
+      if(link&&(event?.type==='page'||event?.type==='pageClose'||event?.id===link.offer.item&&
+        ['parent','object'].includes(event.type)))link=null
       survey.observe(packet,event,pages.order())
       replicated.observe(packet,event)
       mail.observe(packet,pages.order())
@@ -715,6 +741,9 @@ export function ordinaryActions({peer,client,current,authorize,signal,catalog,it
     return frame
   }
   return Object.freeze({...extra.api,...replicated.api,...work.api,selectMail:mail.selectMail,readBuffs:buffs.readBuffs,readProgress,readTemplate,readQuestFlags:questId=>{guard();return waypoints.flags(questId)},...seller,...survey.api,...selected.api,...pages.api,readObject,readQuest,readExperience,
+    requestBioLink:(item,arrangement,{exclusive}={})=>transfer(item,actor,arrangement,{bioLink:true,exclusive:exclusive===true}),
+    acceptBioLink:(item,page,order)=>answerLink(item,page,order,true),
+    declineBioLink:(item,page,order)=>answerLink(item,page,order,false),
     readPlayer(){guard();return waypoints.facts()},
     readCollection(slot){guard();need(slot,'Missing slot');return waypoints.facts(slot)},
     requestItemAttributes:attributes.requestItemAttributes,
