@@ -101,3 +101,45 @@ export function mapQuery(client,scene){
   }
   return {packet,response,planet}
 }
+
+// Pass the matching SharedObjectTemplate.h and advanced_search_attribute.tab
+// as decoded text. Categories are enum values. Only attribute names use CRC.
+export function vendorAttributes({opcode},header,table){
+  const ids=new Map(),groups=new Map()
+  let value,group
+  for(const line of header.split(/\r?\n/)){
+    if(!/^\s*GOT_/.test(line))continue
+    const m=/^\s*GOT_(\w+)\s*(?:=\s*(0x[0-9a-f]+|\d+))?\s*,/i.exec(line)
+    need(m)
+    value=m[2]?Number(m[2]):value+1
+    need(Number.isInteger(value)&&!ids.has(m[1]))
+    ids.set(m[1],value)
+  }
+  need(ids.get('none')===0)
+  const [fields,,...rows]=table.replace(/^\uFEFF/,'').split(/\r?\n/)
+  need(fields.startsWith('Game Object Type\tSearch Attribute Name\tSearch Attribute Data Type\t'))
+  for(const row of rows){
+    if(!row.trim())continue
+    const [name,raw='',type]=row.split('\t')
+    if(name){
+      const category=ids.get(name)
+      need(category>0)
+      if(!groups.has(category))groups.set(category,{category,name,own:[],exclude:new Set()})
+      group=groups.get(category)
+    }
+    need(group)
+    if(!raw)continue
+    if(raw==='no child inherit'){group.stop=true;continue}
+    if(raw.startsWith('exclude ')){group.exclude.add(raw.slice(8));continue}
+    const [key,...aliases]=raw.trim().split(/\s+/)
+    need(['int','float','string','enum'].includes(type)&&/^[!-~]+$/.test(key))
+    group.own.push({key,type,aliases,attributeCrc:opcode(key)})
+  }
+  need(groups.size>0)
+  return [...groups.values()].map(({name,category,own,exclude})=>{
+    const parent=(category&255)?groups.get(category&0xffffff00):null
+    const attributes=own.concat(parent&&!parent.stop?parent.own.filter(x=>!exclude.has(x.key)):[])
+    need(new Set(attributes.map(x=>x.attributeCrc)).size===attributes.length)
+    return {name,category,attributes:structuredClone(attributes)}
+  })
+}

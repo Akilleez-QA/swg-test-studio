@@ -710,3 +710,38 @@ test('actor PLAY experience and selected packed quest follow the original waypoi
   assert.equal(api.readQuest(55).value,null)
   assert.deepEqual(api.readWaypoints().rows,[])
 })
+
+test('direct fixed-credit sale and retrieval require the exact current row and receipt',async()=>{
+  const {api,event,sent}=session()
+  seen(event,'202')
+  const search=api.vendorInventory('202')
+  api.raw(cat(header('AuctionQueryHeadersResponseMessage',8),u(1),u(7),u(1),str(''),
+    u(1),wide('Object'),u(1),net(25),Buffer.of(0),u(11),u(30),u(10),u(0,2),net(23),u(0,2),net(0),
+    u(0,2),Buffer.alloc(16),u(2048),u(0),u(0,2),Buffer.of(0)))
+  const page=await search
+  page.rows[0].highBid=7
+  for(const args of [[1,'25',7,'credits'],[1,'25',10,'credits'],[1,'25',11,'tokens'],[2,'25',11,'credits']])
+    assert.throws(()=>api.purchaseListing('202',...args))
+  const buy=api.purchaseListing('202',1,'25',11,'credits')
+  assert.deepEqual(sent.at(-1),cat(header('BidAuctionMessage',4),net(25),u(11),u(11)))
+  api.raw(cat(header('BidAuctionResponseMessage',3),net(26),u(0)))
+  api.raw(cat(header('BidAuctionResponseMessage',3),net(25),u(0)))
+  const receipt=await buy
+  assert.equal(receipt.price,11)
+  assert.throws(()=>api.retrieveListing({...receipt}))
+  const retrieve=api.retrieveListing(receipt)
+  assert.deepEqual(sent.at(-1),cat(header('RetrieveAuctionItemMessage',3),net(25),net(202)))
+  api.raw(cat(header('RetrieveAuctionItemResponseMessage',3),net(25),u(4)))
+  assert.equal((await retrieve).result,4)
+  assert.throws(()=>api.retrieveListing(receipt))
+})
+
+test('matched category enumeration and attribute inheritance use canonical CRCs',async()=>{
+  const {vendorAttributes}=await import('../ordinary_vendor.mjs')
+  const header='GOT_none = 0,\n GOT_base = 0x100,\n GOT_child,'
+  const table='Game Object Type\tSearch Attribute Name\tSearch Attribute Data Type\t\ntypes\n'+
+    'base\tname alias\tstring\n\tother\tint\nchild\texclude other\t\n\tOwn\tfloat'
+  const result=vendorAttributes(client,header,table)
+  assert.equal(result[1].category,257)
+  assert.deepEqual(result[1].attributes.map(x=>x.attributeCrc),[opcode('Own'),opcode('name')])
+})

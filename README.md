@@ -2100,3 +2100,24 @@ with planet, point and instant. No ticket purchase is automatic.
 journal entry or XP count. A null result indicates unavailable data. A
 null value within a revision indicates absence from that map. Active and
 done fields are raw task masks. The caller supplies the matching game keys.
+
+### Direct credit listings
+
+Import `vendorAttributes(client, header, table)` from ordinary_vendor.mjs.
+Supply matching SharedObjectTemplate.h and advanced_search_attribute.tab
+source text. The function returns category enum IDs and effective attribute
+names, aliases, data types and CRCs with inheritance and exclusions.
+
+Use an exclusive ordinary vendor session. After a fresh selling query,
+call `await purchaseListing(vendor, requestId, itemId, row.highBid, 'credits')`
+only for the chosen active immediate listing. The stock highBid includes
+sales tax. Both bid fields carry that exact total. The game can deposit cash
+to cover a bank shortfall. The host must authorize that behavior and the
+exact row. The native bid has only item and amounts, with no listing version
+or seller precondition. Avoid concurrent relisting.
+
+Only the original successful reply object permits a separate authorized
+`await retrieveListing(receipt)` at that same vendor lifetime. Both replies
+include numeric result and independent before and atReply balance samples.
+Observe inventory changes and later readStatus updates separately. Neither
+reply proves item arrival or a specific balance change. No automatic retries.

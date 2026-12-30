@@ -194,6 +194,8 @@ export function interactions({actor,client,guard,sequence,objects,readItem,owned
     else check(plain.includes(kind)&&arg===undefined)
     return command(kind,'0',String(arg??''))
   }
+  let listing
+  const purchases=new WeakMap()
   function vendorInventory(vendor,filters={}){
     const life=visible(vendor),n=sequence()
     const query=vendorQuery(client,vendor,n,filters)
@@ -202,8 +204,56 @@ export function interactions({actor,client,guard,sequence,objects,readItem,owned
       query.packet,(_e,_changes,_notice,packet)=>{
         check(visible(vendor)===life)
         const data=query.response(packet)
-        if(data)complete(data)
-      },()=>check(visible(vendor)===life))
+        if(data){
+          listing=data.filters.list==='selling'?{life,data:structuredClone(data)}:null
+          complete(data)
+        }
+      },()=>{check(visible(vendor)===life);listing=null})
+  }
+  function tradeMessage(offer,kind,recheck){
+    const buy=kind==='purchaseListing',life=visible(offer.vendor)
+    const name=buy?'BidAuction':'RetrieveAuctionItem'
+    const packet=Buffer.alloc(22)
+    packet.writeUInt16LE(buy?4:3)
+    packet.writeUInt32LE(client.opcode(name+'Message'),2)
+    packet.writeBigInt64LE(BigInt(offer.row.id),6)
+    if(buy){
+      packet.writeInt32LE(offer.price,14)
+      packet.writeInt32LE(offer.price,18)
+    }else packet.writeBigInt64LE(BigInt(offer.vendor),14)
+    const before=readStatus()
+    return send({actor,kind,...structuredClone(offer),before:{...before}},packet,(_e,_c,_n,p)=>{
+      if(!p||p.length<14||p.readUInt32LE(2)!==client.opcode(name+'ResponseMessage')||
+        String(p.readBigInt64LE(6))!==offer.row.id)return
+      check(p.readUInt16LE()===3&&p.length===18)
+      const result=p.readInt32LE(14)
+      const receipt={actor,kind,...structuredClone(offer),result,before,atReply:readStatus()}
+      if(buy&&result===0&&objects.get(offer.vendor)===life)purchases.set(receipt,{offer,life})
+      complete(receipt)
+    },recheck)
+  }
+  function purchaseListing(vendor,requestId,item,price,currency){
+    const selected=listing
+    check(selected&&selected.data.vendor===vendor&&selected.data.requestId===requestId&&valid(item))
+    const rows=selected.data.rows.filter(x=>x.id===item)
+    check(rows.length===1)
+    const [row]=rows
+    check(valid(row.owner)&&row.owner!==actor&&row.timer>0&&(row.flags&2048)&&row.buyNow>0&&
+      price===row.highBid&&price>=row.buyNow&&currency==='credits')
+    const confirm=()=>check(listing===selected&&visible(vendor)===selected.life)
+    confirm()
+    return tradeMessage({vendor,requestId,row,price,currency},'purchaseListing',()=>{
+      confirm()
+      listing=null
+    })
+  }
+  function retrieveListing(receipt){
+    const prior=purchases.get(receipt)
+    check(prior&&visible(prior.offer.vendor)===prior.life)
+    return tradeMessage(prior.offer,'retrieveListing',()=>{
+      check(purchases.get(receipt)===prior&&visible(prior.offer.vendor)===prior.life)
+      purchases.delete(receipt)
+    })
   }
   let registration,category
   function vendorMenu(vendor){
@@ -269,6 +319,7 @@ export function interactions({actor,client,guard,sequence,objects,readItem,owned
       emit({kind:'ticketPurchaseMode',planet,point,instant:!!instant})
     }
     if(!e)return
+    if(listing?.data.vendor===e.id&&['object','parent','motion','transform'].includes(e.type))listing=null
     if(registration){
       const item=registration.item
       if((e.id===item&&['object','parent','menu'].includes(e.type))||
@@ -330,7 +381,7 @@ export function interactions({actor,client,guard,sequence,objects,readItem,owned
     menu=question=unstack=null
   }
   return {observe,api:{readStatus,dismissStack,stackMenu,stack:(id,n)=>chooseStack(id,n,'stack'),
-    unstack:(id,n)=>chooseStack(id,n,'unstack'),quantityOffer,splitQuantity,vendorInventory,
+    unstack:(id,n)=>chooseStack(id,n,'unstack'),quantityOffer,splitQuantity,vendorInventory,purchaseListing,retrieveListing,
     objectMenu,useObject:(...args)=>chooseUse('useObject',...args),
     addRelic:(...args)=>chooseUse('addRelic',...args),learnSchematic:(...args)=>chooseUse('learnSchematic',...args),
     guildWaypoints:()=>command('guildWaypoints'),cityWaypoints:()=>command('cityWaypoints'),
