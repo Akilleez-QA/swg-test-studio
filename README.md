@@ -1869,3 +1869,12 @@ Snapshots report client observations only. Plain chat, another player's
 notice and silence cannot establish refusal. An unresolved operation
 requires further observations or explicit cancellation. A settled result
 clears the pending action and leaves the World connected.
+
+For split and automatic restacking, subscribe to `onObservation` before
+initial inventory baselines and keep the same receiver after submission.
+Track every inventory event by id. Inspect before.quantity and after.quantity
+when present and use `readItem(id)` for the current visible value. Supply
+matching tangible item metadata for subclass count fields. A new object
+can appear with null quantity before its count arrives. A null after value
+means it left the observed inventory. It does not prove a merge. No event
+identifies a guaranteed final stack or directly links a new ID to a split.
