@@ -811,3 +811,64 @@ test('system fields, selected performer and loot vectors keep receiver order wit
   assert.deepEqual(rows[4].rows,['data'])
   assert.ok(rows.every((e,i)=>!i||rows[i-1].order<e.order))
 })
+
+test('target controllers require current object lifetime and independent target updates',()=>{
+  const {api,event,sent}=session()
+  seen(event,'202','0')
+  const {lifetime}=api.readObject('202')
+  for(const [method,code] of [['selectLookAt',294],['selectIntended',1221]]){
+    api[method]('202',lifetime)
+    assert.deepEqual(sent.at(-1),cat(header('ObjControllerMessage',5),u(35),u(code),net(actor),u(0),net(202)))
+  }
+  assert.equal(api.readStatus().lookAt,null)
+  api.raw(pack(6,cat(u(1,2),u(16,2),net(202)),true))
+  assert.equal(api.readTargets().lookAt.object.lifetime,lifetime)
+  event({type:'object',id:'202',present:false})
+  seen(event,'202','0')
+  assert.equal(api.readTargets().lookAt.object,null)
+  assert.throws(()=>api.selectIntended('202',lifetime))
+  assert.equal(sent.length,2)
+})
+
+test('task counters distinguish absent row from observed same-source differences',()=>{
+  const rows=[]
+  const {api,event}=session({onObservation:x=>rows.push(x)})
+  const sample=(id,n,key='source')=>api.raw(cat(header('ObjControllerMessage',5),u(11),u(1089),net(id),
+    u(0),str('example'),u(3),wide(key),u(n),u(8)))
+  sample('202',5)
+  sample(actor,1)
+  event({type:'object',present:true,id:'111',template:'object/player/shared_player.iff'})
+  event({type:'parent',id:'111',parent:actor})
+  event({type:'baselines',id:'111'})
+  event({type:'baselines',id:actor})
+  api.raw(pack(8,cat(u(9,2),Buffer.alloc(16+12+16),u(1),u(2),Buffer.of(0),u(opcode('example')),net(0),
+    u(8,2),u(0,2),Buffer.of(0),u(3),Buffer.of(0),str('')),false,'111','YALP'))
+  sample(actor,2)
+  sample(actor,4)
+  sample(actor,5,'other')
+  assert.deepEqual(rows.map(x=>x.difference),[null,null,2,null])
+  assert.equal(rows[2].journal.value.active,8)
+})
+
+test('weapon conversion consumes only the offered owned weapon prompt in two independent steps',async()=>{
+  const actions=[]
+  const {api,event,sent}=session({authorize:r=>{actions.push(r.kind);return true}})
+  seen(event,'201',actor)
+  seen(event,'202','201')
+  const result=api.objectMenu('202')
+  event({type:'menu',id:'202',sequence:1,entries:[{item:1,type:115,flags:3,label:'@spam:weapon_to_schem',parent:0}]})
+  await result
+  api.convertWeapon('202',1,1)
+  assert.equal(api.conversionOffer(),null)
+  const prop=(key,value)=>({code:3,wide:[value],narrow:[key,'Text']})
+  event({type:'page',page:11,template:'Script.InputBox',object:'202',commands:[
+    prop('Prompt.lblPrompt','@spam:weapon_to_schem_prompt'),prop('bg.caption.lblTitle','@spam:weapon_to_schem_title'),
+    {code:5,wide:[],narrow:['',String.fromCharCode(9),'callback','txtInput','LocalText','cmbInput','SelectedText']}]})
+  assert.equal(sent.length,2)
+  const {order}=api.conversionOffer()
+  assert.throws(()=>api.confirmConversion('202',11,order-1))
+  api.confirmConversion('202',11,order)
+  assert.deepEqual(sent.at(-1),client.pageResponse(11,0,['deconstruct','']))
+  assert.deepEqual(actions,['objectMenu','convertWeapon','confirmConversion'])
+  assert.throws(()=>api.confirmConversion('202',11,order))
+})

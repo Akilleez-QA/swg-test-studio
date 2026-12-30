@@ -2172,3 +2172,27 @@ Conversation vendors using showInventorySUI can open a container via a
 queued command. Other scripts build token selections. Neither provides
 a general credit purchase bound to a seller, enabled page row and exact
 price. Do not use the direct listing API on those offers.
+
+### Target selection, task counters and weapon conversion
+
+Include `disposable/ordinary_selection.mjs` in the ordinary receiver.
+
+* Use `selectLookAt(id,lifetime)` or `selectIntended(id,lifetime)` with
+  the caller-selected live readObject result. Each submits one native
+  controller. `readTargets()` reports independent actor target updates.
+  The object is null if its lifetime could not be established at receipt
+  or has since changed. A target field carries no permission or mark result.
+* `onObservation` kind `questCounter` delivers each owner task message
+  with order, quest, task, source, value and maximum. CRC uses the exact
+  ASCII name as in QuestManager. Check that name against the matching
+  quest list for asset identity. Journal shows the current PLAY row when
+  supplied. Difference is a net change for the same name, source, task,
+  maximum and present journal revision. It cannot count individual awards.
+  Missing rows and counters give no completion proof.
+* After objectMenu use `convertWeapon(item,sequence,entry.item)` only on
+  the offered enabled conversion root of an unequipped inventory weapon.
+  Check `conversionOffer()` after page processing. Only an associated
+  matching input page allows a separately authorized destructive
+  `confirmConversion(item,page,order)`. It submits the stock deconstruct
+  text once. No automatic response, learning or retry. Observe server
+  notices, item loss, attributes and schematic grants independently.

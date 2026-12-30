@@ -1,3 +1,4 @@
+import {selections} from './ordinary_selection.mjs'
 // One authorized ordinary World. No timer can turn a queued command into evidence.
 import {ordinaryPages} from './ordinary_pages.mjs'
 import {ownerAttributes} from './owner_attributes.mjs'
@@ -159,7 +160,8 @@ export function ordinaryActions({peer,client,current,authorize,signal,catalog,it
   }
   const pages=ordinaryPages({actor,client,guard,submit,onPrompt,onDelivery,onGameEvent,visiblePeer:id=>peers.includes(id)&&observers.readPeer(id)})
   const extra=interactions({actor,client,guard,sequence,objects,readItem,owned,send,
-    submit,complete,commandPacket,valid,onObservation,onCommandTimer,readObject,readQuest})
+    submit,complete,commandPacket,valid,onObservation,onCommandTimer,readObject,readQuest,pages})
+  const selected=selections({actor,client,guard,submit,readObject,readQuest,onObservation})
   const inventoryRows=new Map(),children=new Map()
   function inventoryChanges(id,oldParent){
     if(!onObservation||!id)return
@@ -548,6 +550,7 @@ export function ordinaryActions({peer,client,current,authorize,signal,catalog,it
       locate(event)
       observers.observe(event,scene,oldParent)
       pages.observe(event)
+      selected.observe(packet,pages.order(),event)
       extra.observe(packet,event)
       // parseWorld drops delivery flags and out-of-band data. Only emit a
       // fully framed PERSONAL literal from this actor's original receiver.
@@ -627,7 +630,7 @@ export function ordinaryActions({peer,client,current,authorize,signal,catalog,it
       JSON.stringify(position())===JSON.stringify(original),'No matched rendered frame')
     return frame
   }
-  return Object.freeze({...extra.api,...pages.api,readObject,readQuest,readExperience,
+  return Object.freeze({...extra.api,...selected.api,...pages.api,readObject,readQuest,readExperience,
     readPlayer(){guard();return waypoints.facts()},
     readCollection(slot){guard();need(slot,'Missing slot');return waypoints.facts(slot)},
     requestItemAttributes:attributes.requestItemAttributes,

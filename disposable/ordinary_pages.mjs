@@ -95,5 +95,19 @@ export function ordinaryPages({actor,client,guard,submit,onPrompt,onDelivery,onG
       pages.delete(page)
     })
   }
-  return {before,observe,api:{readPrompts,downloadWaypoint}}
+  function confirmConversion(offer,checkOwner){
+    const {page,order}=offer,original=pages.get(page)
+    check(original?.data.order===order)
+    const {state}=original
+    const ok=state.view.buttons.filter(b=>b.role==='ok'&&!b.disabled)
+    check(ok.length===1&&state.subscriptions[ok[0].event]?.props.includes('txtinput.localtext'))
+    const response=client.pageValues(state,{event:ok[0].event,value:'deconstruct'})
+    check(response.close&&response.values.includes('deconstruct'))
+    return submit({kind:'confirmConversion',actor,...offer},client.pageResponse(page,response.index,response.values),()=>{
+      check(pages.get(page)===original)
+      checkOwner()
+      pages.delete(page)
+    })
+  }
+  return {before,observe,confirmConversion,order:()=>order,api:{readPrompts,downloadWaypoint}}
 }
