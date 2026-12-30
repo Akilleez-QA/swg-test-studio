@@ -1984,3 +1984,21 @@ Pass `onPersonalText({actor, scene, text})` to `ordinaryActions` or
 during the current ordinary session. This excludes player chat, broadcasts,
 out-of-band prose and string IDs. The existing system observation handles
 string IDs. Studio does not log the text.
+
+### Remote city house packup
+
+Call `await actions.remoteCityHousePackup()` explicitly on an authorized
+ordinary World. This sends one no-target command with empty arguments.
+The host authorizes kind, actor, sequence and crc. The promise adds wait,
+result and detail from the owner queue reply with the matching sequence.
+The queue reply itself carries no command CRC.
+
+Attach `onObservation` before sending. A commandTimer observation has
+actor, sequence, crc, flags, matched and values. Each present phase carries
+current and maximum, including zero. Cooldown phases also carry groupCRC
+and a name when recognized. A matching owner sequence and command CRC
+sets matched to true. Independent city_house_packup group updates with
+zero sequence and CRC have matched false. The receiver continues observing
+after the queue reply until the session ends or another explicit packup
+supersedes the selection. Neither timers nor queue replies establish a
+change to a structure. There is no automatic follow-up.

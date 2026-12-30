@@ -529,3 +529,33 @@ test('personal text is literal, owner scoped and excludes chat, broadcasts and p
   api.raw(system(0,'Ended'))
   assert.deepEqual(rows,[{actor,scene,text:'Personal text'}])
 })
+
+test('explicit no-target packup preserves owner timers and exact queue fields independently',async()=>{
+  const events=[],requests=[]
+  const {api,sent}=session({onObservation:e=>events.push(e),authorize:r=>{requests.push(r);return true}})
+  const denied=session({authorize:()=>false})
+  assert.throws(()=>denied.api.remoteCityHousePackup())
+  assert.equal(denied.sent.length,0)
+  assert.throws(()=>api.remoteCityHousePackup('202'))
+  const reply=api.remoteCityHousePackup()
+  const crc=opcode('remotecityhousepackup'),group=opcode('city_house_packup')
+  const {sequence}=requests[0]
+  assert.deepEqual(sent,[cat(header('ObjControllerMessage',5),u(35),u(278),net(actor),
+    u(0),u(sequence),u(crc),net(0),u(0))])
+  const frame=(who,code,...data)=>cat(header('ObjControllerMessage',5),u(11),u(code),net(who),u(0),...data)
+  const update=(who,n,c,g)=>frame(who,1096,Buffer.of(4),u(n),u(c),u(g),u(0),u(0))
+  api.raw(update('202',sequence,crc,group))
+  api.raw(update(actor,sequence,crc+1,group))
+  api.raw(update(actor,0,0,group+1))
+  api.raw(frame('202',279,u(sequence),u(0),u(0),u(0)))
+  api.raw(frame(actor,279,u(sequence+1),u(0),u(0),u(0)))
+  assert.equal(events.length,0)
+  api.raw(update(actor,sequence,crc,group))
+  api.raw(frame(actor,279,u(sequence),u(0),u(1),u(20)))
+  assert.deepEqual(await reply,{kind:'remoteCityHousePackup',actor,sequence,crc,wait:0,result:1,detail:20})
+  api.raw(update(actor,0,0,group))
+  const values={cooldown:{groupCRC:group,name:'city_house_packup',current:0,maximum:0}}
+  assert.deepEqual(events,[{actor,kind:'commandTimer',sequence,crc,flags:4,values,matched:true},
+    {actor,kind:'commandTimer',sequence:0,crc:0,flags:4,values,matched:false}])
+  assert.equal(sent.length,1)
+})

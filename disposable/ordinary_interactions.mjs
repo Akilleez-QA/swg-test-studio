@@ -1,4 +1,5 @@
 // Stock menu numbers have multiple meanings. Match the server label as well.
+import {timer} from './command_timer.mjs'
 import {radial} from './swg_test_studio/radial.mjs'
 import {vendorQuery,mapQuery} from './ordinary_vendor.mjs'
 
@@ -93,6 +94,42 @@ export function interactions({actor,client,guard,sequence,objects,readItem,owned
           complete({kind,sequence:n,result:e.result,detail:e.detail??null,wait:e.wait??null})
       },()=>{if(life)check(visible(target)===life)})
   }
+  // A group-only update may arrive before or after the queue result.
+  // The server uses zero sequence and CRC for that independent event.
+  const packupGroup='city_house_packup'
+  let packup
+  function remoteCityHousePackup(...args){
+    check(args.length===0)
+    const kind='remoteCityHousePackup',n=sequence(),name=kind.toLowerCase()
+    const crc=client.opcode(name),request={kind,actor,sequence:n,crc}
+    return send(request,commandPacket(actor,n,'0','',name,client.opcode),(_e,_c,_notice,packet)=>{
+      if(!ownerFrame(packet,279)||packet.length<30||packet.readUInt32LE(26)!==n)return
+      check(packet.length===42)
+      const r=new client.Reader(packet)
+      r.take(30)
+      const wait=r.float(),result=r.int(),detail=r.int()
+      check(wait>=0)
+      complete({...request,wait,result,detail})
+    },()=>{packup=request})
+  }
+  function ownerFrame(packet,code){
+    return packet?.length>=26&&packet.readUInt16LE()===5&&
+      packet.readUInt32LE(2)===client.opcode('ObjControllerMessage')&&
+      packet.readUInt32LE(6)===11&&packet.readUInt32LE(10)===code&&
+      String(packet.readBigInt64LE(14))===actor&&packet.readFloatLE(22)===0
+  }
+  function observePackup(packet){
+    if(!packup||!onObservation||!ownerFrame(packet,1096)||packet.length<35)return
+    const seq=packet.readUInt32LE(27),crc=packet.readUInt32LE(31)
+    const matched=seq===packup.sequence&&crc===packup.crc
+    if(!matched&&(seq!==0||crc!==0))return
+    const r=new client.Reader(packet)
+    r.take(26)
+    const data=timer(r,client.opcode,{group:packupGroup,group2:packupGroup})
+    if(!matched&&![data.values.cooldown,data.values.cooldown2].some(x=>x?.name===packupGroup))return
+    guard()
+    emit({kind:'commandTimer',...data,matched})
+  }
   function join(inviter){
     check(valid(inviter)&&inviter!==actor&&values.inviter===inviter)
     const n=sequence()
@@ -173,6 +210,7 @@ export function interactions({actor,client,guard,sequence,objects,readItem,owned
     })
   }
   function observe(packet,e){
+    observePackup(packet)
     if(!e)return
     if(registration){
       const item=registration.item
@@ -236,7 +274,7 @@ export function interactions({actor,client,guard,sequence,objects,readItem,owned
   }
   return {observe,api:{readStatus,dismissStack,stackMenu,stack:(id,n)=>chooseStack(id,n,'stack'),
     unstack:(id,n)=>chooseStack(id,n,'unstack'),quantityOffer,splitQuantity,vendorInventory,
-    vendorMenu,registerVendor,vendorCategories,selectVendorCategory,planetMap,
+    remoteCityHousePackup,vendorMenu,registerVendor,vendorCategories,selectVendorCategory,planetMap,
     invite:id=>{visible(id);return command('invite',id)},join,perform,
     listen:id=>{visible(id);return command('listen',id)},watch:id=>{visible(id);return command('watch',id)}}}
 }
