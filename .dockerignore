@@ -39,6 +39,7 @@ swg_test_studio/**
 !swg_test_studio/*.mjs
 !swg_test_studio/*.java.inc
 !swg_test_studio/window.swift
+!swg_test_studio/game_drag.swift
 !swg_test_studio/parity_modules.json
 !swg_test_studio/web_fleet/
 swg_test_studio/web_fleet/**
@@ -56,3 +57,4 @@ swg_test_studio/collections/**
 tests/**
 !tests/*.py
 !tests/*.mjs
+!tests/game_drag_mock.swift

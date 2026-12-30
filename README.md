@@ -1757,3 +1757,37 @@ capacity refusal during creation gives `refused`. The capacity notice and
 map updates carry no command sequence. They cannot establish causation.
 Silence leaves the request pending until evidence, explicit cancellation
 or disconnect. No automatic retries, bulk changes or UI assertions.
+
+### Drag within a dedicated Mac game window
+
+Compile `swg_test_studio/game_drag.swift` into the already authorized
+tester host. On its main actor use
+`GameDrag.post(window, path: points, ownsForegroundInput: check)`.
+This library has no launcher or enrollment. The separate Mac capture
+workflow remains read-only.
+
+The host must already have an idle, dedicated, unreserved Wine game
+window and exclusive foreground input throughout posting and delivery.
+Use only its independently verified PID, window number, launch time in
+Unix milliseconds, exact executable, Quartz frame and game content rect.
+The frame uses global top-left Quartz points. Content and path use
+window-local top-left points. The approved helper's outer dimensions
+(1024 × 800 within 2 × 3 points), edge margins and per-step limits apply.
+
+Supply a synchronous check of continued ownership and exact window focus
+for this binding on every event. It must fail on reservation, focus loss,
+other input or uncertainty. Never infer ownership from window metadata.
+Quartz addresses a process. The two window fields alone cannot enforce
+exclusive window delivery. Without independent isolation skip the gesture.
+
+Supply 2–512 whole points starting on the chosen handle. The first presses,
+each subsequent point moves with the button held, and the final point
+also releases. No focus changes, global input, permission requests or
+automatic retries. `denied` means no press was posted. For
+`releaseUnconfirmed`, stop and keep the surface isolated for authorized
+recovery. `posted` reports submission only. Verify the actual effect
+independently.
+
+Offline check on Mac — compile the library with
+`tests/game_drag_mock.swift` using `swiftc` and run the resulting mock.
+It exercises only the planner and an in-memory sink.

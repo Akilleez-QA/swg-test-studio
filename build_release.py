@@ -15,13 +15,14 @@ def main():
     sources = [root / name for name in ("README.md", "PULL.md", "SWG738.md", "ACTION_TESTS.md", "pyproject.toml", "swg-tests.py", "swg-tests.ps1",
                                         "build_release.py", "Dockerfile", ".dockerignore")]
     sources += sorted((root / "swg_test_studio").glob("*.py"))
-    sources += [root / "swg_test_studio" / name for name in ("parity_modules.json", "capture_aliases.json", "queue_examples.json", "window.swift")]
+    sources += [root / "swg_test_studio" / name for name in ("parity_modules.json", "capture_aliases.json", "queue_examples.json", "window.swift", "game_drag.swift")]
     sources += sorted((root / "swg_test_studio").glob("*.mjs"))
     sources += sorted((root / "swg_test_studio").glob("*.java.inc"))
     for pattern in ("*.py", "*.mjs"):
         sources += sorted((root / "swg_test_studio/web_fleet").glob(pattern))
     sources += sorted((root / "docs").glob("WEB-*.md"))
     sources += [root / "docs/TICKET-WORKFLOW.md", root / "docs/decorating.md"]
+    sources.append(root / "tests" / "game_drag_mock.swift")
     sources += sorted((root / "tests").glob("*.mjs"))
     sources += sorted((root / "swg_test_studio/examples").glob("*.json"))
     sources += sorted((root / "tests").glob("*.py"))
