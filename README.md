@@ -1725,3 +1725,35 @@ Keep this data private. Check the independent current assignment and
 same-login association, then compare actual game state with
 `readPrepared` before handoff. This outbound component provides no
 inbound settings path, enrollment rights, login hook or deployment.
+
+### Ordinary personal waypoints
+
+Use the existing `worldActions` or `ordinaryActions` connection above.
+Feed it from before the first scene and owner baselines. Keep the current
+character's input exclusive while a request is pending.
+
+- `actions.readWaypoints()` returns null until the actor and its contained
+  player object have completed baselines and PLAY view 8 has supplied the
+  full map. The detached snapshot has `actor`, `player`, `revision` and
+  `rows`. Each row has decimal string `id`, `name`, XYZ `position`, `cell`,
+  `sceneCrc`, `appearance` CRC, `color` and `active`. An empty array is a
+  measured empty list. Lost continuity or ownership invalidates the list.
+- `await actions.createWaypoint({position:[x,y,z],name})` requests one
+  normal waypoint on the current scene. Supply a nonempty name and
+  coordinates. The ordinary game enforces capacity.
+- `await actions.deleteWaypoint(id)` accepts one exact ID from that map.
+  It rejects scene objects, unknown IDs and missing or stale lists.
+- The existing synchronous `authorize` receives kind `createWaypoint` or
+  `deleteWaypoint`, actor, player, revision, scene, sequence and the chosen
+  name and coordinates or ID. Optional `onWaypoint({actor,changes,notice})`
+  reports add, set and erase rows in wire order and the personal capacity
+  notice independently. An erase carries the removed row.
+
+Results include `status`, `sequence`, `reply` when available and an `after`
+snapshot. An observed change requires both a zero queue result and a new
+matching ID or removal of the selected ID. Multiple new matches give
+`ambiguous` with no selected ID. A nonzero queue reply or an observed
+capacity refusal during creation gives `refused`. The capacity notice and
+map updates carry no command sequence. They cannot establish causation.
+Silence leaves the request pending until evidence, explicit cancellation
+or disconnect. No automatic retries, bulk changes or UI assertions.

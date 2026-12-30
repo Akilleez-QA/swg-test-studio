@@ -1,0 +1,97 @@
+// Owner-only PLAY view 8. A partial list must never authorize destruction.
+const need=ok=>{if(!ok)throw Error('Incomplete waypoint stream')}
+const template='object/player/shared_player.iff'
+
+function view(r,delta,prior){
+  const fields=r.u16(),seen=new Set(),changes=[]
+  need(delta?fields>0&&fields<=9:fields===9)
+  let state=prior
+  for(let i=0;i<fields;i++){
+    const f=delta?r.u16():i
+    need(f<9&&!seen.has(f))
+    seen.add(f)
+    if(f===1){
+      const count=r.u32(),revision=r.u32()
+      need(count*51<=r.packet.length-r.pos)
+      const rows=new Map(prior?.rows)
+      // A delta may overlap the end of the initial baseline.
+      const advance=delta?(revision-prior.revision)>>>0:count
+      need(advance<=count)
+      for(let j=0;j<count;j++){
+        const op=r.byte(),id=r.id(),appearance=r.u32()
+        const position=[r.float(),r.float(),r.float()],cell=r.id(),sceneCrc=r.u32(),name=r.wide()
+        need(op<=(delta?2:0)&&BigInt(id)>0n&&r.id()===id)
+        const color=r.byte(),active=r.byte()
+        need(active<=1)
+        if(j<count-advance)continue
+        need(rows.has(id)===(op!==0))
+        const row={id,appearance,position,cell,sceneCrc,name,color,active:!!active}
+        if(op===1)rows.delete(id)
+        else rows.set(id,row)
+        changes.push({kind:['add','erase','set'][op],row})
+      }
+      state={rows,revision}
+    }else if(f===0||f===7){
+      const count=r.u32()
+      r.u32()
+      for(let j=0;j<count;j++){
+        need(r.byte()<=(f===0&&delta?2:0))
+        if(f===0){r.text();r.int()}
+        else r.take(22)
+      }
+    }else if(f===4||f===5){
+      const bytes=r.u32()
+      need(bytes===Math.ceil(r.u32()/8))
+      r.take(bytes)
+    }else if(f===8)r.text()
+    else r.u32()
+  }
+  need(r.pos===r.packet.length)
+  return {state,changes}
+}
+
+export function waypointList(actor,{Reader,opcode}){
+  const players=new Map(),base=opcode('BaselinesMessage'),delta=opcode('DeltasMessage')
+  let owner,invalid=false,actorReady=false
+  function read(){
+    need(!invalid)
+    const p=players.get(owner)
+    if(!actorReady||!p?.ready||!p.state)return null
+    return {actor,player:owner,revision:p.state.revision,rows:structuredClone([...p.state.rows.values()])}
+  }
+  function receive(packet,event){
+    if(invalid)return
+    try{
+      const id=event?.id
+      if(event?.type==='baselines'&&id===actor)actorReady=true
+      if(event?.type==='object'){
+        need(!owner||owner!==id)
+        players.delete(id)
+        if(event.present&&(event.template===template||event.template===opcode(template)))
+          players.set(id,{})
+      }
+      const player=players.get(id)
+      if(player&&event.type==='parent'){
+        if(event.parent===actor){
+          need(!owner||owner===id)
+          owner=id
+        }else{
+          need(owner!==id)
+          players.delete(id)
+        }
+      }
+      if(player&&event.type==='baselines')player.ready=true
+      if(!packet||packet.length<19||packet[18]!==8)return
+      const op=packet.readUInt32LE(2)
+      if(op!==base&&op!==delta)return
+      const key=String(packet.readBigInt64LE(6)),p=players.get(key)
+      if(!p)return
+      need(packet.readUInt16LE()===5&&packet.toString('latin1',14,18)==='YALP'&&
+        packet.readUInt32LE(19)===packet.length-23&&!!p.state===(op===delta))
+      const {state,changes}=view(new Reader(packet.subarray(23)),op===delta,p.state)
+      p.state=state
+      if(key===owner&&op===delta&&changes.length)return structuredClone(changes)
+    }catch{invalid=true}
+  }
+  return {read,receive}
+}

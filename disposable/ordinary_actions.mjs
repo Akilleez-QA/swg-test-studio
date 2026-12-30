@@ -1,4 +1,5 @@
 // One authorized ordinary World. No timer can turn a queued command into evidence.
+import {waypointList} from './waypoints.mjs'
 import {actorFields} from './actor_fields.mjs'
 const need=(ok,why)=>{if(!ok)throw Error(why)}
 const valid=id=>typeof id==='string'&&/^[1-9]\d{0,18}$/.test(id)&&BigInt(id)<2n**63n
@@ -9,6 +10,9 @@ function transferPacket(actor,sequence,item,destination,arrangement,type,opcode)
   const command={weapon:'transferitemweapon',armor:'transferitemarmor',misc:'transferitemmisc'}[type]
   need(typeof command==='string','Unknown transfer category')
   const params=' '+destination+' '+arrangement+' 0.000000 0.000000 0.000000'
+  return commandPacket(actor,sequence,item,params,command,opcode)
+}
+function commandPacket(actor,sequence,item,params,command,opcode){
   const out=Buffer.alloc(46+params.length*2)
   out.writeUInt16LE(5)
   out.writeUInt32LE(opcode('ObjControllerMessage'),2)
@@ -90,9 +94,10 @@ function quantity(packet,client){
   }
 }
 
-export function ordinaryActions({peer,client,current,authorize,signal,catalog,itemInfo,ground,readPose,renderer}){
+export function ordinaryActions({peer,client,current,authorize,signal,catalog,itemInfo,ground,readPose,renderer,onWaypoint}){
   const actor=peer.actor,fields=actorFields(actor,client),objects=new Map()
   need(valid(actor)&&typeof authorize==='function'&&signal,'Missing ordinary session')
+  const waypoints=waypointList(actor,client)
   let scene,pose,pending,failure,lastSequence=0,lastStamp
   function guard(){
     const s=current()
@@ -118,11 +123,12 @@ export function ordinaryActions({peer,client,current,authorize,signal,catalog,it
     pending=null
     prior.resolve(value)
   }
-  function send(request,packet,observe){
+  function send(request,packet,observe,recheck){
     need(!pending,'Another action is pending')
     guard()
     need(authorize(Object.freeze(request))===true,'Action not authorized')
     guard()
+    recheck?.()
     return new Promise((resolve,reject)=>{
       pending={resolve,reject,observe,request}
       try{
@@ -130,6 +136,58 @@ export function ordinaryActions({peer,client,current,authorize,signal,catalog,it
         need(result===undefined||result===true,'Send denied')
       }catch(e){close(e)}
     })
+  }
+  function readWaypoints(){
+    guard()
+    return waypoints.read()
+  }
+  function waypoint(kind,id,input){
+    const before=readWaypoints(),create=kind==='createWaypoint'
+    need(before&&!pending,'Waypoints unavailable or busy')
+    const request={kind,actor,player:before.player,revision:before.revision,scene}
+    let params='',matches
+    if(create){
+      const {position,name}=input
+      const planet=/^terrain\/([a-z0-9_]+)\.trn$/.exec(scene)?.[1]
+      need(planet&&xyz(position)&&position.every(v=>Math.abs(v)<=100000)&&
+        typeof name==='string'&&name.trim()===name&&name.length>0&&name.length<=255&&
+        name.isWellFormed()&&!/[\x00-\x1f\x7f]/.test(name),'Invalid waypoint')
+      const coords=position.map(n=>n.toFixed(6))
+      params=[planet,...coords,name].join(' ')
+      request.position=Object.freeze(coords.map(n=>Math.fround(Number(n))))
+      request.name=name
+      matches=row=>row.name===name&&row.sceneCrc===client.opcode(planet)&&
+        row.position.every((v,i)=>v===request.position[i])
+    }else{
+      need(valid(id)&&id!==actor&&!objects.has(id)&&before.rows.some(w=>w.id===id),'Not an owned waypoint')
+      request.id=id
+    }
+    const seq=request.sequence=sequence()
+    const packet=commandPacket(actor,seq,id,params,create?'requestwaypointatposition':'serverdestroyobject',client.opcode)
+    let reply
+    const added=new Set()
+    return send(request,packet,(event,changes,capacity)=>{
+      const after=readWaypoints()
+      need(after&&after.player===before.player,'Lost waypoint ownership')
+      if(capacity&&create){
+        complete({status:'refused',sequence:seq,reply,notice:capacity,after})
+        return
+      }
+      if(event?.type==='result'&&event.kind==='say'&&event.sequence===seq){
+        reply={result:event.result,detail:event.detail??null}
+        if(reply.result!==0){
+          complete({status:'refused',sequence:seq,reply,after})
+          return
+        }
+      }
+      for(const change of changes??[])if(change.kind==='add')added.add(change.row.id)
+      if(!reply)return
+      if(create){
+        const found=after.rows.filter(row=>added.has(row.id)&&matches(row))
+        if(found.length)complete({status:found.length===1?'observed':'ambiguous',sequence:seq,
+          id:found.length===1?found[0].id:null,reply,after})
+      }else if(!after.rows.some(w=>w.id===id))complete({status:'observed',sequence:seq,id,reply,after})
+    },()=>need(readWaypoints()?.revision===before.revision&&(create||!objects.has(id)),'Waypoint changed'))
   }
   function readItem(id){
     guard()
@@ -290,7 +348,15 @@ export function ordinaryActions({peer,client,current,authorize,signal,catalog,it
           if(Number.isInteger(count))row.quantity=count
         }
       }
-      if(pending){guard();pending.observe(event)}
+      const changes=waypoints.receive(packet,event)
+      const capacity=event?.type==='chat'&&event.kind==='system'&&
+        event.text==='@base_player:too_many_waypoints'&&packet?.[6]===0&&
+        packet.readUInt32LE(2)===client.opcode('ChatSystemMessage')?event.text:null
+      if(pending){guard();pending.observe(event,changes,capacity)}
+      if(onWaypoint&&(changes||capacity)){
+        guard()
+        onWaypoint({changes,notice:capacity,actor})
+      }
     }catch(e){close(e)}
   }
   function position(){
@@ -340,7 +406,9 @@ export function ordinaryActions({peer,client,current,authorize,signal,catalog,it
       JSON.stringify(position())===JSON.stringify(original),'No matched rendered frame')
     return frame
   }
-  return Object.freeze({raw,close,readItem,transfer,equip:(item,slot)=>transfer(item,actor,slot),
+  return Object.freeze({raw,close,readItem,transfer,readWaypoints,
+    createWaypoint:input=>waypoint('createWaypoint','0',input),
+    deleteWaypoint:id=>waypoint('deleteWaypoint',id),equip:(item,slot)=>transfer(item,actor,slot),
     readCharacter,expertise,purchase,position,view,walk(point,speed){
       const [x,,z]=position().position
       need(xyz(point)&&Math.hypot(point[0]-x,point[2]-z)>0,'Invalid step')
