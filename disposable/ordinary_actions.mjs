@@ -99,7 +99,7 @@ function quantity(packet,client){
   }
 }
 
-export function ordinaryActions({peer,client,current,authorize,signal,catalog,itemInfo,ground,readPose,renderer,onWaypoint,onObservation,onCommandTimer,onPersonalText,onDelivery,onPrompt,assets,peers=[],onPeer}){
+export function ordinaryActions({peer,client,current,authorize,signal,catalog,itemInfo,ground,readPose,renderer,onWaypoint,onObservation,onCommandTimer,onPersonalText,onDelivery,onGameEvent,onPrompt,assets,peers=[],onPeer}){
   const actor=peer.actor,fields=actorFields(actor,client),objects=new Map()
   need(valid(actor)&&typeof authorize==='function'&&signal,'Missing ordinary session')
   const waypoints=waypointList(actor,client)
@@ -157,7 +157,7 @@ export function ordinaryActions({peer,client,current,authorize,signal,catalog,it
       return {submitted:true}
     }catch(error){close(error);throw error}
   }
-  const pages=ordinaryPages({actor,client,guard,submit,onPrompt,onDelivery})
+  const pages=ordinaryPages({actor,client,guard,submit,onPrompt,onDelivery,onGameEvent,visiblePeer:id=>peers.includes(id)&&observers.readPeer(id)})
   const extra=interactions({actor,client,guard,sequence,objects,readItem,owned,send,
     submit,complete,commandPacket,valid,onObservation,onCommandTimer,readObject,readQuest})
   const inventoryRows=new Map(),children=new Map()

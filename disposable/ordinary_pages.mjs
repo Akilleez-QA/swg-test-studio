@@ -9,15 +9,35 @@ function registry(view){
   return {kind:m[1].toLowerCase(),group:group?.[1]??null,options:!m[2]}
 }
 
-export function ordinaryPages({actor,client,guard,submit,onPrompt,onDelivery}){
+export function ordinaryPages({actor,client,guard,submit,onPrompt,onDelivery,onGameEvent,visiblePeer}){
   let order=0
   const pages=new Map()
   function before(packet){
     order++
-    if(!onDelivery||!packet||packet.length<6)return
+    if(!(onDelivery||onGameEvent)||!packet||packet.length<6)return
     const op=packet.readUInt32LE(2),{opcode,Reader}=client
     const comm=op===opcode('CommPlayerMessage')
-    if(!comm&&op!==opcode('ChatSystemMessage'))return
+    if(onGameEvent&&op===opcode('ObjControllerMessage')&&packet.length>=30&&packet.readUInt16LE()===5){
+      const flags=packet.readUInt32LE(6),code=packet.readUInt32LE(10)
+      const subject=String(packet.readBigInt64LE(14))
+      if(packet.readFloatLE(22)!==0)return
+      let data
+      if(code===358&&flags===27&&packet.length===30){
+        if(subject!==actor&&!visiblePeer(subject))return
+        data={kind:'musicFlourish',subject,index:packet.readInt32LE(26)}
+      }else if((code===1211||code===1212)&&flags===11&&subject===actor){
+        const r=new Reader(packet)
+        r.take(26)
+        const count=r.u32()
+        if(count>Math.floor((packet.length-30)/(code===1211?4:8)))return
+        const rows=Array.from({length:count},()=>code===1211?r.wide():r.id())
+        if(r.pos!==packet.length)return
+        data={kind:code===1211?'staticLootItemData':'showLootBox',rows}
+      }else return
+      onGameEvent({order,recipient:actor,scene:guard().scene,...data})
+      return
+    }
+    if(comm?!onDelivery:op!==opcode('ChatSystemMessage'))return
     const r=new Reader(packet),n=r.u16()
     r.take(4)
     let data
@@ -31,11 +51,11 @@ export function ordinaryPages({actor,client,guard,submit,onPrompt,onDelivery}){
     }else{
       if(n!==4)return
       const flags=r.byte()
-      if(!(flags&1))return
+      if(flags&1?!onDelivery:!onGameEvent)return
       const text=r.wide(),prose=Buffer.from(r.take(r.u32()*2))
-      data={kind:'broadcast',flags,text,prose}
+      data={kind:flags&1?'broadcast':'system',flags,text,prose}
     }
-    if(r.pos===packet.length)onDelivery({order,recipient:actor,scene:guard().scene,...data})
+    if(r.pos===packet.length)(data.kind==='system'?onGameEvent:onDelivery)({order,recipient:actor,scene:guard().scene,...data})
   }
   function observe(e){
     if(e?.type==='pageClose'){

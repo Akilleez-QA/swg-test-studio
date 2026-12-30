@@ -2150,3 +2150,25 @@ The optional `onCommandTimer` receives all owner CM_commandTimer records,
 including both group CRCs when present. Preserve zero fields. Correlate only
 when independent command and sequence evidence exists. Read current values
 again on a new World after reconnect. No prior snapshot carries over.
+
+### Ordinary World event stream
+
+Pass `onGameEvent(event)` to ordinaryActions or worldActions. Its order
+shares the incoming packet counter with onDelivery and onPrompt. Use only
+within one receiver lifetime. Keep personal payloads private.
+
+* `system` preserves nonbroadcast ChatSystemMessage flags, literal text and
+  raw prose bytes. This includes received string IDs for refusals, fishing
+  and notifications. Observe offered fishing pages via onPrompt. Server
+  tick state, bait loss causes and device identity require explicit data.
+* `musicFlourish` reports the actual subject and index for the owner or a
+  visible member of the supplied peers array. Read performance fields
+  separately. No shared action identifier links this to effects on peers.
+* `showLootBox.rows` preserves owner loot display IDs in delivery order.
+  `staticLootItemData.rows` carries the original flattened strings.
+  Neither supplies the group's distribution history or grant provenance.
+
+Conversation vendors using showInventorySUI can open a container via a
+queued command. Other scripts build token selections. Neither provides
+a general credit purchase bound to a seller, enabled page row and exact
+price. Do not use the direct listing API on those offers.
