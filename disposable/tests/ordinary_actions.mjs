@@ -1078,3 +1078,33 @@ test('bare cost selection is the sole purchase with no quantity or repeat',async
   assert.throws(()=>api.sellerQuantity(receipt.request.listing,windows[0],8,choice.order,1))
   assert.equal(sent.length,1)
 })
+
+test('collection and weapon cancellation require matching owner page, order and distinct subscriptions',async()=>{
+  const log=[]
+  const {api,event,sent}=session({authorize:r=>{log.push(r.kind);return true}})
+  seen(event,'201',actor)
+  seen(event,'202','201')
+  const prop=(key,value)=>({code:3,wide:[value],narrow:[key,'Text']})
+  const sub=(type,...props)=>({code:5,wide:[],narrow:['',String.fromCharCode(type),'callback',...props]})
+  for(const weapon of [true,false]){
+    const p=api.objectMenu('202'),n=sent.at(-1).at(-1)
+    event({type:'menu',id:'202',sequence:n,entries:[{item:1,flags:3,parent:0,type:weapon?115:113,
+      label:weapon?'@spam:weapon_to_schem':'@collection:consume_item'}]})
+    await p
+    if(!weapon)assert.throws(()=>api.addRelic('202',n,1))
+    api[weapon?'convertWeapon':'consumeCollection']('202',n,1)
+    const page=weapon?41:42
+    event({type:'page',object:'202',page,template:weapon?'Script.inputBox':'Script.messageBox',
+      commands:[prop('Prompt.lblPrompt',weapon?'@spam:weapon_to_schem_prompt':'@collection:consume_item_prompt'),
+        prop('bg.caption.lblTitle',weapon?'@spam:weapon_to_schem_title':'@collection:consume_item_title'),
+        prop('btnOk',weapon?'@ok':'@yes'),weapon?sub(9,'txtInput','LocalText'):sub(9),sub(10)]})
+    const {order}=weapon?api.conversionOffer():api.collectionOffer()
+    const action=weapon?api.cancelConversion:api.confirmCollection
+    assert.throws(()=>action('202',page,order-1))
+    assert.throws(()=>action('203',page,order))
+    action('202',page,order)
+    assert.deepEqual(sent.at(-1),client.pageResponse(page,weapon?1:0,[]))
+    assert.throws(()=>action('202',page,order))
+  }
+  assert.deepEqual(log,['objectMenu','convertWeapon','cancelConversion','objectMenu','consumeCollection','confirmCollection'])
+})

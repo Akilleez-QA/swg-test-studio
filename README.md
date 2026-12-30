@@ -2300,3 +2300,18 @@ This uses the same one-use seller session and never enters the quantity flow.
 For set_bonus/vendor_item_purchased only, personalProse preserves
 `roles.target.text` as the exact UTF-16 literal or null for no text.
 IDs remain separate. No other role literal is copied by this decoder.
+
+### Explicit item confirmations
+
+`cancelConversion(item,page,order)` uses the current conversionOffer and
+only its enabled Cancel subscription. It sends no deconstruction text.
+Observe actual notices and the original inventory separately. A window
+closing does not establish cancellation.
+
+For an owned collection entry call `consumeCollection(item,sequence,entry.item)`
+on the enabled, notified SERVER_MENU3 root labeled @collection:consume_item.
+Inspect `collectionOffer()` after the server response. It preserves the
+item lifetime, title and exact prompt, including nonconsuming and quest
+variants. Only a separately authorized `confirmCollection(item,page,order)`
+can submit the live Yes response. An absent association blocks selection.
+Observe inventory quantities, readProgress and any reward independently.

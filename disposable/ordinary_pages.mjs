@@ -95,15 +95,20 @@ export function ordinaryPages({actor,client,guard,submit,onPrompt,onDelivery,onG
       pages.delete(page)
     })
   }
-  function confirmConversion(offer,checkOwner){
+  function answerItem(kind,offer,checkOwner){
     const {page,order}=offer,original=pages.get(page)
     check(original?.data.order===order)
     const {state}=original
-    const ok=state.view.buttons.filter(b=>b.role==='ok'&&!b.disabled)
-    check(ok.length===1&&state.subscriptions[ok[0].event]?.props.includes('txtinput.localtext'))
-    const response=client.pageValues(state,{event:ok[0].event,value:'deconstruct'})
-    check(response.close&&response.values.includes('deconstruct'))
-    return submit({kind:'confirmConversion',actor,...offer},client.pageResponse(page,response.index,response.values),()=>{
+    const cancel=kind==='cancelConversion',weapon=kind==='confirmConversion'
+    const choices=state.view.buttons.filter(b=>b.role===(cancel?'cancel':'ok')&&!b.disabled)
+    check(choices.length===1)
+    const {event,label}=choices[0]
+    if(cancel)check(state.subscriptions[event]?.type===10)
+    else if(weapon)check(state.subscriptions[event]?.props.includes('txtinput.localtext'))
+    else check(kind==='confirmCollection'&&label==='@yes')
+    const response=client.pageValues(state,{event,value:weapon?'deconstruct':''})
+    check(response.close&&response.values.includes('deconstruct')===weapon)
+    return submit({kind,actor,...offer},client.pageResponse(page,response.index,response.values),()=>{
       check(pages.get(page)===original)
       checkOwner()
       pages.delete(page)
@@ -114,5 +119,5 @@ export function ordinaryPages({actor,client,guard,submit,onPrompt,onDelivery,onG
     return page?.data.order===order&&page.state?.subscriptions[event]?.props.some(
       prop=>prop==='txtinput.localtext'||prop==='txtinput.text')
   }
-  return {before,observe,acceptsText,confirmConversion,order:()=>order,api:{readPrompts,downloadWaypoint}}
+  return {before,observe,acceptsText,answerItem,order:()=>order,api:{readPrompts,downloadWaypoint}}
 }

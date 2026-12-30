@@ -60,9 +60,24 @@ export function interactions({actor,client,guard,sequence,objects,readItem,owned
   function weapon(item,life){
     check(stackTarget(item)===life&&life.arrangement===-1&&values.weapon!==item)
   }
+  function collectionOffer(){
+    guard()
+    if(conversion?.kind!=='consumeCollection')return null
+    const {item,life,n,order,page}=conversion
+    const p=pages.api.readPrompts().find(x=>x.page===page)
+    if(!p?.view||p.object!==item||p.order<=order||p.template?.toLowerCase()!=='script.messagebox'||
+      p.view.layout!=='message'||p.view.disabled||visible(item)!==life)return null
+    owned(item,guard().inventory)
+    const {prompt,title}=p.view
+    const quest=/^@collection:([a-zA-Z0-9_]+)_d$/.exec(prompt)
+    if(!(title==='@collection:consume_item_title'&&
+        ['@collection:consume_item_prompt','@collection:no_consume_item_prompt'].includes(prompt))&&
+        !(quest&&title==='@collection:'+quest[1]+'_n'))return null
+    return {item,lifetime:readObject(item)?.lifetime,page,order:p.order,sequence:n,prompt,title}
+  }
   function conversionOffer(){
     guard()
-    if(!conversion)return null
+    if(conversion?.kind!=='convertWeapon')return null
     const {item,life,order}=conversion
     weapon(item,life)
     const matches=pages.api.readPrompts().filter(x=>x.view?.prompt==='@spam:weapon_to_schem_prompt')
@@ -70,13 +85,15 @@ export function interactions({actor,client,guard,sequence,objects,readItem,owned
     const p=matches[0]
     if(p.page!==conversion.page||p.order<=order||p.object!==item||p.template?.toLowerCase()!=='script.inputbox'||!p.view.input||
       p.view.disabled||p.view.title!=='@spam:weapon_to_schem_title')return null
-    return {item,page:p.page,order:p.order,sequence:conversion.n}
+    return {item,lifetime:readObject(item)?.lifetime,page:p.page,order:p.order,sequence:conversion.n}
   }
-  function confirmConversion(item,page,order){
-    const offer=conversionOffer(),prior=conversion
+  function answer(kind,item,page,order){
+    const current=kind==='confirmCollection'?collectionOffer:conversionOffer
+    const offer=current(),prior=conversion
     check(offer&&offer.item===item&&offer.page===page&&offer.order===order)
-    return pages.confirmConversion(offer,()=>{
-      check(prior===conversion&&conversionOffer()?.order===order)
+    check(offer.lifetime)
+    return pages.answerItem(kind,offer,()=>{
+      check(prior===conversion&&current()?.order===order&&readObject(item)?.lifetime===offer.lifetime)
       conversion=null
     })
   }
@@ -88,12 +105,15 @@ export function interactions({actor,client,guard,sequence,objects,readItem,owned
     if(kind==='convertWeapon'){
       check(!conversion&&entry.type===115&&!entry.parent&&entry.label==='@spam:weapon_to_schem')
       weapon(item,old.life)
+    }else if(kind==='consumeCollection'){
+      check(!conversion&&entry.type===113&&!entry.parent&&entry.label==='@collection:consume_item')
     }else if(kind==='addRelic')check(entry.type===121&&!entry.parent&&entry.label==='@saga_system:relic_consume')
     else check(entry.type===21)
     const schematic=['@loot_schematic:learn_schematic','@loot_schematic:use_schematic'].includes(entry.label)
     check(schematic===(kind==='learnSchematic'))
     function confirm(){
       check(old===menu&&visible(item)===old.life)
+      if(kind==='consumeCollection')check(!conversion)
       if(kind==='convertWeapon'){
         weapon(item,old.life)
         check(!conversion&&!pages.api.readPrompts().some(x=>x.view?.prompt==='@spam:weapon_to_schem_prompt'))
@@ -109,7 +129,7 @@ export function interactions({actor,client,guard,sequence,objects,readItem,owned
       selectPacket(item,entry.type),()=>{
         confirm()
         menu=null
-        if(kind==='convertWeapon')conversion={item,n,life:old.life,order:pages.order()}
+        if(['convertWeapon','consumeCollection'].includes(kind))conversion={kind,item,n,life:old.life,order:pages.order()}
       })
   }
   function stackMenu(item){
@@ -410,7 +430,7 @@ export function interactions({actor,client,guard,sequence,objects,readItem,owned
         else conversion.page=e.page
       }
       if(conversion&&((e.type==='pageClose'&&conversion.page===e.page)||
-        (['object','parent'].includes(e.type)&&conversion.item===e.id)||values.weapon===conversion.item))
+        (['object','parent'].includes(e.type)&&conversion.item===e.id)||conversion.kind==='convertWeapon'&&values.weapon===conversion.item))
         conversion=null
     }
     if(e.type==='menu'&&menu?.item===e.id)menu=null
@@ -440,7 +460,11 @@ export function interactions({actor,client,guard,sequence,objects,readItem,owned
     guard()
     menu=question=unstack=null
   }
-  return {observe,api:{readStatus,conversionOffer,confirmConversion,
+  return {observe,api:{readStatus,conversionOffer,collectionOffer,
+    confirmConversion:(item,page,order)=>answer('confirmConversion',item,page,order),
+    cancelConversion:(item,page,order)=>answer('cancelConversion',item,page,order),
+    consumeCollection:(id,n,index)=>chooseUse('consumeCollection',id,n,index),
+    confirmCollection:(item,page,order)=>answer('confirmCollection',item,page,order),
     convertWeapon:(id,n,index)=>chooseUse('convertWeapon',id,n,index),
     dismissStack,stackMenu,stack:(id,n)=>chooseStack(id,n,'stack'),
     unstack:(id,n)=>chooseStack(id,n,'unstack'),quantityOffer,splitQuantity,vendorInventory,purchaseListing,retrieveListing,
