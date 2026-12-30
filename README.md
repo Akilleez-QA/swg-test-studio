@@ -2380,3 +2380,31 @@ current leader's own edit and call `saveGuildMessage(page,order,text)`
 on the matching input. The host must confirm current authority and keep
 page use exclusive. Reopen and compare view.value separately. A submission
 is neither a receipt nor a persisted value.
+
+### Ordinary NPC stock quotes
+
+On an exclusive receiver use `await requestTokenQuote(item,seller)`
+for a visible preview in the seller's npc_only container. This needs
+the actual parent chain, matched templates and a current session.
+Inspect status, sample revision, staticName and the exact localized
+cost. A missing or ambiguous cost cannot be purchased. Use
+`discardTokenQuote()` on any loss of access or offer context.
+
+Request a fresh `objectMenu(item)`. Only an enabled server-notified root
+ITEM_PUBLIC_CONTAINER_USE1 is supported. **Selection spends funds**.
+After explicit authorization use
+`confirmTokenPurchase(item,sequence,entry.item,{prefix,tokens,credits,creditSuffix})`.
+Provide the matched vendor_sale_object_justify_line prefix, ordered
+tokens as {key,label,count}, explicit nonnegative extra credits and
+the localized vendor_credits suffix when applicable. The host must
+verify the active stock handler, seller, exact localization and unique
+denomination mapping. The quote carries display names only. Studio
+compares the complete quote and consumes the offer before sending.
+There is no price lock, second server confirmation or automatic retry.
+
+For each independently observed owner object, requestItemAttributes
+now includes stack.key and count when named, or boxCounts for replicated
+heroic token box entries. Preserve exact static keys across snapshots.
+Missing counts remain unknown. Observe inventory, wallet, refusal and
+delivered object independently. A listed cost cannot prove the actual
+discount or debit. Partial inventory cannot establish a total.

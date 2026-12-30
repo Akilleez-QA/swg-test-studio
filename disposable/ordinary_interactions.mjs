@@ -11,7 +11,7 @@ const plain=['stopDance','stopMusic','pauseMusic','stopGroupDance','stopBand','s
 const check=(ok,msg='Unavailable ordinary interaction')=>{if(!ok)throw Error(msg)}
 
 export function interactions({actor,client,guard,sequence,objects,readItem,owned,send,
-  submit,complete,commandPacket,valid,onObservation,onCommandTimer,readObject,readQuest,pages}){
+  submit,complete,commandPacket,valid,onObservation,onCommandTimer,readObject,readQuest,pages,vendorAttributes}){
   const values={cash:null,bank:null,group:null,inviter:null,weapon:null,guildId:null,pvpFaction:null,pvpType:null,inCombat:null,lookAt:null,intendedTarget:null,performanceStart:null,performanceType:null}
   const readStatus=()=>{guard();return {...values}}
   let menu,question,unstack,menuSequence=0
@@ -96,6 +96,67 @@ export function interactions({actor,client,guard,sequence,objects,readItem,owned
       check(prior===conversion&&current()?.order===order&&readObject(item)?.lifetime===offer.lifetime)
       conversion=null
     })
+  }
+  // Only a contained public preview, never an arbitrary attributes target.
+  let quote,quoteEpoch=0,reading
+  function stock(item,seller){
+    const preview=readObject(item),box=readObject(preview?.parent),owner=readObject(seller)
+    check(preview&&owner&&seller!==actor&&valid(seller)&&valid(item)&&
+      /^object\/tangible\/container\/vendor\/(shared_)?npc_only\.iff$/.test(box?.template))
+    const inventory=box.parent===seller?null:readObject(box.parent)
+    check(box.parent===seller||inventory?.parent===seller)
+    return {item,preview,box,inventory,owner}
+  }
+  async function requestTokenQuote(item,seller){
+    const session=guard().session
+    check(session&&!quote&&!reading)
+    const select=()=>{check(guard().session===session);return stock(item,seller)}
+    const prior=select(),epoch=++quoteEpoch
+    let result
+    reading={item,count:0}
+    try{result=await vendorAttributes(item,select)}
+    finally{reading=null}
+    if(result.status!=='observed')return result
+    check(epoch===quoteEpoch&&JSON.stringify(prior)===JSON.stringify(select()))
+    const costs=result.sample.rows.filter(([key])=>key==='@set_bonus:vendor_cost')
+    if(costs.length!==1||!costs[0][1])return {...result,status:'unquoted'}
+    const offer={...result,cost:costs[0][1]}
+    quote={offer,session,prior,menuSequence}
+    return structuredClone(offer)
+  }
+  function discardTokenQuote(){
+    guard()
+    quote=null
+    quoteEpoch++
+  }
+  function confirmTokenPurchase(item,n,index,price){
+    const old=menu,q=quote,entry=old?.offer.entries.find(x=>x.item===index)
+    check(q&&q.prior.item===item&&old?.item===item&&old.n===n&&n>q.menuSequence&&
+      entry?.type===69&&entry.notify&&entry.enabled&&!entry.parent)
+    const {prefix,tokens,credits,creditSuffix}=structuredClone(price)
+    check(typeof prefix==='string'&&!/\[\d+\]/.test(prefix)&&Array.isArray(tokens)&&tokens.length>0&&
+      Number.isSafeInteger(credits)&&credits>=0&&(!credits||typeof creditSuffix==='string'&&creditSuffix&&!/^[0-9]|[\r\n]/.test(creditSuffix)))
+    let cost=prefix
+    const keys=new Set(),labels=new Set()
+    for(const {key,label,count} of tokens){
+      check(typeof key==='string'&&/^[a-zA-Z0-9_]+$/.test(key)&&!keys.has(key)&&
+        typeof label==='string'&&label&&!/[\r\n]/.test(label)&&!labels.has(label)&&
+        Number.isSafeInteger(count)&&count>0)
+      keys.add(key);labels.add(label)
+      cost+='['+count+'] '+label+'\n'
+    }
+    if(credits)cost+=credits+creditSuffix
+    check(cost===q.offer.cost)
+    function current(){
+      check(q===quote&&guard().session===q.session&&old===menu&&visible(item)===old.life&&
+        JSON.stringify(stock(item,q.prior.owner.id))===JSON.stringify(q.prior))
+    }
+    current()
+    return submit(structuredClone({kind:'confirmTokenPurchase',actor,item,sequence:n,entry,
+      offer:q.offer,tokens,credits,wallet:readStatus()}),selectPacket(item,entry.type),()=>{
+        current()
+        menu=quote=null
+      })
   }
   function guildMenu(kind,item,n,index){
     const old=menu,entry=old?.offer.entries.find(x=>x.item===index)
@@ -379,6 +440,9 @@ export function interactions({actor,client,guard,sequence,objects,readItem,owned
     })
   }
   function observe(packet,e){
+    if(reading&&e?.type==='attributes'&&e.id===reading.item&&++reading.count>1)quoteEpoch++
+    if(quote&&[quote.prior.item,quote.prior.owner.id,quote.prior.box.id,quote.prior.inventory?.id].includes(e?.id)&&
+      (['parent','object'].includes(e?.type)||e?.type==='attributes'&&e.id===quote.prior.item))quote=null
     if(onCommandTimer&&ownerFrame(packet,1096)){
       guard()
       const r=new client.Reader(packet)
@@ -476,6 +540,7 @@ export function interactions({actor,client,guard,sequence,objects,readItem,owned
     menu=question=unstack=null
   }
   return {observe,api:{readStatus,conversionOffer,collectionOffer,
+    requestTokenQuote,discardTokenQuote,confirmTokenPurchase,
     permissionList:(...args)=>guildMenu('permissionList',...args),
     editGuildMessage:(...args)=>guildMenu('editGuildMessage',...args),
     requestMembership:(page,order,title)=>pages.guildPage('requestMembership',page,order,title,()=>values.guildId),

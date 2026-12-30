@@ -1228,3 +1228,49 @@ test('guild pages stay independent and notified terminal choices retain manageme
   assert.deepEqual(sent.at(-1),client.pageResponse(15,0,['Hello']))
   assert.throws(()=>api.saveGuildMessage(15,order,'Hello'))
 })
+
+test('token quote binds the vendor chain, observed denomination text, credits and subsequent menu',async()=>{
+  const {api,event,sent}=session()
+  seen(event,'301','0')
+  event({type:'object',id:'302',present:true,template:'object/tangible/container/vendor/shared_npc_only.iff'})
+  event({type:'parent',id:'302',parent:'301',arrangement:-1})
+  event({type:'baselines',id:'302'})
+  seen(event,'303','302')
+  await assert.rejects(api.requestTokenQuote('303','401'))
+  const cost='Cost\n[2] Coin\n3 credits'
+  const answer=cat(header('AttributeListMessage',5),net(303),str('example'),
+    u(1),str('@set_bonus:vendor_cost'),wide(cost),u(2))
+  for(const n of [1,2]){
+    const q=api.requestTokenQuote('303','301')
+    api.raw(answer)
+    api.raw(cat(header('ObjControllerMessage',5),u(11),u(279),net(actor),u(0),u(n),u(0),u(0),u(0)))
+    assert.equal((await q).cost,cost)
+    const menu=api.objectMenu('303')
+    event({type:'menu',id:'303',sequence:n,entries:[{item:1,parent:0,flags:3,type:69,label:''}]})
+    await menu
+    const price={prefix:'Cost\n',tokens:[{key:'coin',label:'Coin',count:2}],credits:3,creditSuffix:' credits'}
+    assert.throws(()=>api.confirmTokenPurchase('303',n,1,{...price,credits:0}))
+    if(n===1)api.raw(answer)
+    else{
+      api.confirmTokenPurchase('303',n,1,price)
+      assert.equal(sent.at(-1).readUInt16LE(14),69)
+    }
+    assert.throws(()=>api.confirmTokenPurchase('303',n,1,price))
+  }
+})
+
+test('observed loose and boxed denominations keep zero separate from missing',async()=>{
+  const {api,event}=session()
+  seen(event,'201',actor)
+  for(const [n,name] of [[1,'coin'],[2,'item_heroic_token_box_01_01']]){
+    const id=String(201+n)
+    seen(event,id,'201')
+    const p=api.requestItemAttributes(id)
+    api.raw(cat(header('AttributeListMessage',5),net(id),str(name),u(2),
+      str('@static_item_n:coin'),wide('0'),str('@static_item_n:other'),wide('5'),u(1)))
+    api.raw(cat(header('ObjControllerMessage',5),u(11),u(279),net(actor),u(0),u(n),u(0),u(0),u(0)))
+    const result=await p
+    if(n===1)assert.deepEqual(result.stack,{key:'coin',count:null})
+    else assert.deepEqual(result.boxCounts,[{key:'coin',count:0},{key:'other',count:5}])
+  }
+})

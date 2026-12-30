@@ -40,8 +40,14 @@ export function ownerAttributes({actor,client,guard,objects,owned,valid,pathFor,
       revision:revisions.get(row)??null}
   }
   function requestItemAttributes(id){
-    const item=select(id),life=objects.get(id),n=sequence()
-    const request={kind:'requestItemAttributes',actor,sequence:n,item:Object.freeze(item)}
+    return request(id,select,'requestItemAttributes')
+  }
+  function request(id,select,kind){
+    const s=guard()
+    check(s.session&&(!session||s.session===session))
+    session=s.session
+    const item=select(id),life=objects.get(id),n=sequence(),last=revisions.get(life)
+    const request={kind,actor,sequence:n,item:Object.freeze(item)}
     let reply=null,sample=null,invalid=null
     const same=()=>JSON.stringify(select(id))===JSON.stringify(item)
     return send(request,client.attributeRequest(actor,id,n),(event,changes,notice,packet)=>{
@@ -62,7 +68,7 @@ export function ownerAttributes({actor,client,guard,objects,owned,valid,pathFor,
         const revision=r.int()
         check(r.pos===packet.length)
         if(sample)invalid='ambiguous'
-        else if(item.revision!==null&&revision<item.revision)invalid='older-revision'
+        else if(last!==undefined&&revision<last)invalid='older-revision'
         else sample={staticName,rows,revision,serverTime:readServerTime()}
       }
       if(packet?.length>=30&&packet.readUInt32LE(2)===opcode('ObjControllerMessage')&&
@@ -77,8 +83,20 @@ export function ownerAttributes({actor,client,guard,objects,owned,valid,pathFor,
       if(!reply||(!reply.result&&!sample&&!invalid))return
       const status=reply.result?'rejected':invalid??'observed'
       if(status==='observed')revisions.set(life,sample.revision)
-      complete({...request,reply,status,sample:status==='observed'?sample:null})
+      const result={...request,reply,status,sample:status==='observed'?sample:null}
+      if(status==='observed'&&kind==='requestItemAttributes'&&sample.staticName){
+        if(sample.staticName==='item_heroic_token_box_01_01'){
+          const counts=new Map()
+          for(const [name,value] of sample.rows){
+            const key=/^@static_item_n:([a-zA-Z0-9_]+)$/.exec(name)?.[1]
+            if(!key)continue
+            counts.set(key,!counts.has(key)&&/^\d+$/.test(value)&&Number.isSafeInteger(+value)?+value:null)
+          }
+          result.boxCounts=[...counts].map(([key,count])=>({key,count}))
+        }else result.stack={key:sample.staticName,count:item.quantity??null}
+      }
+      complete(result)
     },()=>check(same()))
   }
-  return {clock,readServerTime,requestItemAttributes}
+  return {clock,readServerTime,requestItemAttributes,vendor:(id,select)=>request(id,select,'requestTokenQuote')}
 }
