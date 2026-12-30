@@ -617,6 +617,11 @@ export function interactions({actor,client,assets,itemInfo,noTradeTable,performa
     return command('bandFlourish','0',index+' '+dance,verify)
   }
   function perform(kind,arg){
+    if(kind==='groupdance'){
+      const session=guard().session
+      check(arguments.length===1&&session)
+      return command(kind,'0','',()=>check(guard().session===session))
+    }
     if(named.includes(kind))check(typeof arg==='string'&&/^[A-Za-z0-9][A-Za-z0-9 _-]{0,63}$/.test(arg))
     else if(['flourish','bandFlourish'].includes(kind))check(Number.isInteger(arg)&&arg>=1&&arg<=9)
     else check(plain.includes(kind)&&arg===undefined)

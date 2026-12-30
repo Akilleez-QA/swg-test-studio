@@ -1849,6 +1849,16 @@ The existing current-session and action authorization checks apply.
   stopGroupDance, stopBand, stopListening or stopWatching without arguments.
   These return correlated command results. Check actual owner status
   independently for membership and performance effects.
+* Call `await actions.perform('groupdance')` once for an intentional self
+  participation toggle, including while performing. The host must authorize
+  kind `groupdance`, actor, target `'0'`, empty params and sequence.
+  This command is separate from starting, changing or stopping a dance.
+  The return covers the matching queue reply only. Observe personal
+  `onObservation` events of kind `system` with key
+  `@performance:dance_group_on` or `@performance:dance_group_off` separately.
+  These have no command sequence. The ordinary client has no independent
+  readback of the participation setting. Keep it unknown and never retry
+  a toggle on silence.
 
 ### Observe a refused ordinary container transfer
 

@@ -2525,3 +2525,33 @@ test('selected collection firsts require complete versioned receipts and withhol
   assert.doesNotMatch(JSON.stringify(rows),/Private Name|986541|765499|654987|unrelated|marker/)
   assert.equal(sent.length,0)
 })
+
+test('groupdance is an explicit self toggle independent of performance, notices and queue results',async()=>{
+  const requests=[],rows=[]
+  const denied=session({authorize:()=>false})
+  assert.throws(()=>denied.api.perform('groupdance'))
+  assert.equal(denied.sent.length,0)
+  const {api,event,sent}=session({authorize:r=>{requests.push(r);return true},
+    onObservation:e=>{if(e.kind==='system')rows.push(e)}})
+  api.raw(pack(6,cat(u(1,2),u(20,2),u(7)),true))
+  assert.equal(api.readStatus().performanceType,7)
+  assert.throws(()=>api.perform('groupdance',''))
+  assert.throws(()=>api.perform('groupdance',undefined,'other'))
+  const reply=api.perform('groupdance')
+  assert.deepEqual(requests,[{kind:'groupdance',actor,target:'0',params:'',sequence:1}])
+  assert.equal(sent[0].readUInt32LE(30),opcode('groupdance'))
+  assert.equal(sent[0].readBigInt64LE(34),0n)
+  assert.equal(sent[0].readUInt32LE(42),0)
+  assert.equal(sent[0].length,46)
+  const notice=(flags,suffix)=>api.raw(cat(header('ChatSystemMessage',4),Buffer.of(flags),
+    wide('@performance:dance_group_'+suffix),wide('')))
+  notice(1,'on')
+  notice(0,'off')
+  event({type:'result',kind:'say',sequence:2,result:0})
+  event({type:'result',kind:'say',sequence:1,result:1,detail:20})
+  assert.deepEqual(await reply,{kind:'groupdance',sequence:1,result:1,detail:20,wait:null})
+  notice(0,'on')
+  assert.deepEqual(rows.map(r=>r.key),['@performance:dance_group_off','@performance:dance_group_on'])
+  assert.equal(sent.length,1)
+  assert.equal(api.readStatus().performanceType,7)
+})
