@@ -63,6 +63,9 @@ export async function load(library,{ordinaryWorld=false}={}) {
     // Preserve the fields stock details() consumed but discarded. The
     // source is hash checked above. No changes to the installed web client.
     if(path==='lib/world-messages.js'){
+      source=replace(source,'else if (field === 4 || field === 5) body.u32();',`
+      else if (field===4) fields.pvpFaction=body.u32();
+      else if (field===5) fields.pvpType=body.int();`)
       source=replace(source,'else if (creature && [9,15,19,20].includes(field)) body.int();',`
       else if (creature && field===20) fields.performanceType=body.int();
       else if (creature && field===19) fields.performanceStart=body.int();

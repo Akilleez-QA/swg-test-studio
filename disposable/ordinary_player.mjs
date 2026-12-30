@@ -83,7 +83,8 @@ function shared(r,f,s){
   else if(f===1){r.text();r.u32();r.text()}
   else if(f===2)r.take(2*r.u32())
   else if(f===5||f===6)r.take(4*r.u32())
-  else if(f===7||f===11)r.text()
+  else if(f===7)s.skillTitle=r.text()
+  else if(f===11)r.text()
   else if(f===12)s.points=r.int()
   else if(f===13)s.kills=r.int()
   else if(f===14)s.lifetimePoints=r.take(8).readBigInt64LE().toString()
@@ -139,7 +140,7 @@ export function playerFacts(p,slot){
     return value
   }
   const gcw=stats?{points:stats.points,kills:stats.kills,lifetimePoints:stats.lifetimePoints,lifetimeKills:stats.lifetimeKills}:null
-  return structuredClone({gcw,rank:p[6]??null,
+  return structuredClone({gcw,skillTitle:stats?.skillTitle??null,rank:p[6]??null,
     drafts:o?{revision:o.drafts.revision,rows:[...o.drafts.rows.values()]}:null,
     pet:o?{id:o.petId,commands:o[21],toggled:o[22]}:null})
 }

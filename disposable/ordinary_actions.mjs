@@ -1,3 +1,5 @@
+import {ownerBuffs} from './ordinary_creature.mjs'
+import {createHash} from 'node:crypto'
 import {sellerActions} from './ordinary_seller.mjs'
 import {sampling,resourceFields} from './ordinary_sampling.mjs'
 import {selections} from './ordinary_selection.mjs'
@@ -102,10 +104,20 @@ function quantity(packet,client){
   }
 }
 
-export function ordinaryActions({peer,client,current,authorize,signal,catalog,itemInfo,ground,readPose,renderer,onWaypoint,onObservation,onCommandTimer,onPersonalText,onDelivery,onGameEvent,onPrompt,assets,peers=[],onPeer}){
+export function ordinaryActions({peer,client,current,authorize,signal,catalog,itemInfo,ground,readPose,renderer,onWaypoint,onObservation,onCommandTimer,onPersonalText,onDelivery,onGameEvent,onPrompt,assets,peers=[],onPeer,collectionSlots=[]}){
   const actor=peer.actor,fields=actorFields(actor,client),objects=new Map()
   need(valid(actor)&&typeof authorize==='function'&&signal,'Missing ordinary session')
   const waypoints=waypointList(actor,client)
+  need(Array.isArray(collectionSlots)&&collectionSlots.length<=1024,'Invalid collection list')
+  const slots=collectionSlots.map(({slotIdIndex,beginSlotId,endSlotId,counterTypeSlot})=>
+    ({slotIdIndex,beginSlotId,endSlotId,counterTypeSlot}))
+  let priorProgress,progressSource=null
+  function progress(){
+    const stats=waypoints.facts()
+    if(!stats?.gcw)return null
+    return {actor,gcw:stats.gcw,slots:slots.map(slot=>({...slot,value:waypoints.facts(slot)}))}
+  }
+  function readProgress(){guard();return progress()}
   let scene,pose,pending,failure,lastSequence=0,lastStamp
   function guard(){
     const s=current()
@@ -160,6 +172,7 @@ export function ordinaryActions({peer,client,current,authorize,signal,catalog,it
       return {submitted:true}
     }catch(error){close(error);throw error}
   }
+  const buffs=ownerBuffs(actor,client,guard,onObservation)
   const pages=ordinaryPages({actor,client,guard,submit,onPrompt,onDelivery,onGameEvent,visiblePeer:id=>peers.includes(id)&&observers.readPeer(id)})
   const extra=interactions({actor,client,guard,sequence,objects,readItem,owned,send,
     submit,complete,commandPacket,valid,onObservation,onCommandTimer,readObject,readQuest,pages})
@@ -347,6 +360,15 @@ export function ordinaryActions({peer,client,current,authorize,signal,catalog,it
     const range=same&&location.pose&&pose?Math.hypot(...pose.position.map((n,i)=>n-location.pose.position[i])):null
     return structuredClone({actor,scene,id,lifetime,template:pathFor(row)??row.template,
       parent,cell,pose,range,location})
+  }
+  function readTemplate(id){
+    const target=readObject(id)
+    const path=target?.template
+    if(typeof path!=='string'||!/^object\/[a-z0-9_./-]+\.iff$/.test(path)||path.includes('..'))return null
+    const measured=assets?.measuredFile?.(path)
+    const bytes=assets?.measuredFile?measured?.bytes:assets?.file?.(path)
+    const sha256=Buffer.isBuffer(bytes)&&bytes.length?createHash('sha256').update(bytes).digest('hex'):null
+    return {actor,id,lifetime:target.lifetime,path,sha256,source:measured?.source??null,archive:measured?.archive??null}
   }
   function readItem(id){
     guard()
@@ -557,6 +579,7 @@ export function ordinaryActions({peer,client,current,authorize,signal,catalog,it
       observers.observe(event,scene,oldParent)
       pages.observe(event)
       survey.observe(packet,event,pages.order())
+      buffs.observe(packet,pages.order())
       selected.observe(packet,pages.order(),event)
       extra.observe(packet,event)
       // parseWorld drops delivery flags and out-of-band data. Only emit a
@@ -575,6 +598,15 @@ export function ordinaryActions({peer,client,current,authorize,signal,catalog,it
       if(itemPacket||['details','baselines','object','parent'].includes(event?.type))
         inventoryChanges(itemId,oldParent)
       const changes=waypoints.receive(packet,event)
+      if(onObservation&&progressSource!==waypoints.progressSource()){
+        progressSource=waypoints.progressSource()
+        const after=progress()
+        if(JSON.stringify(after)!==JSON.stringify(priorProgress??null)){
+          const before=priorProgress??null
+          priorProgress=after
+          onObservation({kind:'progress',actor,order:pages.order(),before:structuredClone(before),after:structuredClone(after)})
+        }
+      }
       const capacity=event?.type==='chat'&&event.kind==='system'&&
         event.text==='@base_player:too_many_waypoints'&&packet?.[6]===0&&
         packet.readUInt32LE(2)===client.opcode('ChatSystemMessage')?event.text:null
@@ -637,7 +669,7 @@ export function ordinaryActions({peer,client,current,authorize,signal,catalog,it
       JSON.stringify(position())===JSON.stringify(original),'No matched rendered frame')
     return frame
   }
-  return Object.freeze({...extra.api,...seller,...survey.api,...selected.api,...pages.api,readObject,readQuest,readExperience,
+  return Object.freeze({...extra.api,readBuffs:buffs.readBuffs,readProgress,readTemplate,readQuestFlags:questId=>{guard();return waypoints.flags(questId)},...seller,...survey.api,...selected.api,...pages.api,readObject,readQuest,readExperience,
     readPlayer(){guard();return waypoints.facts()},
     readCollection(slot){guard();need(slot,'Missing slot');return waypoints.facts(slot)},
     requestItemAttributes:attributes.requestItemAttributes,

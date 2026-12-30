@@ -2,7 +2,7 @@ import {timer} from './command_timer.mjs'
 // Passive owner observations plus one explicit command. No timers or automatic followups.
 import {actorFields} from './actor_fields.mjs'
 import {bMode} from './swg_test_studio/b_mode.mjs'
-import {skipEquipment484} from './equipment484.mjs'
+import {pools} from './ordinary_creature.mjs'
 
 const need=ok=>{if(!ok)throw Error('Invalid ordinary ability state')}
 const id=value=>typeof value==='string'&&/^[1-9][0-9]{0,18}$/.test(value)&&BigInt(value)<2n**63n
@@ -132,43 +132,6 @@ function impacts(r,actor,target){
     if(defender===target)rows.push({actionId,actionNameCrc,target,defense,effect,hitLocation,damageAmount})
   }
   return rows
-}
-
-// Native CREO6 through both pool vectors, including the ADD tag in the effects map.
-function pools(r,delta,client,base,state){
-  const count=r.u16(),seen=new Set()
-  need(count>0&&count<=35&&(delta||count>=23))
-  for(let i=0;i<(delta?count:23);i++){
-    const f=delta?r.u16():i
-    need(f<=34&&!seen.has(f));seen.add(f)
-    if(f===1)ref(r)
-    else if(f===2)flag(r)
-    else if([3,5,6,7].includes(f)){
-      const n=r.u32();r.u32();need(n<=1024)
-      for(let j=0;j<n;j++){
-        const op=delta||f===7?r.byte():0
-        need(op<=(delta?2:0))
-        if(f===7){r.text();r.text();r.text();r.take(16)}
-        else if(op!==2)r.take(f===6?4:8)
-      }
-    }else if(f===8)r.u16()
-    else if([0,4,9,15,19,20,29].includes(f))r.u32()
-    else if([10,11,24].includes(f))r.text()
-    else if([12,13,16,17,34].includes(f))r.take(8)
-    else if(f===14){r.take(8);r.text();r.take(8)}
-    else if([18,25,27,28,30,31,32].includes(f))r.byte()
-    else if(f===21||f===22){
-      const next=client.readPool(r,delta),prior=state[f]
-      need(delta?prior&&((next.revision-prior.revision)>>>0)<=next.count:!prior)
-      state[f]=client.mergePool(prior,next)
-      need(state[f].values?.length>=3)
-    }else if(delta&&(f===23||f===33)){
-      const n=r.u32()
-      if(n)skipEquipment484(r,base,n);else r.u32()
-    }else if(delta&&i===count-1&&r.pos<r.packet.length)r.take(r.packet.length-r.pos)
-    else need(false)
-  }
-  if(delta||count===23)end(r)
 }
 
 export function ordinaryAbility({client,peer,current,authorize,catalog,signal,onObservation}){

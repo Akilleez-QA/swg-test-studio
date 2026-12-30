@@ -59,8 +59,11 @@ function view(r,delta,prior,player){
       player.journal={revision,rows}
     }else if(f===4||f===5){
       const bytes=r.u32()
-      need(bytes===Math.ceil(r.u32()/8))
-      r.take(bytes)
+      const size=r.u32()
+      need(bytes===Math.ceil(size/8))
+      player['bits'+f]={size,data:Buffer.from(r.take(bytes))}
+    }else if(f===6){
+      player.currentQuest=r.u32()
     }else if(f===8)r.text()
     else r.u32()
   }
@@ -122,5 +125,16 @@ export function waypointList(actor,{Reader,opcode}){
     const p=players.get(owner)
     return invalid||!actorReady||!p?.ready?null:playerFacts(p,slot)
   }
-  return {read,receive,query,facts}
+  function flags(id){
+    need(Number.isInteger(id)&&id>=0&&id<=0x7fffffff)
+    const p=players.get(owner)
+    if(invalid||!actorReady||!p?.ready||!p.state)return null
+    const test=b=>id<b.size?!!(b.data[id>>>3]&(1<<(id&7))):false
+    return {actor,player:owner,id,active:test(p.bits5),completed:test(p.bits4),currentQuest:p.currentQuest}
+  }
+  function progressSource(){
+    const p=players.get(owner)
+    return invalid||!actorReady||!p?.ready?null:p[3]??null
+  }
+  return {read,receive,query,facts,flags,progressSource}
 }

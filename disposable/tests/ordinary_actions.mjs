@@ -747,7 +747,9 @@ test('matched category enumeration and attribute inheritance use canonical CRCs'
 })
 
 test('owner player views retain actual counters, draft references, pet bar and separate owner timers',()=>{
-  const timers=[],{api,event}=session({onCommandTimer:t=>timers.push(t)})
+  const changes=[],timers=[],{api,event}=session({onCommandTimer:t=>timers.push(t),
+    collectionSlots:[{counterTypeSlot:true,slotIdIndex:0,beginSlotId:7,endSlotId:10}],
+    onObservation:e=>{if(e.kind==='progress')changes.push(e)}})
   const frame=(view,data,d=false)=>api.raw(pack(view,data,d,'111','YALP'))
   event({type:'object',present:true,id:'111',template:'object/player/shared_player.iff'})
   event({type:'parent',id:'111',parent:actor})
@@ -779,6 +781,10 @@ test('owner player views retain actual counters, draft references, pet bar and s
     u(0),Buffer.of(4),u(0),u(0),u(11),u(0),u(0)))
   assert.equal(timers.length,1)
   assert.equal(timers[0].values.cooldown.groupCRC,11)
+  frame(3,cat(u(2,2),u(12,2),u(80),u(16,2),u(2),u(10),Buffer.of(0,3)),true)
+  assert.equal(changes.at(-1).before.slots[0].value,5)
+  assert.equal(changes.at(-1).after.slots[0].value,6)
+  assert.equal(api.readProgress().gcw.points,80)
 })
 
 test('owner guild reply and observed weapon and target fields remain independent',()=>{
@@ -954,4 +960,50 @@ test('personal prose preserves explicit recipient and delivered object fields on
   assert.equal(rows.length,1)
   assert.equal(rows[0].roles.actor.id,actor)
   assert.equal(rows[0].roles.target.id,'222')
+})
+
+test('owner native buff baseline and removal, faction and legacy quest bits remain separate',()=>{
+  const {api,event}=session()
+  const pair=Buffer.alloc(8),w=n=>u(n,2),entry=cat(u(55),u(41),u(0),u(5),net(23),u(2))
+  api.raw(pack(6,cat(w(27),u(0),pair,Buffer.of(0),pair,u(0),pair,pair,pair,w(1),u(0),w(0),w(0),pair,pair,
+    pair,w(0),pair,u(0),pair,pair,Buffer.of(0),u(0),u(0),u(3),u(7),u(60),u(0),u(30),
+    u(3),u(4),u(80),u(0),u(75),pair,str(''),Buffer.of(1),u(1),u(5),Buffer.of(0),entry)))
+  assert.equal(api.readBuffs().rows[0].caster,'23')
+  api.raw(pack(6,cat(w(1),w(26),u(1),u(6),Buffer.of(1),entry),true))
+  assert.deepEqual(api.readBuffs(),{revision:6,rows:[]})
+  api.raw(pack(3,cat(w(2),w(4),u(55),w(5),u(2)),true))
+  assert.equal(api.readStatus().pvpFaction,55)
+  event({type:'object',present:true,id:'111',template:'object/player/shared_player.iff'})
+  event({type:'parent',id:'111',parent:actor})
+  event({type:'baselines',id:'111'})
+  event({type:'baselines',id:actor})
+  api.raw(pack(8,cat(w(9),Buffer.alloc(24),u(1),u(8),Buffer.of(2),pair,u(42),pair,str('')),false,'111','YALP'))
+  assert.equal(api.readQuestFlags(1).completed,true)
+  assert.equal(api.readQuestFlags(1).active,false)
+  assert.equal(api.readQuestFlags(1).currentQuest,42)
+  assert.equal(api.readQuest(42).value,null)
+})
+
+test('template measurement uses actual loader precedence and object lifetime',async()=>{
+  const {observedAssets}=await import('../ordinary_assets.mjs')
+  const {mkdirSync,mkdtempSync,writeFileSync,rmSync}=await import('node:fs')
+  const {tmpdir}=await import('node:os')
+  const {createHash}=await import('node:crypto')
+  const root=mkdtempSync(tmpdir()+'/ordinary-assets-')
+  try{
+    for(const folder of ['data','client']){
+      mkdirSync(root+'/'+folder+'/object',{recursive:true})
+      writeFileSync(root+'/'+folder+'/object/example.iff',folder)
+    }
+    const assets=await observedAssets(process.env.STUDIO_TEST_LIBRARY,root+'/data',root+'/client')
+    const {api,event}=session({assets})
+    event({type:'object',present:true,id:'222',template:'object/example.iff'})
+    event({type:'baselines',id:'222'})
+    const result=api.readTemplate('222')
+    assert.equal(result.source,'data')
+    assert.equal(result.sha256,createHash('sha256').update('data').digest('hex'))
+    assert.equal(assets.file(result.path).toString(),'data')
+    event({type:'object',present:false,id:'222'})
+    assert.equal(api.readTemplate('222'),null)
+  }finally{rmSync(root,{recursive:true})}
 })

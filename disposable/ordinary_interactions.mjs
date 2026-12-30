@@ -12,7 +12,7 @@ const check=(ok,msg='Unavailable ordinary interaction')=>{if(!ok)throw Error(msg
 
 export function interactions({actor,client,guard,sequence,objects,readItem,owned,send,
   submit,complete,commandPacket,valid,onObservation,onCommandTimer,readObject,readQuest,pages}){
-  const values={cash:null,bank:null,group:null,inviter:null,weapon:null,guildId:null,lookAt:null,intendedTarget:null,performanceStart:null,performanceType:null}
+  const values={cash:null,bank:null,group:null,inviter:null,weapon:null,guildId:null,pvpFaction:null,pvpType:null,inCombat:null,lookAt:null,intendedTarget:null,performanceStart:null,performanceType:null}
   const readStatus=()=>{guard();return {...values}}
   let menu,question,unstack,menuSequence=0
   const emit=event=>onObservation?.(Object.freeze({actor,...event}))

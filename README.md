@@ -2246,3 +2246,31 @@ A page association alone cannot prove who owns the script.
    delivered inventory object. Verify current lifetime, staticName via
    requestItemAttributes, and readItem quantity. No listing ID travels
    with this notice. Neither submission nor balance change proves delivery.
+
+### Owner progression and client asset measurements
+
+Include `ordinary_creature.mjs` and `equipment484.mjs` when packaging
+ordinary actions or abilities. `readBuffs()` returns the current complete
+owner buff revision, with CRC, raw endtime, duration, caster, value and
+stackCount. An unsupported or broken stream returns null. `readStatus()`
+adds raw pvpFaction, pvpType and inCombat. `readPlayer()` includes skillTitle.
+These do not establish target hostility or attack permission.
+
+Pass optional `collectionSlots` (matched readCollection descriptors) and
+compare `readProgress()` on the same authenticated actor after reconnect.
+Each receiver starts fresh. Progress observations include ordered before and
+after snapshots for GCW and selected slots. Use matched collection thresholds
+for completion. `readQuestFlags(legacyQuestId)` reads a numeric bit index
+and returns active, completed and the separate raw currentQuest field.
+Only use IDs with a verified legacy mapping. A CRC belongs in readQuest.
+Neither absent journal data nor an unrelated flag proves a hidden quest.
+
+For optional provenance, import `observedAssets` from ordinary_assets.mjs.
+Pass `await observedAssets(library,dataRoot,clientRoot)` as the same assets
+instance to World and ordinary actions. `readTemplate(id)` resolves that
+loaded object's current template and SHA-256. The measured loader identifies
+the winning data file, loose client file or archive for this read. The stock
+loader alone leaves the origin unknown. Use measuredFile on trusted matched
+localization asset names for the same resolution. Keep roots and payloads
+local. This does not establish server content, cached renderer state, region
+residency, collision, or effect visibility.
