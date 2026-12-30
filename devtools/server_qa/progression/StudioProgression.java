@@ -62,7 +62,7 @@ final class StudioProgression {
         if(!condition) throw new IllegalStateException(reason);
     }
 
-    private static void identity(obj_id p,Selection s,BooleanSupplier current) throws Exception {
+    static void identity(obj_id p,Selection s,BooleanSupplier current) throws Exception {
         check(current.getAsBoolean() && isIdValid(p) && p.getValue()==s.characterId &&
             s.characterId>1 && (("create".equals(s.mode) && s.createdId==s.characterId) ||
             ("modify".equals(s.mode) && s.createdId==0)), "selection");

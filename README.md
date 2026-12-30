@@ -1668,3 +1668,40 @@ reports `refused`. Only a server LogoutMessage after the request yields
 `sitResult` and `logoutResult` carry sequence, numerical result and available
 detail. Refusal does not force a disconnect or a retry. If the game stays
 silent, the host can explicitly cancel and retain the pending state.
+
+### Owner-only progression notifications for QA builds
+
+Compile both Java files in `devtools/server_qa/progression` with the
+matching game classes. The trusted game-thread caller keeps one
+`ProgressionOwner.pending(self, selection, sameLogin)` instance per
+selected login. The supplier must check the actual login lifetime and
+controlled self, including replacement or transfer. A login timestamp alone
+is insufficient. Call `complete(result)` once after successful application
+or `failed()` on application failure. Invalidate the instance on logout,
+replacement or unload. Never retry an uncertain send.
+
+The stock Java `sendConsoleMessage(self, text)` resolves only that object's
+attached client and sends a reliable ConGenericMessage with message ID zero.
+The reserved STUDIO1 payload carries a fresh per-login correlation, character
+ID and login time, followed on success by the measured Result. It carries
+no account credentials or commands. The stock call returns no delivery
+receipt. Other console output can share this transport. Neither the payload
+nor its correlation proves authorization or independently authenticates
+the producing script.
+
+In `disposable/progression_owner.mjs`, construct
+`progressionOwner({client,binding,current,claim})` once before the first
+World packet. On the existing peer, return early only if
+`owner.raw(packet)` returns true. Pass other packets through unchanged.
+Stop on any decoder error and call `owner.close()` on session loss.
+Both callbacks are synchronous. `current(binding)` must check the original
+session and selection. `claim({characterId,login,correlation})` must reject
+a correlation already used across sessions and associate a fresh one
+exclusively with this receiver. Both must return literal true.
+
+`owner.pending` resolves to the observed tuple. `owner.prepared` resolves
+to that tuple plus `result`, or rejects on failure or premature close.
+Keep this data private. Check the independent current assignment and
+same-login association, then compare actual game state with
+`readPrepared` before handoff. This outbound component provides no
+inbound settings path, enrollment rights, login hook or deployment.
