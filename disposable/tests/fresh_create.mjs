@@ -1,7 +1,8 @@
 // Synthetic pinned-library packets only. No socket or game connection.
+import {beginCharacter} from '../character_entry.mjs'
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {load,enroll,createOrdinary,observeOrdinary,takeEnrollment,bindWorld,loginRegistered} from '../fresh_create.mjs'
+import {load,enroll,observeOrdinary,takeEnrollment,bindWorld,loginRegistered} from '../fresh_create.mjs'
 const {opcode,Reader,authenticate,LoginSnapshot,parseWorld}=await load(process.env.STUDIO_TEST_LIBRARY)
 const u=(n,len=4)=>{const b=Buffer.alloc(len);b.writeUIntLE(n,0,len);return b}
 const cat=(...args)=>Buffer.concat(args)
@@ -51,8 +52,8 @@ async function run({initial,confirmation={actors:[name]},permission=permitted(),
     return snapshot(selection==='empty'?initial:confirmation).enrollment(username,selection==='empty')
   }
   const client={exchange,GamePeer:Peer,authenticate,opcode,Reader,parseWorld}
-  const out=custom?await createOrdinary({username,name,role:'first',expires:task.expires,
-    settings:custom.settings},client,custom):await enroll({username,name,ticket:task},client)
+  const out=custom?await beginCharacter('create',{username,name,role:'first',expires:task.expires,
+    settings:custom.settings},client,{...custom,mode:'create'}):await enroll({username,name,ticket:task},client)
   return {out,sent,selections,closes}
 }
 
@@ -229,7 +230,7 @@ test('registered character login only uses the selected saved identity and a liv
   const profile={username,characterId:String(id.readBigInt64LE()),scene:'example'}
   const request={profile,role:'first',expires:ticket.expires}
   let calls=0
-  const login=(changes,previous,current=()=>true)=>loginRegistered({...request,previous},{
+  const login=(changes,previous,current=()=>true)=>beginCharacter('modify',{...request,previous},{
     LoginSnapshot,opcode,Reader,parseWorld,
     async exchange(_target,_cred,{selection}){
       calls++
@@ -237,7 +238,7 @@ test('registered character login only uses the selected saved identity and a liv
       const roster=snapshot({...confirmation,...changes})
       try{return selection(roster)}finally{roster.clear()}
     }
-  },{catalog,current})
+  },{mode:'modify',catalog,current})
   await assert.rejects(login({},undefined,()=>false))
   assert.equal(calls,0)
   await assert.rejects(login({actors:[]}))
@@ -273,4 +274,14 @@ test('registered transition checks migrated body and phase-specific World values
   await assert.rejects(login(after.body,{...previous,roadmap:before.roadmap}))
   const second=await login(after.body,previous)
   assert.equal(verify(second,after.roadmap,after.level).verified,true)
+})
+
+test('explicit choice requires matching host scope and never changes mode',async()=>{
+  const host={...custom,mode:'create'}
+  await assert.rejects(beginCharacter('modify',{},null,host),/authorization/)
+  await assert.rejects(beginCharacter('create',{profile:{}},null,host),/choice/)
+  await assert.rejects(beginCharacter('auto',{},null,{...host,mode:'auto'}),/choice/)
+  const {sent,out}=await run({custom,initial:{actors:[name]}})
+  assert.equal(sent.length,0)
+  assert.notEqual(out.status,'created')
 })

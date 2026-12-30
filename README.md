@@ -1543,3 +1543,26 @@ outside sync and other backup tools, which Studio cannot control. Processes
 running as the same OS user can read the key. Never copy it to a game,
 board, log or repository. Missing, unsafe or mismatched keys stop the
 operation. Never fall back to creation on an open error.
+
+### Choose creation or modification explicitly
+
+Import `beginCharacter` from `disposable/character_entry.mjs`. Call
+`await beginCharacter(mode, request, client, authorization)` for each role.
+The tester selects the mode. The trusted host supplies an independent
+matching `authorization.mode`, catalog, current callback and optional signal.
+Check exclusive account or character reservation, role, expiry and the
+exact operation in that callback. Never derive authorization from the draft.
+
+* `create` accepts username, name, role, expires and settings for
+  `createOrdinary`. It requires a reserved empty ordinary account.
+  On confirmed creation use `takeEnrollment(receipt, authorization.current)`
+  once and `bindWorld` with a fresh approved login snapshot.
+* `modify` accepts profile, role, expires and optional previous and transition
+  for `loginRegistered`. It returns the exact registered session and observer.
+  A missing or mismatched character stops the operation.
+
+Neither path changes modes on refusal. Login or creation alone does not
+apply scenario settings. Use the existing authorized shared character
+baseline, apply and reconnect verification for the bound actor. A requested
+level requires that helper. Species conversion on an existing identity
+requires the separate atomic game and login persistence provider.
