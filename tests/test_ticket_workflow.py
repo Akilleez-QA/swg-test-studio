@@ -174,7 +174,7 @@ class WorkflowTests(unittest.TestCase):
                 path = self.workspace / f"{status}{passed}"
                 self.ledger = TicketLedger(path)
                 state = self.through("commented")
-                self.assertEqual(state["next"], ["updated"])
+                self.assertEqual(state["next"], ["updated", "corrected"])
                 self.assertEqual(state["status"], "In Progress")
                 self.assertEqual(state["game"]["status"], status)
                 self.assertEqual(state["targets"]["swg-source/dsrc"]["published"], COMMIT)
@@ -286,6 +286,66 @@ class WorkflowTests(unittest.TestCase):
         commit = self.receipt("committed", 7)
         commit["target"].update(parent="f" * 40, remote_head="f" * 40, tree="e" * 40, commit="d" * 40)
         self.assertEqual(self.ledger.record(commit)["next"], ["pushed", "rechecked"])
+
+    def test_recheck_and_retest_keep_original_required_count(self):
+        for review in (False, True):
+            with self.subTest(review=review):
+                self.ledger = TicketLedger(self.workspace / str(review))
+                if review:
+                    self.review_steps()
+                self.through("committed")
+                for count in (1, 3):
+                    item = dict(self.receipt("implemented" if review else "tested", 5),
+                                event="rechecked" if review else "retested")
+                    item["game"].update(required=count, passed=count, evidence_sha256="1" * 64)
+                    if review:
+                        item["game"]["status"] = "passed"
+                    self.assert_rejected(item)
+                    item["targets"][0]["tree"] = "f" * 40
+                    self.assert_rejected(item)
+
+    def test_review_recheck_cannot_reuse_a_superseded_report(self):
+        self.review_steps()
+        initial = self.through("committed")
+        partial = dict(self.receipt("implemented", 5), event="rechecked")
+        partial["game"].update(status="partial", passed=1, evidence_sha256="1" * 64)
+        self.ledger.record(partial)
+        self.ledger = TicketLedger(self.workspace)
+        replay = dict(self.receipt("implemented", 6), event="rechecked")
+        self.assert_rejected(replay)
+        replay["game"].update(status="passed", passed=2)
+        self.assert_rejected(replay)
+        replay["game"]["evidence_sha256"] = "2" * 64
+        current = self.ledger.record(replay)
+        self.assertEqual(current["targets"], initial["targets"])
+        self.assertEqual(current["game"]["status"], "passed")
+
+    def test_review_later_results_require_new_evidence_across_the_whole_ticket(self):
+        self.review_steps()
+        self.through("implemented")
+        recheck = dict(self.receipt("implemented", 4), event="rechecked")
+        recheck["game"]["evidence_sha256"] = "1" * 64
+        self.ledger.record(recheck)
+        self.ledger.record(self.receipt("committed", 5))
+        self.ledger.record(self.receipt("pushed", 6))
+        self.ledger.record(dict(self.receipt("commented", 7), evidence_sha256="1" * 64))
+        initial = self.receipt("implemented")["game"]
+        first = dict(self.receipt("commented", 8), event="updated", test_status="partial",
+                     evidence_sha256="2" * 64, game=dict(initial, status="partial", passed=1,
+                                                        evidence_sha256="2" * 64))
+        self.ledger.record(first)
+        self.ledger = TicketLedger(self.workspace)
+        for digest in (initial["evidence_sha256"], "1" * 64, "2" * 64, "3" * 64):
+            later = dict(self.receipt("commented", 9), event="updated", test_status="passed",
+                         evidence_sha256=digest, game=dict(initial, status="passed", passed=2,
+                                                          evidence_sha256=digest))
+            if digest != "3" * 64:
+                self.assert_rejected(later)
+            else:
+                state = self.ledger.record(later)
+                self.assertEqual(state["game"]["status"], "passed")
+                self.assertEqual(state["status"], "In Progress")
+                self.assertEqual(state["next"], ["updated", "corrected"])
 
     def test_claim_cannot_switch_review_and_tested_routes_after_publication_begins(self):
         candidate = self.receipt("tested", 5)
@@ -530,5 +590,165 @@ class WorkflowTests(unittest.TestCase):
             self.invoke("record", "--file", path)
         current = self.invoke("show", KEY)["current"]
         self.assertEqual(current["status"], "In Progress")
-        self.assertEqual(current["next"], ["updated"])
+        self.assertEqual(current["next"], ["updated", "corrected"])
         self.assertEqual(current["game"]["status"], "untested")
+
+    def correction(self, revision, *, matches=(COMMIT,), tree="e" * 40, digest="e" * 64):
+        item = dict(self.receipt("implemented", revision), event="corrected")
+        item["game"].update(evidence_sha256=digest)
+        item["targets"] = item["targets"][:1]
+        item["targets"][0].update(tree=tree, matching_commits=list(matches), remote_head=matches[0])
+        return item
+
+    def publication(self, change, sha):
+        revision = change["revision"]
+        row = change["targets"][0]
+        commit = self.receipt("committed", revision + 1)
+        commit["target"] = dict(row, parent=row["remote_head"], commit=sha)
+        commit["target"].pop("ancestry_sha256", None)
+        push = self.receipt("pushed", revision + 2)
+        push["target"].update(repo=row["repo"], commit=sha, remote_head=sha)
+        comment = self.receipt("commented", revision + 3)
+        comment.update(comment_id=str(10000 + revision), commits={row["repo"].lower(): sha},
+                       evidence_sha256=change["game"]["evidence_sha256"])
+        return commit, push, comment
+
+    def test_two_corrections_resume_without_republishing_or_reusing_evidence(self):
+        self.review_steps()
+        first = self.through("commented")
+        second, third = "2" * 40, "3" * 40
+        change = self.correction(7)
+        commit, push, comment = self.publication(change, second)
+        state = self.ledger.record(change)
+        self.assertNotIn("comment_id", state)
+        self.assertEqual(state["next"], ["committed", "rechecked"])
+        self.assert_rejected(self.receipt("committed", 8))
+        self.ledger.record(commit)
+        self.assert_rejected(dict(change, revision=9))
+        self.ledger.record(push)
+        self.ledger = TicketLedger(self.workspace)
+        self.assertEqual(self.ledger.list()[0]["next"], ["commented"])
+        self.assert_rejected(self.receipt("pushed", 10))
+        self.assert_rejected(self.receipt("commented", 10))
+        self.ledger.record(comment)
+        game = dict(change["game"], status="partial", passed=1, evidence_sha256="4" * 64)
+        self.ledger.record(dict(comment, event="updated", revision=11, test_status="partial",
+                                jira=self.receipt("claimed", 11)["jira"], game=game,
+                                evidence_sha256=game["evidence_sha256"]))
+        change = self.correction(12, matches=[second, COMMIT], tree="f" * 40, digest="5" * 64)
+        for digest in ("d" * 64, "e" * 64, "4" * 64):
+            self.assert_rejected(dict(change, game=dict(change["game"], evidence_sha256=digest)))
+        for matches in ([second], [COMMIT, second], [second, COMMIT, third], [second, second]):
+            self.assert_rejected(dict(change, targets=[dict(change["targets"][0], matching_commits=matches)]))
+        for head in (BASE, COMMIT):
+            bad = dict(change["targets"][0], remote_head=head, ancestry_sha256="f" * 64)
+            self.assert_rejected(dict(change, targets=[bad]))
+        self.assert_rejected(dict(change, targets=[dict(change["targets"][0], tree=TREE)]))
+        self.ledger.record(change)
+        commit, push, comment = self.publication(change, third)
+        for wrong in (dict(commit["target"], commit=COMMIT), dict(commit["target"], commit=BASE),
+                      dict(commit["target"], matching_commits=[])):
+            self.assert_rejected(dict(commit, target=wrong))
+        self.ledger.record(commit)
+        self.assert_rejected(dict(push, target=dict(push["target"], remote_head=COMMIT, ancestry_sha256="a" * 64)))
+        self.ledger.record(push)
+        state = self.ledger.record(comment)
+        self.assertEqual(state["status"], "In Progress")
+        self.assertEqual(state["next"], ["updated", "corrected"])
+        history = self.ledger.show(KEY)["history"]
+        self.assertEqual(history[6], first)
+        self.assertEqual([r["targets"]["swg-source/dsrc"]["published"] for r in history
+                          if r["event"] == "commented"], [COMMIT, second, third])
+
+    def test_correction_requires_same_owner_new_tree_complete_history_and_prior_ancestry(self):
+        self.review_steps()
+        self.through("pushed")
+        self.assert_rejected(self.correction(6))
+        self.ledger.record(self.receipt("commented"))
+        change = self.correction(7)
+        for field in ({"worker": "other"}, {"revision": 6}, {"targets": []},
+                      {"game": dict(change["game"], required=3)},
+                      {"game": dict(change["game"], implementation_complete=False)}):
+            self.assert_rejected(dict(change, **field))
+        for fields in ({"assignee_id": "other"}, {"status": "Done"}, {"summary": "New scope"}):
+            self.assert_rejected(dict(change, jira=dict(change["jira"], **fields)))
+        with self.assertRaises(ValueError):
+            TicketLedger(self.workspace, holds={KEY}).record(change)
+        for fields in ({"tree": TREE}, {"matching_commits": []}, {"branch": "other"},
+                       {"repo": "other/repo"}, {"equivalent": {}}, {"ancestry_sha256": "6" * 64},
+                       {"remote_head": "f" * 40}, {"remote_head": BASE, "ancestry_sha256": "f" * 64}):
+            self.assert_rejected(dict(change, targets=[dict(change["targets"][0], **fields)]))
+        change["targets"][0].update(remote_head="f" * 40, ancestry_sha256="6" * 64)
+        self.ledger.record(change)
+        commit, _, _ = self.publication(change, "2" * 40)
+        self.ledger.record(commit)
+        check = dict(change, event="rechecked", revision=9, jira=self.receipt("claimed", 9)["jira"])
+        self.assertEqual(self.ledger.record(check)["stage"], "committed")
+        check.update(revision=10, jira=self.receipt("claimed", 10)["jira"])
+        check["targets"][0].update(remote_head="2" * 40)
+        self.assert_rejected(check)
+        check["targets"][0].update(remote_head="9" * 40, tree="8" * 40)
+        del check["targets"][0]["ancestry_sha256"]
+        self.assert_rejected(check)
+        check["targets"][0]["ancestry_sha256"] = "9" * 64
+        self.assert_rejected(check)
+        check["game"]["evidence_sha256"] = "7" * 64
+        self.assertEqual(self.ledger.record(check)["stage"], "implemented")
+        self.assert_rejected(dict(commit, revision=11, jira=self.receipt("claimed", 11)["jira"]))
+        for receipt in self.publication(check, "3" * 40):
+            self.ledger.record(receipt)
+
+    def test_correction_keeps_other_publications_and_cannot_change_two_targets(self):
+        self.review_steps()
+        other, companion = "swg-source/client-assets", "9" * 40
+        match = dict(commit=companion, tree=TREE, complete=True, evidence_sha256="1" * 64)
+        for step in ("reserve", "implemented"):
+            row = self.steps[step]["targets"][0]
+            self.steps[step]["targets"].append(dict(row, repo=other, matching_commits=[companion],
+                                                    equivalent=match, remote_head=companion))
+        self.through("pushed")
+        pair = self.receipt("pushed", 6)
+        pair["target"].update(repo=other, remote_head=companion, commit=companion)
+        self.ledger.record(pair)
+        initial = self.receipt("commented", 7)
+        initial["commits"][other] = companion
+        self.ledger.record(initial)
+        change = self.correction(8)
+        self.assert_rejected(change)
+        row = dict(change["targets"][0], repo=other, remote_head=companion, matching_commits=[companion])
+        change["targets"].append(row)
+        self.assert_rejected(change)
+        row.update(tree=TREE, remote_head="7" * 40)
+        self.assert_rejected(change)
+        row["ancestry_sha256"] = "8" * 64
+        state = self.ledger.record(change)
+        self.assertEqual(state["targets"][other]["published"], companion)
+        commit, push, comment = self.publication(change, "6" * 40)
+        self.ledger.record(commit)
+        self.assert_rejected(dict(pair, revision=10, jira=self.receipt("claimed", 10)["jira"]))
+        self.ledger.record(push)
+        self.assert_rejected(comment)
+        comment["commits"][other] = companion
+        self.ledger.record(comment)
+
+        # Correct the equivalent companion next, keeping both previous primary SHAs.
+        primary = "6" * 40
+        change = self.correction(12, matches=[companion], tree="a" * 40, digest="2" * 64)
+        row = change["targets"][0]
+        row.update(repo=other, remote_head="7" * 40, ancestry_sha256="8" * 64)
+        change["targets"].append(dict(repo=commit["target"]["repo"], branch=row["branch"],
+                                      tree=commit["target"]["tree"], remote_head=primary,
+                                      matching_commits=[primary]))
+        self.assert_rejected(change)
+        change["targets"][1]["matching_commits"].append(COMMIT)
+        self.ledger.record(change)
+        commit, push, comment = self.publication(change, "8" * 40)
+        comment["commits"]["swg-source/dsrc"] = primary
+        push["target"].update(remote_head="4" * 40, ancestry_sha256="5" * 64)
+        for receipt in (commit, push, comment):
+            self.ledger.record(receipt)
+
+    def test_tested_policy_cannot_start_a_correction(self):
+        self.through("commented")
+        self.review_steps()
+        self.assert_rejected(self.correction(7))

@@ -177,6 +177,14 @@ class ReceiptTests(unittest.TestCase):
         self.assertIsNone(result.minimum_mib)
         self.assertEqual(result.errors, dict.fromkeys(range(2), "memory reserve reached"))
 
+    def test_only_known_disk_reasons_survive_report_import(self):
+        for reason in ("disk telemetry unavailable", "invalid disk budget", "disk reserve reached",
+                       "disk runway exhausted", "disk reserve reached PRIVATE"):
+            result = _reduce([dict(event="complete", results=[], clean=True, error=reason)], code=1)
+            self.assertFalse(result.valid)
+            self.assertTrue(result.clean)
+            self.assertEqual(result.error, "Web probe failed" if "PRIVATE" in reason else reason)
+
     def test_higher_operator_reserve_applies_to_every_slot(self):
         rows = _events()
         for reserve in (2999, 3000):
@@ -255,7 +263,7 @@ class ReceiptTests(unittest.TestCase):
         rows.insert(-1, rows.pop(1))
         with self.subTest(change="late"), self.assertRaises(ProtocolError):
             _reduce(rows, mode="multi")
-        for invalid in (dict(clients=2.0), dict(at=0), dict(switch_ms=False),
+        for invalid in (dict(clients=2.0), dict(at=0), dict(at=101.001), dict(at=120), dict(switch_ms=False),
                         dict(switch_ms=39), dict(switch_ms=251)):
             rows = _events("multi")
             rows[1].update(invalid)
@@ -266,6 +274,32 @@ class ReceiptTests(unittest.TestCase):
             del rows[1][key]
             with self.subTest(missing=key), self.assertRaises(ProtocolError):
                 _reduce(rows, mode="multi")
+
+    def test_multi_setup_can_share_a_clock_tick_with_launch(self):
+        rows = _events("multi")
+        rows[1]["at"] = rows[2]["at"]
+        result = _reduce(rows, mode="multi")
+        self.assertEqual(result.valid, _reduce(_events("multi"), mode="multi").valid)
+
+    def test_client_and_final_progress_types_must_both_be_valid(self):
+        for mode in ("login", "multi"):
+            for final in (False, True):
+                rows = _events(mode)
+                client = rows[-1]["results"][0] if final else rows[-2]
+                client["frames"] = float(client["frames"])
+                with self.subTest(mode=mode, final=final, change="frames"), self.assertRaises(ProtocolError):
+                    _reduce(rows, mode=mode)
+
+        # Replay valid times near the clock origin so True compares equal to startup at 1.
+        rows = _events()
+        for row in [*rows, *rows[-1]["results"]]:
+            for key in ("at", "started", "first_frame", "last_frame", "ended"):
+                if key in row:
+                    row[key] = max(.5, row[key] - 100)
+        self.assertEqual(len(_reduce(rows).valid), 2)
+        rows[-2]["started"] = True
+        with self.assertRaises(ProtocolError):
+            _reduce(rows)
 
     def test_matching_client_and_final_rows_still_require_valid_progress(self):
         for changes in (

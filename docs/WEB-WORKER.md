@@ -48,6 +48,14 @@ The optional policy fields `min_reserve_mib` and `min_rss_per_client_mib` set a 
 
 All invocations on one host must use the same policy file. The process holds an exclusive lock on that file through the probe. Drain the host before editing or replacing it. Replacing the file while a job runs would create a new lock. The coordinator's claims and the host's resource controls still apply.
 
+## Protect profile space
+
+Both login and MULTI workers measure the available blocks on the temporary profile volume before gateway verification, again before browser startup, before each client and during the hold. The worker sets aside 2,048 MiB for the host and budgets 64 MiB of startup writes per client by default. These are starting limits. Measure peak profile growth on the intended host before raising the width.
+
+Set `SWG_WEB_DISK_RESERVE_MIB` and `SWG_WEB_DISK_PER_CLIENT_MIB` in the worker environment to tune the limits independently. Use whole MiB from 2,048 and 1 respectively, up to 2,147,483,647. Include teardown space and competing workloads in the host reserve. If swap, reports or other workers use another volume, protect that volume separately. Plans and client requests cannot override these limits.
+
+A launch needs room for the entire remaining cohort. A loading slot may use its startup budget once. After its first presentation, the latest free-space measurement accounts for its files. The worker measures declines in the remaining margin over intervals of at least one second. It stops if that rate would use up the margin in less than ten seconds. Missing measurements, invalid limits and reserve violations also stop the run. Check the reported reason and cleanup receipt before retrying at a smaller width. These checks leave existing files intact.
+
 ## Bind hosts
 
 Use a preconfigured SSH alias with a verified host key and a noninteractive identity. Restrict the account to the two approved worker commands and disable forwarding at the server. A forced-command wrapper should match the complete original command against those two exact strings and dispatch a fixed executable. Never evaluate the received string as shell code.

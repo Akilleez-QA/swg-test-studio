@@ -11,8 +11,13 @@ import { fileURLToPath } from "node:url";
 import vm from "node:vm";
 import {
   ProbeError, SessionPipe, availableMiB, browserCommand, createContext, disposeContext, frameCount, memoryAdmission, observeFrame,
-  observer, oneRequest, preflight, probe, runCohort, validate,
+  diskAdmission, observer, oneRequest, preflight, probe as runProbe, profileMiB, runCohort, validate,
 } from "../swg_test_studio/web_fleet/login_probe.mjs";
+
+// Synthetic hosts have a fixed profile volume regardless of the CI runner.
+const probe = (plan, emit, options) => runProbe(plan, emit, {
+  disk: { read: () => 65536, env: {} }, ...options,
+});
 
 const bytes = Buffer.from("test module");
 const sha = createHash("sha256").update(bytes).digest();
@@ -802,4 +807,105 @@ test("late cancellation shortens grace and escalation stays isolated to the owne
   assert.equal(out.cleanup.status, "forced_kill");
   assert.equal(out.cleanup.profile_removed, true);
   assert.equal(out.error, "operator interrupted");
+});
+
+test("profile space uses only user-available blocks and rounds down", () => {
+  const value = profileMiB((dir, options) => {
+    assert.ok(dir && options.bigint);
+    return { bsize: 4096n, bavail: 511n, bfree: 999999n };
+  });
+  assert.equal(value, 1);
+  for (const [bsize, bavail] of [[0n, 1n], [1n, -1n], [1, 1n], [1n, 2]]) {
+    assert.throws(() => profileMiB(() => ({ bsize, bavail })), /disk telemetry/);
+  }
+});
+
+test("one disk forecast covers pending launches without spending the reserve twice", () => {
+  const rows = [{}, {}, {}];
+  const env = { SWG_WEB_DISK_RESERVE_MIB: "4096", SWG_WEB_DISK_PER_CLIENT_MIB: "100" };
+  let free = 4396, now = 0;
+  const gate = diskAdmission(rows, { read: () => free, clock: () => now, env });
+  assert.equal(gate(), 4396);
+  rows[0].started = rows[1].started = 1;
+  now += 2;
+  free -= 200;
+  assert.equal(gate(), 4196); // Already spent by two starting clients.
+  free--;
+  assert.throws(gate, /disk reserve/); // Client three is still waiting.
+  free += 201;
+  assert.equal(gate(), 4396);
+  rows[0].first_frame = 3;
+  free -= 100;
+  assert.equal(gate(), 4296);
+  rows[1].ended = 4;
+  free = 4195;
+  assert.throws(gate, /disk reserve/);
+  rows[2].started = 5;
+  rows[2].first_frame = 6;
+  free = 4096;
+  assert.equal(gate(), 4096);
+  free--;
+  assert.throws(gate, /disk reserve/);
+});
+
+test("rapid launches preserve the measured runway and a stable window clears it", () => {
+  let free = 2168, now = 0;
+  const gate = diskAdmission([{ first_frame: 1 }], { read: () => free, clock: () => now, env: {} });
+  gate();
+  for (let step = 1; step <= 20; step++) {
+    now = step / 10;
+    free--;
+    gate();
+  }
+  // At 10 MiB/s the remaining 100 MiB funds exactly ten seconds.
+  now = 2.1;
+  free--;
+  assert.throws(gate, /disk runway/);
+  now = 4;
+  assert.equal(gate(), 2147);
+  now = 3.9;
+  assert.throws(gate, /disk telemetry/);
+});
+
+test("malformed local disk policy, clock and measurements fail closed", () => {
+  for (const env of [
+    { SWG_WEB_DISK_RESERVE_MIB: "2047" }, { SWG_WEB_DISK_PER_CLIENT_MIB: "0" },
+    { SWG_WEB_DISK_PER_CLIENT_MIB: "2147483648" }, { SWG_WEB_DISK_PER_CLIENT_MIB: "1.5" },
+    { SWG_WEB_DISK_PER_CLIENT_MIB: "" }, { SWG_WEB_DISK_RESERVE_MIB: " 4096" },
+  ]) assert.throws(diskAdmission([{}], { read: () => 65536, env }), /invalid disk budget/);
+  for (const value of [1.5, NaN, Infinity, undefined, false, "8192", -1, 2 ** 53]) {
+    assert.throws(diskAdmission([{}], { read: () => value, env: {} }), /disk telemetry/);
+  }
+  assert.throws(diskAdmission([{}], { read: () => 65536, clock: () => NaN, env: {} }), /disk telemetry/);
+});
+
+test("disk pressure stops preflight, browser or next launch at the corresponding boundary", async () => {
+  for (const failAt of [1, 2, 3, 4]) {
+    let reads = 0, launches = 0;
+    const child = fakeBrowser(() => ({ count: 80 }));
+    const result = await probe(request, () => {}, {
+      admission: () => 8192, disk: { read: () => ++reads === failAt ? 2047 : 8192, env: {} },
+      verify: async () => pin, launch: () => { launches++; return child; },
+    });
+    assert.equal(launches, Number(failAt > 2));
+    assert.equal(child.calls.filter(c => c.method === "Target.createTarget").length, Number(failAt === 4));
+    assert.equal(result.error, "disk reserve reached");
+    assert.ok(result.clean && result.results.every(r => !r.passed));
+  }
+});
+
+test("loss of profile telemetry during the hold stops the worker without leaking paths", async () => {
+  let reads = 0, folder, frames = 0;
+  const child = fakeBrowser(() => ({ count: ++frames }));
+  const result = await probe({ ...request, clients: 1, seconds: 3 }, () => {}, {
+    admission: () => 8192, disk: { env: {}, read: () => {
+      if (++reads > 3) throw Error("PRIVATE");
+      return 8192;
+    } },
+    verify: async () => pin, launch: f => { folder = f; return child; },
+  });
+  assert.equal(result.error, "disk telemetry unavailable");
+  assert.ok(result.clean && !result.results[0].passed && !existsSync(folder));
+  assert.equal(child.calls.filter(c => c.method === "Browser.close").length, 1);
+  assert.ok(!JSON.stringify(result).includes("PRIVATE"));
 });

@@ -215,6 +215,11 @@ an existing web report under **Run & Results**. Opening a plan starts no
 clients. Login probes measure responsiveness. For authenticated tests,
 import [game observations](docs/WEB-WORLD.md) or
 [view coverage](docs/WEB-COVERAGE.md) from a trusted recorder.
+Use the [operations guide](docs/WEB-FLEET-OPERATIONS.md) to measure
+overlapping actions and verified cases per minute, diagnose delays and
+compare changes under the same quality checks. [Preview ready cases](docs/WEB-QUEUE.md)
+for each free input surface and [check chat drafts](docs/WEB-DRAFTS.md)
+against the frozen plan when frames advance slowly.
 
 The [Jira workflow](docs/TICKET-WORKFLOW.md) records ownership, publication
 and test evidence. Assign the ticket and confirm **In Progress** before
@@ -973,6 +978,84 @@ gameplay and client-side entry points.
 The live Ord recording and replay gate passed for one dedicated pilot. Group
 recording and replay have component coverage. Live group acceptance requires a
 second available dedicated actor.
+
+## Check system message routing
+
+Use this optional check with a **trusted local client-tools checkout** and
+a C++ compiler. The command builds and runs native code from that checkout
+with your privileges. Review the source and toolchain before running it.
+Set `CXX` to a single executable if needed. For MSVC use a Developer Command
+Prompt.
+
+```text
+python -m swg_test_studio.client_routing --client-checkout /path/to/client-tools
+```
+
+The check uses the checkout's receiver and message header with a small UI
+test double. It verifies the chat channel, number of writes and formatted
+text for leaderboard notices, quest messages and ordinary messages. Run it
+against each revision to compare results. Exit codes are 0 for a pass, 1 for
+a routing mismatch and 2 for setup or compilation errors. The regular unit
+suite uses synthetic fixtures and does not compile the checkout.
+
+Verify live delivery separately with a sender, a recipient and an unrelated
+observer. Record the build and the chat tabs that actually received the notice.
+
+## Check waypoint capacity
+
+Use a trusted client-tools checkout and a C++11 compiler. The command compiles
+and runs local source code with your privileges. Review the checkout and
+toolchain first. Set `CXX` to one executable or use a Visual Studio Developer
+Command Prompt for MSVC.
+
+```text
+python -m swg_test_studio.waypoint_capacity --client-checkout /path/to/client-tools
+```
+
+Add `--sanitize` with Clang or GCC to enable AddressSanitizer and
+UndefinedBehaviorSanitizer. The check compiles the checkout's configuration
+unit and current player count and Datapad methods. Test doubles supply
+configuration values, waypoint entries and the two meters. The 24 cases
+include the 250 default, explicit overrides, zero capacities, text rounding,
+bar widths and repeated updates on the same widgets. Exit codes are 0 for a
+pass, 1 for a display or configuration mismatch and 2 for setup or tool errors.
+
+The over-limit case injects 251 entries to check the requested text and
+width before clipping. Verify on-screen rendering, creation at 250, rejection
+of 251, deletion, replacement and persistence in a matching client and server.
+
+On checkouts with the Guild and City waypoint controls, add `--first-open`
+to run 12 more layout cases. This second check also needs the checkout's
+Win32 UI library sources. It compiles the registry sizing block, Datapad
+meter method and the client's page and widget packing code with a small
+horizontal layout fixture. It compares both meters on first display,
+reopening, resizing and a Data volume change.
+
+With one waypoint and a limit of 250, the label rounds down to 0%. The
+expanded track has 353 usable units, so both opens should request one unit
+of fill. A zero-width fill is expected in the narrow control with 241 usable
+units. These measurements are logical widths before rendering.
+
+## Check server waypoint commands
+
+Use a trusted dsrc checkout and a JDK with `javac` and `java` on the path.
+Review the checkout and toolchain first. This command compiles and runs
+selected source from the checkout with your privileges.
+
+```text
+python -m swg_test_studio.waypoint_commands --dsrc-checkout /path/to/dsrc
+```
+
+The check follows both Guild and City commands from their source table
+through the player hooks and registry handlers. It checks the rejection
+messages for players outside those groups. The default checks use test
+doubles for delivery and storage. Use `--table` with a candidate source
+table to compare registrations.
+
+For live testing, verify the effective mounted command table before logging
+in. A newer source table can be shadowed by an older asset. Try each route
+on a separate eligible character and compare the visible response with the
+one received by an unrelated observer.
 
 ## Verify and coverage limits
 
