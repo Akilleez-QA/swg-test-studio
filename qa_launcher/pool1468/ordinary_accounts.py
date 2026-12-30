@@ -48,7 +48,7 @@ def _validate(root, state, row, username, live, verify, *, closure=None):
         if other is row:
             continue
         _check(other['account'] != row['account'] and
-               (other['status'] == 'bound' or other['key'] != row['key']))
+               (other['status'] in ('bound','spent-empty') or other['key'] != row['key']))
     attempt = row['attempt']
     holds = state['holds']
     if row['status'] != 'reserved' or attempt in state.get(FIELD, {}):
@@ -125,6 +125,40 @@ def renew(root, state, attempt, *, expected, username, expires, live, verify, un
     history.update(successor=new, successor_digest=pin(replacement))
     state.update({k:candidate[k] for k in (FIELD, 'holds', RENEWALS)})
     return replacement
+
+
+def close_empty(root, state, attempt, *, expected, username, live, verify, empty):
+    """End only a proven failed, never-entered creation. Never rearm its account."""
+    profiles._manager(root,state)
+    row = state[FIELD][attempt]
+    _check(pin(row)==expected and row['attempt']==attempt and row['status']=='consumed'
+           and state['holds'].get(attempt)==_hold(row))
+    scope = profiles._scope(root,state,row['tester'])
+    scope.update(key=row['key'], slot=row['slot'], account=account(username), role=row['role'],
+                 roster=pin(state['setup']['slots']), approval=deepcopy(row['approval']),
+                 issued=row['issued'], expires=row['expires'], attempt=attempt)
+    _check(row==dict(scope,status='consumed',source=row['source']))
+    board.verify(root,row['approval'],{'approvals'})
+    board.verify(root,row['source'],{'results','approvals','evidence'})
+    _check(verify(deepcopy(scope))==row['source'])
+    live = tuple(live)
+    _check(all(a!=attempt for a,_ in live) and callable(empty))
+    profiles.charged(state,live)
+    others = dict(state,holds={k:v for k,v in state['holds'].items() if k!=attempt})
+    profiles._available(others,dict(tester=row['tester'],slot=row['slot'],identity={'account':row['account']}))
+    for other in [*queue._held(others),*others['holds'].values(),*state.get('fresh_actors',{}).values()]:
+        _check(other.get('attempt')!=attempt and other.get('account')!=row['account'])
+    for slot, other in state.get(profiles.FIELD,{}).items():
+        _check(slot!=row['slot'] and other['identity']['account']!=row['account'])
+    proof = deepcopy(empty(deepcopy(row)))
+    _check(type(proof) is dict and set(proof)=={'exit_ms','observed_ms','source'}
+           and type(proof['exit_ms']) is int and type(proof['observed_ms']) is int
+           and row['issued']*1000 <= proof['exit_ms'] < proof['observed_ms'] < (state['now']+1)*1000)
+    board.verify(root,proof['source'],{'results','evidence'})
+    _check(pin(row)==expected and state['holds'][attempt]==_hold(row))
+    state[FIELD][attempt] = dict(row,status='spent-empty',consumed_digest=expected,empty=proof)
+    del state['holds'][attempt]
+    return dict(attempt=attempt,status='spent-empty',digest=pin(state[FIELD][attempt]))
 
 
 def _tester(root, state, attempt, status, username, live, verify):

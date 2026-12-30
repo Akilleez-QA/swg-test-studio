@@ -101,6 +101,22 @@ def exercise(root, state, routes, rejects):
         seed['now']=200
         rejects(lambda:accounts.current(root,seed,attempt,**options))
         seed['now']=105
+    stopped=deepcopy(seed)
+    evidence=dict(exit_ms=102000,observed_ms=103000,source=receipt)
+    def close_empty(**changes):
+        args=dict(options,expected=b.fingerprint(claimed),empty=lambda _:evidence)
+        return accounts.close_empty(root,stopped,attempt,**dict(args,**changes))
+    rejects(lambda:close_empty(live=[(attempt,1)]))
+    rejects(lambda:close_empty(empty=lambda _:dict(evidence,observed_ms=101000)))
+    rejects(lambda:close_empty(empty=lambda _:True))
+    assert stopped==seed
+    assert close_empty()['status']=='spent-empty' and op.charged(stopped,[])==0
+    rejects(close_empty)
+    def successor(user):
+        return accounts.reserve(root,stopped,'W4','chosen',key='create',approval=approval,
+                                expires=200,live=[],username=user,verify=lambda _:approval)
+    rejects(lambda:successor(login))
+    assert successor('qa'+'b'*13)['attempt']!=attempt and op.charged(stopped,[])==1
     binding = dict(attempt=attempt, reservation=b.fingerprint(claimed), role='actor',expires=200,
                    created_ms=102000,username=login,characterId='47',station=37,galaxy=7,
                    name='Syntheticx',body='object/creature/player/human_male.iff',roadmap='medic_1a')

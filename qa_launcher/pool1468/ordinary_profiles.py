@@ -79,6 +79,9 @@ def _binding(root, state, tester, slot, directory, approval, roles, legacy, disj
     _check(directory != root and root not in directory.parents)
     profile = _profile(directory, slot) if candidate is None else candidate
     identity = _identity(profile)
+    for reservation in state.get('ordinary_accounts',{}).values():
+        if reservation['status']=='spent-empty':
+            _check(identity['account']!=reservation['account'])
     verified = {}
     slots = state['setup']['slots']
     _check(slot not in queue.SLOTS and pull.names(roles))

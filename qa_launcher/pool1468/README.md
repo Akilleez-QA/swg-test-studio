@@ -180,3 +180,17 @@ The replacement preserves the original approval, tester, case, role, slot,
 account and deployment. Commit before returning the new attempt to the
 tester. Only that attempt can be claimed. The predecessor and evidence
 remain in ordinary_account_renewals. Consumed or bound rows cannot renew.
+
+### Close a failed enrollment with a later verified empty roster
+
+Manager only, under the same authenticated transaction and driver gate,
+call `ordinary_accounts.close_empty(root,state,attempt,expected=digest,
+username=username,live=live,verify=verify,empty=empty)`. Supply the exact
+consumed row digest. Authenticate the original scope through verify.
+The trusted empty callback receives the consumed row and must establish
+the exact failed process exit, no World entry, no unresolved creation,
+no driver and a subsequent successful authoritative empty roster on that
+same account. Return exit_ms, observed_ms and a pinned results or evidence
+source, or raise if uncertain. This records spent-empty and removes only
+that hold. A new reservation requires a distinct approved account and a
+new attempt. This operation grants no access or retry.
