@@ -274,6 +274,7 @@ export function interactions({actor,client,guard,sequence,objects,readItem,owned
   }
   return {observe,api:{readStatus,dismissStack,stackMenu,stack:(id,n)=>chooseStack(id,n,'stack'),
     unstack:(id,n)=>chooseStack(id,n,'unstack'),quantityOffer,splitQuantity,vendorInventory,
+    guildWaypoints:()=>command('guildWaypoints'),cityWaypoints:()=>command('cityWaypoints'),
     remoteCityHousePackup,vendorMenu,registerVendor,vendorCategories,selectVendorCategory,planetMap,
     invite:id=>{visible(id);return command('invite',id)},join,perform,
     listen:id=>{visible(id);return command('listen',id)},watch:id=>{visible(id);return command('watch',id)}}}

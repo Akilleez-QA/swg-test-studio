@@ -1,0 +1,79 @@
+// All reads belong to one World receiver. No page supplies the script owner.
+const check=b=>{if(!b)throw Error('Unavailable ordinary page')}
+function registry(view){
+  if(view.layout!=='list'||!view.list)return null
+  const m=/^(Guild|City) Waypoint(s?)$/.exec(view.title)
+  if(!m)return null
+  const group=m[2]?/^(.+) \((\d+)\/25\)   /.exec(view.prompt):null
+  if(m[2]&&(!group||Number(group[2])!==view.rows.length))return null
+  return {kind:m[1].toLowerCase(),group:group?.[1]??null,options:!m[2]}
+}
+
+export function ordinaryPages({actor,client,guard,submit,onPrompt,onDelivery}){
+  let order=0
+  const pages=new Map()
+  function before(packet){
+    order++
+    if(!onDelivery||!packet||packet.length<6)return
+    const op=packet.readUInt32LE(2),{opcode,Reader}=client
+    const comm=op===opcode('CommPlayerMessage')
+    if(!comm&&op!==opcode('ChatSystemMessage'))return
+    const r=new Reader(packet),n=r.u16()
+    r.take(4)
+    let data
+    if(comm){
+      if(n!==2)return
+      const chronicles=r.byte()
+      if(chronicles>1)return
+      const taunter=r.id(),prose=Buffer.from(r.take(r.u32()*2))
+      data={kind:'comm',chronicles:!!chronicles,taunter,prose,
+        appearanceCRC:r.u32(),sound:r.text(),duration:r.float()}
+    }else{
+      if(n!==4)return
+      const flags=r.byte()
+      if(!(flags&1))return
+      const text=r.wide(),prose=Buffer.from(r.take(r.u32()*2))
+      data={kind:'broadcast',flags,text,prose}
+    }
+    if(r.pos===packet.length)onDelivery({order,recipient:actor,scene:guard().scene,...data})
+  }
+  function observe(e){
+    if(e?.type==='pageClose'){
+      pages.delete(e.page)
+      onPrompt?.({actor,order,page:e.page,closed:true})
+    }
+    if(e?.type!=='page')return
+    const old=e.update?pages.get(e.page):null
+    const state=e.unsupported||e.update&&(!old||old.data.template!==e.template)?null:
+      client.buildPage(e,old?.state,x=>x)
+    const view=state?.view.layout!=='unsupported'?state?.view??null:null
+    const data={actor,order,page:e.page,template:e.template??null,owner:null,object:e.object??null,
+      location:e.location??null,range:e.range??null,update:!!e.update,commands:e.commands??null,
+      view,registry:view?registry(view):null}
+    pages.set(e.page,{data:structuredClone(data),state:view?state:null})
+    onPrompt?.(structuredClone(data))
+  }
+  function readPrompts(){
+    guard()
+    return structuredClone([...pages.values()].map(p=>p.data).sort((a,b)=>a.order-b.order))
+  }
+  function downloadWaypoint(page,revision,row){
+    guard()
+    const original=pages.get(page)
+    check(original&&original.data.order===revision)
+    const {data:{view,registry:source,object},state}=original
+    check(source&&[actor,'0'].includes(object)&&!view.disabled&&Number.isInteger(row)&&row>=0&&row<view.rows.length)
+    const ok=view.buttons.filter(b=>b.role==='ok'&&!b.disabled)
+    check(ok.length===1&&(source.options?view.rows[row]==='Download'&&row===0&&
+      ['OK','@ok'].includes(ok[0].label):ok[0].label==='Download'))
+    check(state.subscriptions[ok[0].event]?.props.includes('list.lstlist.selectedrow'))
+    const result=client.pageValues(state,{event:ok[0].event,row})
+    check(result.close)
+    return submit({kind:'downloadWaypoint',actor,page,revision,row,registry:source.kind,
+      group:source.group,prompt:view.prompt,label:view.rows[row]},client.pageResponse(page,result.index,result.values),()=>{
+      check(pages.get(page)===original)
+      pages.delete(page)
+    })
+  }
+  return {before,observe,api:{readPrompts,downloadWaypoint}}
+}

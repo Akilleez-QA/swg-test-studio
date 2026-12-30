@@ -2055,3 +2055,28 @@ options)` with the bound World observer and matching profession catalog.
 Inspect level, profession, roadmap, the expertise root in skills, ranks
 and learned. Free points are derived from matching level and rank tables.
 Missing skills or unmatched data cannot establish a balance.
+
+### Page, broadcast and communication observations
+
+Pass optional callbacks to ordinaryActions or worldActions. `onDelivery`
+receives ordered broadcast flags, literal text and raw prose bytes or a
+comm with chronicles, taunter, appearanceCRC, prose bytes, sound and
+duration. The recipient is the bound World actor. CommPlayerMessage
+contains the taunter ID, with delivery to recipients handled by the game
+connection. Use one receiver and keep these payloads private.
+
+`onPrompt` receives page creation, update and closure in receiver order.
+`readPrompts()` returns the latest observed open pages, including page,
+order, actor, template, associated object, location, range and ordered
+commands. Unknown layouts have null view. Script owner is absent on the
+wire. A null view cannot authorize a selection. Use the callback for the
+full stream of updates. Client-local dismissals outside this reader need
+exclusive coordination by the host.
+
+Call `guildWaypoints()` or `cityWaypoints()` for the empty-argument
+command. Inspect actual registry group, view.rows and view.buttons
+independently of the queue result. Only `downloadWaypoint(page, order, row)`
+submits a selected enabled Download (zero-based index). Options, removal,
+travel and management actions are unavailable. A submission gives no
+proof of download. Observe the normal server membership and capacity
+responses and `readWaypoints()` changes separately.

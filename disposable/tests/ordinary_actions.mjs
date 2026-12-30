@@ -606,3 +606,51 @@ test('owner attributes require a current item lifetime, owner reply and raw revi
   sessionId='other'
   assert.throws(()=>api.requestItemAttributes('202'))
 })
+
+test('ordered broadcasts and comm payloads stay distinct from personal and room chat',()=>{
+  const log=[]
+  const {api,event}=session({onDelivery:e=>log.push(e)})
+  for(const flags of [0,3])api.raw(cat(header('ChatSystemMessage',4),Buffer.of(flags),wide('Hello'),wide('')))
+  event({type:'chat',kind:'room',text:'other'})
+  api.raw(cat(header('CommPlayerMessage',2),Buffer.of(1),net(222),wide('foo'),u(444),str('sound'),u(0)))
+  assert.equal(log.length,2)
+  assert.equal(log[0].flags,3)
+  assert.equal(log[0].text,'Hello')
+  assert.ok(log[1].order>log[0].order)
+  assert.deepEqual(log[1],{order:4,recipient:actor,scene,kind:'comm',chronicles:true,taunter:'222',
+    prose:Buffer.from('foo','utf16le'),appearanceCRC:444,sound:'sound',duration:0})
+})
+
+test('unknown page inspection and explicit Download on the current page only',async()=>{
+  const prompts=[]
+  const {api,event,sent}=session({onPrompt:p=>prompts.push(p)})
+  event({type:'page',page:44,object:actor,template:'Script.Unknown',commands:[]})
+  assert.equal(api.readPrompts()[0].template,'Script.Unknown')
+  assert.equal(api.readPrompts()[0].view,null)
+  assert.throws(()=>api.downloadWaypoint(44,1,0))
+  event({type:'pageClose',page:44})
+  const property=(name,value)=>({code:3,wide:[value],narrow:[name,'Text']})
+  for(const [i,kind] of ['guild','city'].entries()){
+    const cmd=kind+'Waypoints',p=api[cmd]()
+    assert.equal(sent.at(-1).readUInt32LE(30),opcode(cmd.toLowerCase()))
+    assert.equal(sent.at(-1).readBigInt64LE(34),0n)
+    assert.equal(sent.at(-1).readUInt32LE(42),0)
+    event({type:'result',kind:'say',sequence:i+1,result:0})
+    await p
+    const title=i?'City Waypoints':'Guild Waypoints'
+    const page={type:'page',object:actor,template:'Script.ListBox',page:31,commands:[
+      property('bg.caption.lblTitle',title),property('Prompt.lblPrompt','Group (1/25)   Travel points 0/0'),
+      property('btnOk','Options'),{code:4,wide:['0'],narrow:['List.dataList','Name']},
+      property('List.dataList.0','Place'),
+      {code:5,wide:[],narrow:['',String.fromCharCode(9),'callback','List.lstList','SelectedRow','bg.caption.lblTitle','Text']}]}
+    event(page)
+    const old=prompts.at(-1)
+    assert.equal(old.registry.group,'Group')
+    assert.throws(()=>api.downloadWaypoint(31,old.order,0))
+    event({...page,update:true,commands:[property('btnOk','Download')]})
+    assert.throws(()=>api.downloadWaypoint(31,old.order,0))
+    api.downloadWaypoint(31,prompts.at(-1).order,0)
+    assert.deepEqual(sent.at(-1),client.pageResponse(31,0,['0',title]))
+    assert.deepEqual(api.readPrompts(),[])
+  }
+})
