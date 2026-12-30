@@ -1602,34 +1602,49 @@ in-process binding from `takeEnrollment`. A changed roster after submission
 is uncertain. Do not repeat or switch accounts. The ordinary route keeps
 the existing ten-letter character name format and 15-byte account limit.
 
-### Ordinary Character Builder level control
+### Direct progression in a QA game build
 
-No Studio authentication, signature or helper installation is needed on
-this path. The host keeps the local tester selection and reservation current.
-Ordinary game login, roster checks and game permissions still apply.
+**Integration status** — The ordinary client does not have a level setter.
+The internal Java 11 component in
+`devtools/server_qa/progression/StudioProgression.java` requires an authorized
+game build with a trusted same-login caller and result delivery. This
+repository does not install either. Keep setup unavailable until both are
+bound and verified. Do not launch a character expecting the client to
+supply missing settings. Terminal setup is withdrawn.
 
-Use `builderLevel` from `disposable/builder_level.mjs` only at an accessible
-stock Character Builder with builder and skills enabled. **The stock game
-resets expertise on Set Level** and can revoke skills when lowering level.
-Above level 9 the stock script grants the expertise root and opens the
-introduction. It purchases no ranks. Check the actual level, skills and
-learned ranks with `actions.readCharacter` before selecting any purchases.
-Select Set Level only when those changes are intended.
-The ordinary game denies Select Roadmap to non-administrators. Use the
-profession choice at creation for a new character.
+The local tester host owns the current exclusive selection. Use
+`beginCharacter` only for the selected mode. For create, confirm the
+new roster ID and pass it as createdId. For modify, bind the exact original
+profile and use zero for createdId. Resolve `target(settings,binding,catalog)`
+from `disposable/progression.mjs` with the matching character catalog,
+primary profession key (including Trader specialty), integer level and
+optional species, sex and expertise policy. The body must already match.
+Choose body at creation. No species conversion on an existing actor.
 
-Pass `{observation,current,dialogues,terminal,menu,level,catalog,signal}`.
-Use the current ordinary World observation, its Dialogues instance and
-the live Interactions menu for this exact terminal ID and lifetime.
-The local current callback returns connected, ordinary, current, actor and
-the observed terminal with id, life, template path and range in meters.
-Supply the matching character catalog. The function consumes the real Use
-entry. Route only the next three corresponding Dialogues window events to
-`flow.advance(window)` in order, stopping on refusal, cancellation, loss of
-contact or interleaved UI. The UI must offer Skills, Set Level and the
-level input. After submission call `flow.read()` on World updates.
-Only `observed` reports a matching live level. Confirm persistence on
-reconnect and recheck expertise. No terminal location or access is assumed.
+Only the trusted QA game caller in package `script.test` may invoke
+`StudioProgression.apply(self, selection, target, current)` once on the
+authoritative game thread. Bind the exact current session, initial level,
+roadmap, body, scene, login, account, name and station independently.
+The final argument checks local game-side validity of that same operation.
+Keep selection checks on the tester host through completion. Never take
+authority from client packets, a timestamp, a shared writable file or a
+constant true callback. No script command or listener is provided.
+
+The component applies the game table's skill prefix, working skill,
+progression XP and level. The default `preserve` keeps earned ranks and
+rejects incompatible trees or insufficient points. Explicit `root-only`
+clears trained ranks if present and requires the root. Neither buys ranks.
+A game API error can follow partial effects. Withhold handoff and never
+automatically replay. No database transaction or persistence guarantee
+is implied.
+
+Deliver the measured Result only to the same operation. Serialize character
+IDs as decimal strings. Call `readPrepared({mode,binding,createdId,login,
+target,result,observation,actions,catalog,current})` on the same World.
+Use the actual numeric server login and synchronous local ownership check
+`current(binding)`. A mismatched selection or result throws. A null sample
+requires further owner updates. Only the returned matching sample is ready.
+Points are derived from level data and actual ranks on both sides.
 
 ### Event-driven ordinary Studio World
 
