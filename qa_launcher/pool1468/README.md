@@ -127,3 +127,28 @@ On refusal, interrupted creation, lost confirmation, or failed conversion,
 retain the hold. Reconcile privately before any further action. A profile
 file can remain after a failed commit. Never overwrite it or repeat Create.
 This workflow grants no World entry and does not change append or modify.
+
+### Separate private profile directories
+
+When an original aliased registration lives outside the selected profile
+directory, supply the same `original(alias, registered_row)` callback to
+`bind`, `complete` or `recover_saved` and later `resolve`. The trusted
+host authenticates the registration and returns only the three commitments
+from `ordinary_profiles.describe(protected_original_directory, alias)`.
+Studio checks both aliases, the original digest and actual identity
+disjointness, and compares the same commitments again on resolution.
+The callback must raise if the original cannot be authenticated. No private
+file needs to move. Existing same-directory bindings keep their original
+lookup when the callback is omitted.
+
+New completions validate identity and conflicts before exclusive save.
+For an exact file left by a confirmed post-save rejection, use
+`ordinary_accounts.recover_saved` with the same arguments as `complete`
+and a required `rejected(scope)` callback. Authenticate the original failure
+and its exact scope (stage, key, tester, attempt, slot, reservation digest,
+handoff digest and identity commitments). Return the pinned results or
+evidence reference or raise. The host must independently verify the original
+handoff, measured scene, logout and driver exit. All normal authority,
+expiry, health and exclusivity requirements remain. Recovery only reads the
+existing private file. Missing, changed or previously converted profiles
+cannot be recovered this way. Retain the consumed hold on any failure.

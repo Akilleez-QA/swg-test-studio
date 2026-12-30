@@ -73,11 +73,11 @@ def _exclusive(state, tester, slot):
             _check(all(name.casefold() != slot for name in member['slots']))
 
 
-def _binding(root, state, tester, slot, directory, approval, roles, legacy, disjoint):
+def _binding(root, state, tester, slot, directory, approval, roles, legacy, disjoint, original, *, candidate=None):
     scope = _scope(root, state, tester)
     directory = Path(directory).absolute()
     _check(directory != root and root not in directory.parents)
-    profile = _profile(directory, slot)
+    profile = _profile(directory, slot) if candidate is None else candidate
     identity = _identity(profile)
     verified = {}
     slots = state['setup']['slots']
@@ -113,7 +113,15 @@ def _binding(root, state, tester, slot, directory, approval, roles, legacy, disj
                 _distinct(identity, proof)
                 verified[alias] = pin([other, proof])
             elif alias == state.get('original738', {}).get('slot'):
-                prior = describe(directory, alias)
+                if original is None:
+                    prior = describe(directory, alias)
+                else:
+                    _check(callable(original))
+                    prior = deepcopy(original(alias, deepcopy(other)))
+                    _check(type(prior) is dict and prior.keys() == identity.keys())
+                    for k in ('actor','account'):
+                        _check(type(prior[k]) is str and re.fullmatch(k+'_[a-f0-9]{64}', prior[k]))
+                    verified[alias] = pin([other, prior])
                 _legacy(state, alias, other, prior)
                 _distinct(identity, prior)
             else:
@@ -173,10 +181,10 @@ def _manager(root, state):
     _check(who == board.MANAGER and board.key_hash(root, key) == effective(state)[who])
 
 
-def bind(root, state, tester, slot, directory, *, approval, expected, roles, legacy=None, disjoint=None):
+def bind(root, state, tester, slot, directory, *, approval, expected, roles, legacy=None, disjoint=None, original=None):
     """Manager transaction body. Never replace an owner or edit the legacy roster."""
     _manager(root, state)
-    row, _ = _binding(root, state, tester, slot, directory, deepcopy(approval), roles, legacy, disjoint)
+    row, _ = _binding(root, state, tester, slot, directory, deepcopy(approval), roles, legacy, disjoint, original)
     _check(row['identity'] == expected and slot not in state.get(FIELD, {}))
     _available(state, row)
     state.setdefault(FIELD, {})[slot] = row
@@ -249,12 +257,12 @@ def transition(root, con, state, tester, slot, *, key, attempt, action, live, da
     return result
 
 
-def resolve(root, state, tester, slot, directory, *, key, attempt, live, legacy=None, disjoint=None, owner=None):
+def resolve(root, state, tester, slot, directory, *, key, attempt, live, legacy=None, disjoint=None, owner=None, original=None):
     """Recheck the actual assignment at launch and on every subsequent use."""
     _admitted(root, state, tester, slot, key, attempt, live)
     job = state['jobs'][key]
     row = state[FIELD][slot]
-    checked, profile = _binding(root, state, tester, slot, directory, row['approval'], row['roles'], legacy, disjoint)
+    checked, profile = _binding(root, state, tester, slot, directory, row['approval'], row['roles'], legacy, disjoint, original)
     _check(checked == row and job['status'] == 'running' and profile['scene'] in job['plan']['scenes']
            and job.get('checked') and 0 <= state['now']-job['checked_at'] < pull_realm.HEALTH_AGE)
     board.verify(root, job['checked'], {'evidence'})

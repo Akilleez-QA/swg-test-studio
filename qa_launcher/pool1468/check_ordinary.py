@@ -76,6 +76,38 @@ def exercise(root, state, routes, rejects):
     binding = dict(attempt=attempt, reservation=b.fingerprint(claimed), role='actor',expires=200,
                    created_ms=102000,username=login,characterId='47',station=37,galaxy=7,
                    name='Syntheticx',body='object/creature/player/human_male.iff',roadmap='medic_1a')
+    def describe_original(alias, registered):
+        assert alias=='alpha' and registered==conf['slots'][alias]
+        return op.describe(folder,alias)
+    separate = root.parent/'separate'
+    separate.mkdir(mode=0o700)
+    snapshot = deepcopy(seed)
+    opts = dict(binding=binding, scene='tatooine', verify=approve, live=[], legacy=legacy)
+    def separate_complete(reader):
+        return accounts.complete(root,snapshot,attempt,separate,original=reader,**opts)
+    rejects(lambda:separate_complete(lambda *_:dict(original,profile=b.fingerprint('wrong'))))
+    rejects(lambda:separate_complete(lambda *_:dict(original,account=accounts.account(login))))
+    path = separate/'chosen.json'
+    assert not path.exists()
+    separate_complete(describe_original)
+    unchanged = (path.stat(),path.read_bytes())
+    pending = deepcopy(seed)
+    def rejection(scope):
+        assert scope['attempt']==attempt and scope['reservation']==b.fingerprint(claimed)
+        assert scope['identity']==op.describe(separate,'chosen')
+        return receipt
+    def recover(callback, **override):
+        return accounts.recover_saved(root,pending,attempt,separate,rejected=callback,
+            original=describe_original,**dict(opts,**override))
+    with patch.object(accounts,'_save',side_effect=AssertionError('repeated save')):
+        rejects(lambda:recover(lambda _: True))
+        rejects(lambda:recover(rejection,scene='naboo'))
+        rejects(lambda:recover(rejection,binding=dict(binding,characterId='48')))
+        assert pending==seed
+        assert recover(rejection)==snapshot[accounts.FIELD][attempt]['binding']
+        rejects(lambda:recover(rejection))
+    assert (path.stat(),path.read_bytes())==unchanged and not pending['holds']
+    assert not (separate/'alpha.json').exists()
     def complete(handoff):
         return accounts.complete(root,seed,attempt,folder,binding=handoff,scene='tatooine',
                                  verify=approve,live=[],legacy=legacy)
@@ -116,12 +148,22 @@ def exercise(root, state, routes, rejects):
             attest_bind(role,slot,identity)
             proof_args = dict(disjoint=separation)
         else:
-            bind(role,slot,identity)
+            if i==3:
+                op.bind(root,state,role,slot,folder,roles=['actor'],expected=identity,
+                        approval=approval,legacy=legacy,original=describe_original)
+            else:
+                bind(role,slot,identity)
             proof_args = dict(legacy=legacy)
         if i == 1:
             rejects(lambda:bind('W5',slot,identity))
             duplicate = profile('duplicate',i)
             rejects(lambda:bind('W5','duplicate',duplicate))
+        location = folder
+        if i==3:
+            # Use the separate-root callback through actual assignment and resolution.
+            (folder/(slot+'.json')).rename(separate/(slot+'.json'))
+            location = separate
+            proof_args['original'] = describe_original
         job = state['jobs'][role] = dict(id=role,version=1,epoch=1,status='ready',requester='Controller',
             source=b.pinned(root,'inbox/test'),node_digest=None,priority=i,history=[],
             plan=dict(kind='protocol',procedure=procedure,setup=conf['setup'],roles={'actor':[slot]},
@@ -146,8 +188,12 @@ def exercise(root, state, routes, rejects):
             write_json(root/path,doc)
             op.transition(root,None,state,role,slot,action='refresh',data=b.pinned(root,path),**selection)
             def resolve():
-                return op.resolve(root,state,role,slot,folder,**proof_args,**selection)
+                return op.resolve(root,state,role,slot,location,**proof_args,**selection)
             assert resolve()['characterId']==str(i)
+            if i==3:
+                changed = dict(original,actor='actor_'+b.fingerprint('other'))
+                rejects(lambda:op.resolve(root,state,role,slot,location,legacy=legacy,
+                                           original=lambda *_:changed,**selection))
             if i == 1:
                 rejects(lambda:op.resolve(root,state,role,slot,folder,disjoint=lambda _:approval,**selection))
                 conf['slots']['old']['account'] = 'different'
@@ -155,7 +201,7 @@ def exercise(root, state, routes, rejects):
                 conf['slots']['old']['account'] = 'oldaccount'
             job.update(driver_active=True,node_started=True,driver_owner=dict(pid=os.getpid(),pool=[slot]))
             rejects(resolve)
-            assert op.resolve(root,state,role,slot,folder,**proof_args,owner=job['driver_owner'],
+            assert op.resolve(root,state,role,slot,location,**proof_args,owner=job['driver_owner'],
                               **selection)['characterId']==str(i)
             job.update(driver_active=False,node_started=False)
             job['locks'].remove('actor:'+identity['actor'])

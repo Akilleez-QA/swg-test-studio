@@ -112,7 +112,22 @@ def _save(directory, slot, profile):
     _check(profiles._profile(path, slot) == profile)
 
 
-def complete(root, state, attempt, directory, *, binding, scene, live, verify, disjoint=None, legacy=None):
+def complete(root, state, attempt, directory, *, binding, scene, live, verify,
+             disjoint=None, legacy=None, original=None):
+    return _convert(root, state, attempt, directory, binding, scene, live, verify,
+                    disjoint, legacy, original, None)
+
+
+def recover_saved(root, state, attempt, directory, *, binding, scene, live, verify,
+                  rejected, disjoint=None, legacy=None, original=None):
+    """Convert only the exact already saved profile after a verified post-save stop."""
+    _check(callable(rejected))
+    return _convert(root, state, attempt, directory, binding, scene, live, verify,
+                    disjoint, legacy, original, rejected)
+
+
+def _convert(root, state, attempt, directory, binding, scene, live, verify,
+             disjoint, legacy, original, rejected):
     """Accept only the private createReserved handoff from the exact host operation."""
     profiles._manager(root, state)
     row = state[FIELD][attempt]
@@ -138,14 +153,28 @@ def complete(root, state, attempt, directory, *, binding, scene, live, verify, d
     _check(root != folder and root not in folder.parents)
     _check(folder.resolve(strict=True) == folder)
     _check(not any(a == attempt for a,_ in live))
-    _save(folder, slot, profile)
-    # Prepare conversion on an isolated map. Even a failed save or late
-    # disjointness veto leaves the original consumed hold in place.
-    next_state = dict(state, holds=dict(state['holds']), ordinary_profiles=dict(state.get(profiles.FIELD, {})))
-    del next_state['holds'][attempt]
-    result = profiles.bind(root,next_state,row['tester'],slot,folder,approval=row['approval'],
-                           roles=[row['role']],expected=profiles._identity(profile),legacy=legacy,disjoint=disjoint)
-    state[profiles.FIELD] = next_state[profiles.FIELD]
+    # Exclude exactly the consumed hold while checking the proposed binding.
+    others = dict(state, holds=dict(state['holds']))
+    del others['holds'][attempt]
+    _check(slot not in state.get(profiles.FIELD, {}))
+    proposed, _ = profiles._binding(root, others, row['tester'], slot, folder,
+                                    deepcopy(row['approval']), [row['role']], legacy,
+                                    disjoint, original, candidate=profile)
+    profiles._available(others, proposed)
+    if rejected is None:
+        _save(folder, slot, profile)
+    else:
+        _check(profiles._profile(folder, slot) == profile)
+        scope = dict(attempt=attempt, reservation=pin(row), slot=slot,
+                     identity=proposed['identity'], key=row['key'], tester=row['tester'],
+                     handoff=pin(binding), stage='post-save-rejection')
+        ref = deepcopy(rejected(deepcopy(scope)))
+        _check(type(ref) is dict)
+        board.verify(root, ref, {'results', 'evidence'})
+        _check(profiles._profile(folder, slot) == profile)
+        row['rejection'] = ref
+    result = pin(proposed)
+    state.setdefault(profiles.FIELD, {})[slot] = proposed
     del state['holds'][attempt]
     row.update(status='bound', binding=result)
     return result
