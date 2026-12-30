@@ -1522,3 +1522,24 @@ board. Existing conflict triggers remain installed. The manager must
 confirm compatible imports before archival. Use `pull.active` for resource locks and capacity.
 `pull.occupied` excludes the unentered human. Use `maintenance_sessions`
 only for the maintenance drain. Existing holds remain independent.
+
+### Stable Mac operator signing
+
+In the trusted operator process, call
+`swg_test_studio.installation_signer.create(deployment)` explicitly once
+for the immutable SC1 deployment ID. Pin the returned `.pin` (SHA-256
+of the public SPKI DER) independently in protected installation settings.
+Use `.public_der` with `shared_character.render`. Switching from another
+key requires one coordinated helper update. Subsequent operator processes
+under the same local account call `open_existing(deployment, expected_pin)`
+and pass `signer.sign` as the final callback to `shared_character.sign`.
+Keep authorization, current assignment, challenge and one-use checks in
+that flow. Never expose the signing callback to testers.
+
+The Mac system OpenSSL provider uses a private RSA-3072 file in
+`~/.studio-sc1` (0700 directory, 0600 key). Creation excludes the directory
+from Time Machine before writing. Use a dedicated trusted local account
+outside sync and other backup tools, which Studio cannot control. Processes
+running as the same OS user can read the key. Never copy it to a game,
+board, log or repository. Missing, unsafe or mismatched keys stop the
+operation. Never fall back to creation on an open error.
