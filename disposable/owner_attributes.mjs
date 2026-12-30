@@ -84,6 +84,14 @@ export function ownerAttributes({actor,client,guard,objects,owned,valid,pathFor,
       const status=reply.result?'rejected':invalid??'observed'
       if(status==='observed')revisions.set(life,sample.revision)
       const result={...request,reply,status,sample:status==='observed'?sample:null}
+      if(status==='observed'&&kind==='requestItemAttributes'){
+        const value=key=>{
+          const matches=sample.rows.filter(([k])=>k===key)
+          return matches.length===1?matches[0][1]:null
+        }
+        result.crafting={qualityBonus:value('quality_bonus'),stationModifier:value('@obj_attr_n:experiment_bonus_eff'),
+          powerBitPower:value('@crafting:power_bit_power')}
+      }
       if(status==='observed'&&kind==='requestItemAttributes'&&sample.staticName){
         if(sample.staticName==='item_heroic_token_box_01_01'){
           const counts=new Map()

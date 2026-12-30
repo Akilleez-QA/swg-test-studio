@@ -10,8 +10,9 @@ function mission(r,delta,prior){
     check(f<=16&&!seen.has(f))
     seen.add(f)
     if(f===0||f===3||f===4)r.take(4)
-    else if(f===1)ref()
-    else if(f===2||f===7)r.wide()
+    else if(f===1)data.label=ref()
+    else if(f===2)data.customLabel=r.wide()
+    else if(f===7)r.wide()
     else if(f===5)data.difficulty=r.int()
     else if(f===6)data.end=location()
     else if(f===8)data.reward=r.int()
@@ -37,9 +38,28 @@ export function ordinaryWork({actor,guard,objects,owned,client,onObservation,rea
     const target=readObject(id)
     return target?structuredClone({actor,id,lifetime:target.lifetime,parent:target.parent,...data}):null
   }
+  function readMissionSubmission(packet){
+    guard()
+    const r=new Reader(packet)
+    check(r.u16()===5&&r.u32()===opcode('ObjControllerMessage')&&r.u32()===35)
+    const code=r.u32()
+    check(r.id()===actor&&r.float()===0&&[245,249].includes(code))
+    const data=code===245?{flags:r.byte(),sequence:r.byte(),terminal:r.id()}:
+      {id:r.id(),terminal:r.id(),sequence:r.byte()}
+    check(r.pos===packet.length)
+    return {actor,code,...data}
+  }
   function observe(packet,order){
     if(!packet||packet.length<25||packet.readUInt16LE()!==5)return
     const op=packet.readUInt32LE(2)
+    if(onObservation&&op===opcode('ObjControllerMessage')&&packet.length===36&&
+      packet.readUInt32LE(6)===11&&packet.readUInt32LE(10)===250&&
+      String(packet.readBigInt64LE(14))===actor&&packet.readFloatLE(22)===0&&packet[34]<=1){
+      guard()
+      const id=String(packet.readBigInt64LE(26))
+      onObservation({kind:'missionAcceptResponse',actor,order,id,success:!!packet[34],sequence:packet[35],current:readMission(id)})
+      return
+    }
     if(op===opcode('ObjControllerMessage')&&packet.length===35&&packet.readUInt32LE(6)===11&&
        String(packet.readBigInt64LE(14))===actor&&packet.readFloatLE(22)===0){
       const code=packet.readUInt32LE(10)
@@ -54,10 +74,15 @@ export function ordinaryWork({actor,guard,objects,owned,client,onObservation,rea
        packet.toString('latin1',14,18)!=='OSIM')return
     const row=objects.get(String(packet.readBigInt64LE(6)))
     if(!row)return
+    const before=onObservation&&delta?readMission(row.id):null
     try{
       check(packet.readUInt32LE(19)===packet.length-23)
       missions.set(row,mission(new Reader(packet.subarray(23)),delta,missions.get(row)))
     }catch{missions.delete(row)}
+    if(onObservation&&delta){
+      const after=readMission(row.id)
+      if(JSON.stringify(before)!==JSON.stringify(after))onObservation({kind:'missionChange',actor,order,before,after})
+    }
   }
   function readCraftSubmission(packet){
     guard()
@@ -72,5 +97,5 @@ export function ordinaryWork({actor,guard,objects,owned,client,onObservation,rea
       {slot:r.int(),targetContainer:r.id()}
     return {actor,request,...selection,sequence:r.byte()}
   }
-  return {observe,api:{readMission,readCraftSubmission}}
+  return {observe,api:{readMission,readMissionSubmission,readCraftSubmission}}
 }

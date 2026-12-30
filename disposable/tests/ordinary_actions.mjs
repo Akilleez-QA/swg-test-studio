@@ -1038,6 +1038,13 @@ test('mission ownership follows containment and crafting records retain native r
   assert.equal(api.readMission('202').status,3)
   api.raw(pack(3,cat(u(1,2),u(13,2),u(4)),true,'202','OSIM'))
   assert.equal(api.readMission('202').status,4)
+  api.raw(pack(3,cat(u(1,2),u(12,2),str('mission'),u(0),str('accepted')),true,'202','OSIM'))
+  assert.equal(rows.at(-1).after.title.key,'accepted')
+  const requestPacket=cat(header('ObjControllerMessage',5),u(35),u(249),net(actor),u(0),net(202),net(302),Buffer.of(9))
+  assert.equal(api.readMissionSubmission(requestPacket).terminal,'302')
+  api.raw(cat(header('ObjControllerMessage',5),u(11),u(250),net(actor),u(0),net(202),Buffer.of(1,9)))
+  assert.equal(rows.at(-1).kind,'missionAcceptResponse')
+  assert.equal(rows.at(-1).sequence,9)
   event({type:'parent',id:'202',parent:'0',arrangement:-1})
   assert.equal(api.readMission('202'),null)
   const msg=(flags,code,...data)=>cat(header('ObjControllerMessage',5),u(flags),u(code),net(actor),u(0),...data)
@@ -1287,6 +1294,7 @@ test('observed loose and boxed denominations keep zero separate from missing',as
       str('@static_item_n:coin'),wide('0'),str('@static_item_n:other'),wide('5'),u(1)))
     api.raw(cat(header('ObjControllerMessage',5),u(11),u(279),net(actor),u(0),u(n),u(0),u(0),u(0)))
     const result=await p
+    assert.equal(result.crafting.powerBitPower,null)
     if(n===1)assert.deepEqual(result.stack,{key:'coin',count:null})
     else assert.deepEqual(result.boxCounts,[{key:'coin',count:0},{key:'other',count:5}])
   }

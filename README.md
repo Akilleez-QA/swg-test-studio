@@ -2453,3 +2453,20 @@ toggles based on live state. Authorize only the exact device and action.
 Check later device attributes, menu and PLAY link separately. Neither
 the menu nor disappearance proves a specific creature was stored, and
 the device-to-creature mapping can remain unknown.
+
+### Mission and tool observations
+
+readMissionSubmission(packet) decodes an existing owner list or accept
+request. Match onObservation missionAcceptResponse by mission ID and
+sequence on the same session. The server reports dispatch of the grant.
+Observe missionChange, readMission title, label, customLabel, status and
+parent separately. The native list response is deprecated. Compare status
+events and readStatus cash and bank separately from listed reward.
+
+An enhancement module uses ordinary transfer into an eligible owned
+reverse engineering tool. Inspect personal onGameEvent system messages
+and inventory updates, including disappearance, separately. A successful
+module notice precedes deferred destruction. Verify the tool and output
+with requestItemAttributes. crafting exposes raw qualityBonus,
+stationModifier and powerBitPower when present. Server maxStat uses
+private input modifiers and is unavailable through this interface.
