@@ -1,3 +1,4 @@
+import {collectionFirsts} from './ordinary_firsts.mjs'
 import {itemCustomization} from './ordinary_customization.mjs'
 import {collectionCoverage,playerFacts} from './ordinary_player.mjs'
 import {questRewards} from './ordinary_quest_rewards.mjs'
@@ -126,7 +127,7 @@ function quantity(packet,client,appearance){
 }
 
 const responseObservers=new WeakMap()
-export function ordinaryActions({peer,client,current,authorize,signal,catalog,itemInfo,noTradeTable,performanceTable,ground,readPose,renderer,onWaypoint,onImpact,onObservation,onCommandTimer,onMail,onPersonalText,onDelivery,onGameEvent,onPrompt,assets,peers=[],onPeer,tangibleTemplates=[],sceneTemplates=[],creatureTemplates=[],onCreature,onGrants,onDefenseSample,collectionSlots=[]}){
+export function ordinaryActions({peer,client,current,authorize,signal,catalog,itemInfo,noTradeTable,performanceTable,ground,readPose,renderer,onWaypoint,onImpact,onObservation,onCommandTimer,onMail,onPersonalText,onDelivery,onGameEvent,onPrompt,assets,peers=[],onPeer,tangibleTemplates=[],sceneTemplates=[],creatureTemplates=[],onCreature,onGrants,onDefenseSample,collectionSlots=[],collectionFirstKeys=[]}){
   const actor=peer.actor,fields=actorFields(actor,client),objects=new Map()
   need(valid(actor)&&typeof authorize==='function'&&signal,'Missing ordinary session')
   const tangible=new Set(tangibleTemplates)
@@ -163,6 +164,7 @@ export function ordinaryActions({peer,client,current,authorize,signal,catalog,it
     }
   }
   const waypoints=waypointList(actor,client)
+  const firsts=collectionFirsts({actor,client,guard,keys:collectionFirstKeys,onObservation})
   need(Array.isArray(collectionSlots)&&collectionSlots.length<=1024,'Invalid collection list')
   const slots=collectionSlots.map(({slotIdIndex,beginSlotId,endSlotId,counterTypeSlot})=>
     ({slotIdIndex,beginSlotId,endSlotId,counterTypeSlot}))
@@ -895,6 +897,7 @@ export function ordinaryActions({peer,client,current,authorize,signal,catalog,it
         ['parent','object'].includes(event.type)))link=null
       survey.observe(packet,event,pages.order())
       replicated.observe(packet,event)
+      firsts.observe(packet,pages.order())
       mail.observe(packet,pages.order())
       incubation.observe(packet,event,pages.order())
       work.observe(packet,pages.order())
@@ -1008,6 +1011,7 @@ export function ordinaryActions({peer,client,current,authorize,signal,catalog,it
       preview:readDraftPreview,order:pages.order}),
     readCustomization:customization.readCustomization,
     readPlayer(){guard();return waypoints.facts()},
+    readCollectionFirsts:firsts.readCollectionFirsts,
     readCollectionCoverage(slot){guard();return collectionCoverage(waypoints.progressSource(),slot)},
     readCollection(slot){guard();need(slot,'Missing slot');return waypoints.facts(slot)},
     requestItemAttributes:attributes.requestItemAttributes,

@@ -2320,6 +2320,22 @@ stackCount. An unsupported or broken stream returns null. `readStatus()`
 adds raw pvpFaction, pvpType and inCombat. `readPlayer()` includes skillTitle.
 These do not establish target hostility or attack permission.
 
+Pass `collectionFirstKeys` with exact server-first keys from matched game
+data. `readCollectionFirsts()` and `onObservation` kind `collectionFirsts`
+report the latest received CollectionServerFirstListResponse for this
+World. Disabled observation returns null. Before a response the status is
+`missing`. Only a complete list supplies selected rows with `discovered`
+(list membership), `claimTime` and `sameClaimant`. This last field compares
+available IDs for that key across consecutive complete receipts in the
+same session and cluster. Null means no comparison. No claimant name or
+ID is returned. Use `previousOrder` to locate the compared receipt.
+
+Status `unchanged` requires another complete receipt with matching version
+and selected claims. A new version gives `complete`. Incomplete, malformed
+or conflicting packets give `partial` with null rows. This passive observer
+sends no requests. The server may omit a reply to a matching version.
+Silence and personal progress provide no evidence of a server first.
+
 Pass optional `collectionSlots` (matched readCollection descriptors) and
 compare `readProgress()` on the same authenticated actor after reconnect.
 Each receiver starts fresh. Progress observations include ordered before and
