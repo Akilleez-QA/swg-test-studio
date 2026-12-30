@@ -1,5 +1,17 @@
 # Additional protocol operators
 
+If historical aliases have no identity mapping, replace `legacy` on both
+bind and resolve with `disjoint=verify_separation`. The trusted host receives
+one scope per manual entry with instance, epoch, generation, tester, slot,
+identity, registration, alias, row and kind. For `registration` authenticate
+the unchanged profile and proof that its actor and account were distinct
+from this exact manual entry at registration. For `first-use` verify a fresh
+unique account and character independently against that entry. Return the
+same pinned results, approvals or evidence reference for that scope on each
+check. Raise on missing coverage. Studio verifies file integrity and binds
+the scope and reference. Only the host can authenticate what the source
+establishes. An unknown ID or a boolean cannot establish separation.
+
 Run `python3 -IB qa_launcher/pool1468/check1468.py` for synthetic coverage.
 The deployed overlay runs beside the approved launcher, board reader and
 continuity module. Supply the site-owned, immutable pool_policy.REF for
@@ -18,3 +30,59 @@ For an assignment validate the deployment, role, job and ownership again,
 and charge one slot per actor under the shared ten-client ceiling. Keep the
 integration operator unavailable during builds. Never schedule a new role
 on an older server with an incompatible actor-to-recipe mapping.
+
+### Dedicated ordinary profiles
+
+Import `ordinary_profiles` from this launcher with its existing local policy,
+managed selection and disposable module paths. These functions run inside
+the host's authenticated board transaction with current board time. Commit
+only the original state on success. Roll back on any exception.
+
+* The manager calls `bind(root, state, tester, slot, directory, approval=ref,
+  expected=identity, roles=roles, legacy=verify_old)`. Choose a verified
+  unassigned registration or an additional dedicated private profile.
+  The host checks that the approval covers this exact owner, profile,
+  role set and deployment. Supply independent expected commitments in the
+  shape returned by `describe(directory, slot)`. Keep private files outside
+  the board. For old rows lacking a profile, `verify_old(alias, row)` must
+  independently attest the same three commitments for that old row or
+  raise. Keep the original aliased profile available in the same directory.
+  Binding records commitments only. It neither creates a game account nor
+  transfers ownership. Existing members and the legacy roster stay intact.
+* Use `view(root, state, tester, slot)` only as a temporary plan validation
+  view. Never save its projected setup or members. For a ready single-role
+  protocol plan naming just this slot, use
+  `assign(root, state, tester, slot, {"id": key, "version": version}, live=live)`.
+  Retain the returned attempt. Existing locks include both the original
+  aliases and the actual actor and account for an aliased profile.
+* The tester uses `select(root, state, tester)` and
+  `transition(root, con, state, tester, slot, key=key, attempt=attempt,
+  action=action, live=live)` for claim and start. For refresh pass
+  `data=receipt` from the ordinary health check. At launch call
+  `resolve(root, state, tester, slot, directory, key=key, attempt=attempt,
+  live=live, legacy=verify_old)`. Keep the returned profile private.
+  Revalidate with the same arguments and `owner=driver_owner` inside
+  the active supervisor. The host retains driver acquisition and teardown.
+* Hold the shared driver gate while checking conflicts, admitting and
+  reserving. The host verifies owner, attempt, resource commitments and
+  locks against the actual driver lease. Supply one (attempt, outstanding
+  client count) pair per verified operation in `live`, including detached
+  continuations, uncertain clients and off-board activity. Use an empty
+  sequence only for verified absence. Reject ambiguous mirrors. The
+  `charged(state, live)` check adds only usage beyond each matching
+  board charge. All launchers must use the same gate and count before
+  admitting clients. Inactive registrations consume no client seats.
+
+If historical aliases have no identity mapping, replace `legacy` on both
+bind and resolve with `disjoint=verify_separation`. The trusted host receives
+one scope per manual entry with instance, epoch, generation, tester, slot,
+identity, registration, alias, row and kind. For `registration` authenticate
+the unchanged profile and proof that its actor and account were distinct
+from this exact manual entry at registration. For `first-use` verify a fresh
+unique account and character independently against that entry. Return the
+same pinned results, approvals or evidence reference for that scope on each
+check. Raise on missing coverage. Studio verifies file integrity and binds
+the scope and reference. Only the host can authenticate what the source
+establishes. An unknown ID or a boolean cannot establish separation.
+
+Run `python3 -IB qa_launcher/pool1468/check1468.py` for synthetic coverage.

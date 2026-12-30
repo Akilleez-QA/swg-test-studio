@@ -56,6 +56,8 @@ with tempfile.TemporaryDirectory() as tmp:
                 assert p.run(root,'check')['role']==role
                 rejects(lambda:p.resolve(root,state,'W11' if role!='W11' else 'W4'))
         with patch.object(managed,'select',return_value=('W3',manager)):rejects(lambda:p.run(root,'enroll'))
+        from check_ordinary import exercise
+        exercise(root,json.loads(json.dumps(state)),routes,rejects)
         state[p.FIELD]['W4']['member']['capabilities'].append('maintenance')
         rejects(lambda:p.check_state(root,state))
         (root/'inbox/test').write_text('changed')

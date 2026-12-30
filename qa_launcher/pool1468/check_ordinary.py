@@ -1,0 +1,137 @@
+"""Only detached synthetic profiles and temporary board state."""
+import os
+from unittest.mock import patch
+
+
+def exercise(root, state, routes, rejects):
+    import ordinary_profiles as op
+    from swg_test_studio import pull, pull_board as b
+    from swg_test_studio.pull_rehearsal import setup
+    from swg_test_studio.store import write_json
+
+    def ref(name):
+        path = root/name
+        path.parent.mkdir(exist_ok=True)
+        path.write_text('synthetic')
+        return b.pinned(root, name)
+
+    folder = root.parent/'profiles'
+    folder.mkdir(mode=0o700)
+    approval = ref('approvals/ordinary')
+    receipt = ref('evidence/current')
+    procedure = ref('procedures/read')
+    conf = setup()
+    conf['slots'] = {}
+    instance = b.fingerprint('instance')
+    generation = b.fingerprint([instance, 'synthetic'])
+    state.update(now=100, paused=False, instance=instance, epoch=1, setup=conf, fresh766={},
+                 realm=dict(conf, generation=generation, receipt=receipt, observed=99))
+    selected = {}
+    for role in b.TESTERS:
+        key = root.parent/role
+        selected[role] = key
+        state['members'][role] = dict(actor=role, capabilities=['protocol'], slots=[], surfaces=[],
+            authorization=approval, fingerprint=b.make_key(key)['fingerprint'])
+
+    def profile(alias, i):
+        write_json(folder/(alias+'.json'),dict(username='synthetic'+str(i),characterId=str(i),scene='tatooine'))
+        return op.describe(folder, alias)
+
+    proof = profile('manual', 30)
+    original = profile('alpha', 1)
+    state['original738'] = dict(slot='alpha', profile=original['profile'], tester='W8')
+    tag = 'original_'+original['profile']
+    conf['slots']['alpha'] = dict(actor=tag, account=tag, profile=original['profile'], roles=['actor'])
+    conf['slots']['old'] = dict(actor='oldactor', account='oldaccount', roles=['actor'])
+    legacy = lambda alias, other: proof if alias == 'old' else None
+    def bind(role, slot, identity, verifier=legacy):
+        return op.bind(root,state,role,slot,folder,roles=['actor'],expected=identity,
+                       approval=approval,legacy=verifier)
+
+    prior = b.fingerprint([conf,state['members'],state[op.pool.FIELD]])
+    state['members']['W3']['slots'] = ['alpha']
+    rejects(lambda:bind('W4','alpha',original))
+    state['members']['W3']['slots'] = []
+    rejects(lambda:bind('W4','alpha',original,None))
+    rejects(lambda:bind('W4','alpha',original,lambda *_: original))
+    conf['slots']['alpha']['actor'] = 'unverified'
+    rejects(lambda:bind('W4','alpha',original))
+    conf['slots']['alpha']['actor'] = tag
+    state['holds']['taken'] = dict(world=False,locks=['account:'+original['account']])
+    rejects(lambda:bind('W4','alpha',original))
+    del state['holds']['taken']
+    attest = ref('results/separation')
+    def separation(claim):
+        assert claim['alias'] == 'old' and claim['row'] == conf['slots']['old']
+        assert claim['registration'] == conf['slots'].get(claim['slot'])
+        assert claim['kind'] == ('registration' if claim['slot']=='alpha' else 'first-use')
+        assert claim['identity'] == op.describe(folder,claim['slot'])
+        return attest
+    def attest_bind(role, slot, identity, verifier=separation):
+        return op.bind(root,state,role,slot,folder,roles=['actor'],expected=identity,
+                       approval=approval,disjoint=verifier)
+    rejects(lambda:attest_bind('W4','alpha',original,lambda _: True))
+    roles = list(op.pool.EXTRA)+list(b.TESTERS)
+    for i,role in enumerate(roles,1):
+        slot = 'alpha' if i == 1 else 'dedicated'+str(i)
+        identity = original if i == 1 else profile(slot, i)
+        if i <= 2:
+            attest_bind(role,slot,identity)
+            proof_args = dict(disjoint=separation)
+        else:
+            bind(role,slot,identity)
+            proof_args = dict(legacy=legacy)
+        if i == 1:
+            rejects(lambda:bind('W5',slot,identity))
+            duplicate = profile('duplicate',i)
+            rejects(lambda:bind('W5','duplicate',duplicate))
+        job = state['jobs'][role] = dict(id=role,version=1,epoch=1,status='ready',requester='Controller',
+            source=b.pinned(root,'inbox/test'),node_digest=None,priority=i,history=[],
+            plan=dict(kind='protocol',procedure=procedure,setup=conf['setup'],roles={'actor':[slot]},
+                      requires=[],resources=[],surface=None,world=False,depends=[],expires=300,
+                      generation=generation,scenes=['tatooine'],node=None))
+        if i == 10:
+            rejects(lambda:op.assign(root,state,role,slot,dict(id=role,version=1),live=[('elsewhere',1)]))
+        result = op.assign(root,state,role,slot,dict(id=role,version=1),live=[])
+        assert 'actor:'+identity['actor'] in job['locks']
+        if i == 1:
+            assert 'actor:'+tag in job['locks']
+        selection = dict(key=role,attempt=result['attempt'],live=[])
+        with patch.dict(os.environ,{'CODEX_THREAD_ID':routes.get(role,'original')},clear=True), \
+             patch.object(op.managed,'select',return_value=(role,selected.get(role))):
+            for action in ('claim','start'):
+                op.transition(root,None,state,role,slot,action=action,**selection)
+            doc = dict(job['baseline'],id=role,attempt=job['attempt'],tester=role,observed=100,
+                       instance=instance,started_utc='synthetic',generation=generation,
+                       login_healthy=True,game_healthy=True,endpoint_healthy=True,left_running=True)
+            path = 'evidence/'+job['attempt']+'/health'
+            (root/path).parent.mkdir()
+            write_json(root/path,doc)
+            op.transition(root,None,state,role,slot,action='refresh',data=b.pinned(root,path),**selection)
+            def resolve():
+                return op.resolve(root,state,role,slot,folder,**proof_args,**selection)
+            assert resolve()['characterId']==str(i)
+            if i == 1:
+                rejects(lambda:op.resolve(root,state,role,slot,folder,disjoint=lambda _:approval,**selection))
+                conf['slots']['old']['account'] = 'different'
+                rejects(resolve)
+                conf['slots']['old']['account'] = 'oldaccount'
+            job.update(driver_active=True,node_started=True,driver_owner=dict(pid=os.getpid(),pool=[slot]))
+            rejects(resolve)
+            assert op.resolve(root,state,role,slot,folder,**proof_args,owner=job['driver_owner'],
+                              **selection)['characterId']==str(i)
+            job.update(driver_active=False,node_started=False)
+            job['locks'].remove('actor:'+identity['actor'])
+            rejects(resolve)
+            job['locks'].append('actor:'+identity['actor'])
+            job['locks'].sort()
+            state['epoch']+=1
+            rejects(resolve)
+            state['epoch']-=1
+    assert prior==b.fingerprint([conf,state['members'],state[op.pool.FIELD]])
+    mirrors = [(job['attempt'],1) for job in state['jobs'].values()]
+    assert op.charged(state,mirrors)==10
+    state['jobs']['W4'].update(status='quarantined',tester_detached={'ended':True})
+    assert op.charged(state,[])==9 and op.charged(state,mirrors)==10
+    rejects(lambda:op.charged(state,mirrors+[('more',1)]))
+    print('Ten ordinary assignments, unchanged legacy profiles, detached and mirrored capacity passed')

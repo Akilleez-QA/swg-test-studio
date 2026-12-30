@@ -263,12 +263,28 @@ def match(state, worker, job):
         return None, "legacy driver hold"
     if locks & occupied:
         return None, "busy " + ", ".join(sorted(locks & occupied))
+    dedicated = state.get("ordinary_profiles", {})
+    if dedicated and plan["roles"]:
+        rows = active(state) + list(state["holds"].values())
+        charged = sum(max(len(j.get("bindings", {})), sum(k.startswith("slot:") for k in j["locks"]))
+                      for j in rows if j.get("status") != "parked" and
+                      not (j.get("tester_detached") and not j.get("peer_uncertain")))
+        if charged + len(plan.get("sequence", plan["roles"])) > 10:
+            return None, "client capacity exceeded"
     conflicts = set()
     for choice in product(*plan["roles"].values()):
         protect = plan.get("sequence", choice)
         if len(set(choice)) != len(choice) or not set(protect).issubset(worker["slots"]):
             continue
         resources = set(locks)
+        if any(slot in dedicated for slot in protect):
+            row = dedicated.get(choice[0])
+            if not (row and plan["kind"] == "protocol" and len(choice) == len(protect) == 1
+                    and not plan["surface"] and not plan["world"] and "window" not in plan
+                    and next(iter(plan["roles"])) in row["roles"] and worker["actor"] == row["tester"]
+                    and state.get("ordinary_selection") == fingerprint(row)):
+                continue
+            resources.update(k+":"+row["identity"][k] for k in ("actor", "account"))
         for slot in protect:
             resources.add("slot:" + slot.casefold())
             for key in ("actor", "account"):

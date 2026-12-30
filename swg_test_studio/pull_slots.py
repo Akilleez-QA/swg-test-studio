@@ -71,6 +71,9 @@ def extend(root, state, data):
                     and proof["binding"]["profile"] == digest, "Missing or stale tester proof")
             verify(root, proof["authorization"], {"results","approvals"})
             binding = proof["binding"]
+        for alias, row in state.get("ordinary_profiles", {}).items():
+            require(slot != alias and all(binding[k] != row["identity"][k]
+                    for k in ("actor", "account", "profile")), "Dedicated ordinary profile")
         keys = {"slot:"+slot, "actor:"+binding["actor"], "account:"+binding["account"]}
         require(not keys.intersection(locked), "New role overlaps a protected resource")
         slots[slot] = dict(binding,roles=item["roles"])

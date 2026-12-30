@@ -89,7 +89,9 @@ def ledger(state):
     """Keep optional legacy roster columns separate from mandatory creation proofs."""
     from swg_test_studio import pull
     pull.configure(state["setup"])
-    roster = state["setup"]["slots"].values()
+    roster = list(state["setup"]["slots"].values())
+    for entry in state.get("ordinary_profiles", {}).values():
+        roster.append(dict(entry["identity"], roles=entry["roles"]))
     seen = list(state.get("fresh_actors", {}).values())
     require(all(type(row) is dict and set(_IDENTITY) <= set(row) for row in seen),
             "Incomplete signed creation identity")
