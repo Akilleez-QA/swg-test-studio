@@ -39,8 +39,13 @@ export function selections({actor,client,guard,submit,readObject,readQuest,onObs
       const message=ref(),roles={}
       for(const role of ['actor','target','other']){
         const id=r.id(),label=ref()
-        r.take(2*r.u32())
+        const bytes=r.take(2*r.u32())
         roles[role]={id,label}
+        if(role==='target'&&message.table==='set_bonus'&&message.key==='vendor_item_purchased'){
+          const literal=bytes.toString('utf16le')
+          if(!literal.isWellFormed())return
+          roles.target.text=literal||null
+        }
       }
       const integer=r.int(),decimal=r.float()
       r.byte()

@@ -31,12 +31,35 @@ export function sellerActions({actor,guard,authorize,idle,pages,readObject,readS
       title,prompt:promptPrefix+maxCharges,token:window.token})
     check(idle()&&authorize(Object.freeze({kind:'chooseSellerRow',actor,listing}))===true)
     check(idle()&&!spent&&!pending&&guard().session===session)
-    page(id,order,seller,lifetime,window)
+    check(window.token===listing.token&&page(id,order,seller,lifetime,window).event===event)
     spent=true
     const action={kind:'pageEvent',token:listing.token,event,row}
     world.action(action)
     pending={world,session,listing}
     return listing
+  }
+  function purchaseSellerRow(world,window,selection){
+    const {seller,lifetime,page:id,order,row,reference,unitPrice,maxCharges,purchaseOnSelection}=selection
+    const {session}=guard()
+    check(session&&!pending&&!spent&&Number.isInteger(row)&&row>=0&&
+      typeof reference==='string'&&/^[a-zA-Z0-9_]+$/.test(reference)&&
+      Number.isSafeInteger(unitPrice)&&unitPrice>=0&&unitPrice<=2147483647&&
+      Number.isSafeInteger(maxCharges)&&maxCharges>=0&&(maxCharges===1||purchaseOnSelection===true))
+    const {p,event}=page(id,order,seller,lifetime,window)
+    const raw='@static_item_n:'+reference+' (Cost: '+unitPrice+')'
+    check(p.template?.toLowerCase()==='script.listbox'&&window.layout==='list'&&window.list&&
+      p.view.list&&window.rows.length===p.view.rows.length&&p.view.rows[row]===raw&&
+      p.view.rows.filter(x=>x===raw).length===1)
+    const listing=Object.freeze({seller,lifetime,page:id,order,row,reference,unitPrice,maxCharges,
+      purchaseOnSelection:purchaseOnSelection===true,token:window.token,raw})
+    const request=Object.freeze({kind:'purchaseSellerRow',actor,listing,total:unitPrice,currency:'credits'})
+    check(idle()&&authorize(request)===true)
+    check(idle()&&!pending&&!spent&&guard().session===session)
+    check(window.token===listing.token&&page(id,order,seller,lifetime,window).event===event)
+    const before=readStatus()
+    spent=true
+    world.action({kind:'pageEvent',token:listing.token,event,row})
+    return {submitted:true,request,before}
   }
   function sellerQuantity(listing,window,id,order,count){
     const prior=pending
@@ -53,11 +76,11 @@ export function sellerActions({actor,guard,authorize,idle,pages,readObject,readS
       count,total:count*listing.unitPrice,currency:'credits'})
     check(idle()&&authorize(request)===true)
     check(idle()&&pending===prior&&guard().session===prior.session)
-    page(id,order,seller,lifetime,window)
+    check(window.token===request.token&&page(id,order,seller,lifetime,window).event===event)
     const before=readStatus()
     pending=null
     prior.world.action({kind:'pageEvent',token:request.token,event,value:String(count)})
     return {submitted:true,request,before}
   }
-  return {chooseSellerRow,sellerQuantity}
+  return {chooseSellerRow,sellerQuantity,purchaseSellerRow}
 }

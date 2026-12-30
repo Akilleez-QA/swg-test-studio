@@ -1030,3 +1030,51 @@ test('mission ownership follows containment and crafting records retain native r
   assert.equal(rows.at(-1).result,9)
   assert.equal(sent.length,0)
 })
+
+test('vendor personal prose reads only scoped UTF-16 target text in exact frames',()=>{
+  const rows=[]
+  const {api}=session({onObservation:e=>rows.push(e)})
+  const ref=(table='',key='')=>cat(str(table),u(0),str(key))
+  const role=(id,s)=>cat(net(id),ref(),wide(s))
+  function frame(s,id=0,key='vendor_item_purchased'){
+    const data=cat(Buffer.of(1),u(0xffffffff),ref('set_bonus',key),
+      role(actor,'omit'),role(id,s),role(0,'omit'),u(0),u(0),Buffer.of(0))
+    const bytes=cat(u(data.length%2,2),data,Buffer.alloc(data.length%2))
+    return cat(header('ChatSystemMessage',4),Buffer.of(0),u(0),u(bytes.length/2),bytes)
+  }
+  for(const s of ['Example','薬品 🌿',''])api.raw(frame(s))
+  api.raw(frame('',99))
+  api.raw(frame('private',0,'different'))
+  const short=frame('Example').subarray(0,-2)
+  short.writeUInt32LE((short.length-15)/2,11)
+  api.raw(short)
+  assert.deepEqual(rows.map(x=>x.roles.target.text),['Example','薬品 🌿',null,null,undefined])
+  assert.equal(rows[3].roles.target.id,'99')
+  assert.equal(rows[0].roles.actor.text,undefined)
+})
+
+test('bare cost selection is the sole purchase with no quantity or repeat',async()=>{
+  const {Dialogues}=await import(process.env.STUDIO_TEST_LIBRARY+'/lib/dialogues.js')
+  const windows=[],sent=[],allowed=[]
+  const {api,event}=session({authorize:r=>{allowed.push(r);return true}})
+  const world=new Dialogues({id:actor},{strings:{text:t=>t},contact:()=>({id:'202',life:3,range:2})},
+    null,e=>windows.push(e),p=>sent.push(p),()=>1)
+  seen(event,'202','0')
+  const page={type:'page',object:'202',page:8,template:'Script.listbox',commands:[
+    {code:4,wide:['0'],narrow:['List.dataList','Name']},
+    {code:3,wide:['@static_item_n:example (Cost: 7)'],narrow:['List.dataList.0','Text']},
+    {code:5,wide:[],narrow:['',String.fromCharCode(9),'callback','List.lstList','SelectedRow','bg.caption.lblTitle','Text']}]}
+  event(page)
+  world.receive(page)
+  const choice={seller:'202',lifetime:api.readObject('202').lifetime,page:8,order:api.readPrompts()[0].order,
+    row:0,reference:'example',unitPrice:7,maxCharges:1}
+  const purchase=opts=>api.purchaseSellerRow(world,windows[0],{...choice,...opts})
+  assert.throws(()=>purchase({unitPrice:8}))
+  assert.throws(()=>purchase({maxCharges:2}))
+  const receipt=purchase()
+  assert.equal(receipt.request.total,7)
+  assert.equal(allowed[0].kind,'purchaseSellerRow')
+  assert.throws(()=>purchase())
+  assert.throws(()=>api.sellerQuantity(receipt.request.listing,windows[0],8,choice.order,1))
+  assert.equal(sent.length,1)
+})

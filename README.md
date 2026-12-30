@@ -2291,3 +2291,12 @@ Responses retain code 268 (craft), 275 (experiment) or 446 (next stage)
 and the numeric result. Do not correlate after loss or sequence reuse.
 Check inventory, attributes, XP and draft changes separately. A response
 alone cannot prove component consumption, return, reload or output uses.
+
+For a verified bare-cost Storyteller row use **purchaseSellerRow** with
+`(world,window,{seller,lifetime,page,order,row,reference,unitPrice,maxCharges,purchaseOnSelection})`.
+Selection itself purchases. The authorized host must confirm maxCharges
+is one or explicitly verify purchaseOnSelection from the matching handler.
+This uses the same one-use seller session and never enters the quantity flow.
+For set_bonus/vendor_item_purchased only, personalProse preserves
+`roles.target.text` as the exact UTF-16 literal or null for no text.
+IDs remain separate. No other role literal is copied by this decoder.
