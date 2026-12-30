@@ -23,11 +23,15 @@ def _hold(row):
                 locks=['slot:'+row['slot'], 'account:'+row['account']])
 
 
-def _validate(root, state, row, username, live, verify):
+def _validate(root, state, row, username, live, verify, *, closure=None):
     tester, slot = row['tester'], row['slot']
     scope = profiles._scope(root, state, tester)
     _check(all(row[k] == v for k,v in scope.items()) and row['account'] == account(username))
-    _check(row['issued'] <= state['now'] < row['expires'] and profiles.pull_realm.healthy(state))
+    if closure is None:
+        _check(row['issued'] <= state['now'] < row['expires'] and profiles.pull_realm.healthy(state))
+    else:
+        _check(row['status'] == 'consumed' and closure['exit_ms'] <= state['now']*1000+999
+               and closure['exit_ms'] < row['expires']*1000)
     board.verify(root, state['realm']['receipt'], {'evidence'})
     board.verify(root, row['approval'], {'approvals'})
     _check(row['roster'] == pin(state['setup']['slots']))
@@ -113,21 +117,21 @@ def _save(directory, slot, profile):
 
 
 def complete(root, state, attempt, directory, *, binding, scene, live, verify,
-             disjoint=None, legacy=None, original=None):
+             disjoint=None, legacy=None, original=None, closed=None):
     return _convert(root, state, attempt, directory, binding, scene, live, verify,
-                    disjoint, legacy, original, None)
+                    disjoint, legacy, original, None, closed)
 
 
 def recover_saved(root, state, attempt, directory, *, binding, scene, live, verify,
-                  rejected, disjoint=None, legacy=None, original=None):
+                  rejected, disjoint=None, legacy=None, original=None, closed=None):
     """Convert only the exact already saved profile after a verified post-save stop."""
     _check(callable(rejected))
     return _convert(root, state, attempt, directory, binding, scene, live, verify,
-                    disjoint, legacy, original, rejected)
+                    disjoint, legacy, original, rejected, closed)
 
 
 def _convert(root, state, attempt, directory, binding, scene, live, verify,
-             disjoint, legacy, original, rejected):
+             disjoint, legacy, original, rejected, closed):
     """Accept only the private createReserved handoff from the exact host operation."""
     profiles._manager(root, state)
     row = state[FIELD][attempt]
@@ -143,7 +147,6 @@ def _convert(root, state, attempt, directory, binding, scene, live, verify,
     _check(binding['role'] == row['role'] and binding['expires'] == row['expires'])
     _check(type(binding['created_ms']) is int and row['issued']*1000 <= binding['created_ms'] < row['expires']*1000)
     live = tuple(live)
-    _validate(root, state, row, binding['username'], live, verify)
     actor = binding['characterId']
     _check(isinstance(actor,str) and re.fullmatch('[1-9][0-9]{0,18}', actor) and 1 < int(actor) < 2**63)
     _check(isinstance(scene,str) and re.fullmatch('[a-z][a-z0-9_]{0,63}',scene))
@@ -153,6 +156,20 @@ def _convert(root, state, attempt, directory, binding, scene, live, verify,
     _check(root != folder and root not in folder.parents)
     _check(folder.resolve(strict=True) == folder)
     _check(not any(a == attempt for a,_ in live))
+    closure = None
+    if closed is not None:
+        _check(callable(closed))
+        scope = dict(attempt=attempt, reservation=pin(row), key=row['key'], tester=row['tester'],
+                     slot=slot, identity=profiles._identity(profile), handoff=pin(binding),
+                     issued=row['issued'], expires=row['expires'], created_ms=binding['created_ms'])
+        closure = deepcopy(closed(scope))
+        times = ('observed_ms', 'logout_ms', 'exit_ms')
+        _check(type(closure) is dict and set(closure) == {*times, 'source'}
+               and all(type(closure[k]) is int for k in times)
+               and binding['created_ms'] <= closure['observed_ms'] <= closure['logout_ms']
+               <= closure['exit_ms'] < row['expires']*1000)
+        board.verify(root, closure['source'], {'results','evidence'})
+    _validate(root, state, row, binding['username'], live, verify, closure=closure)
     # Exclude exactly the consumed hold while checking the proposed binding.
     others = dict(state, holds=dict(state['holds']))
     del others['holds'][attempt]
@@ -176,5 +193,7 @@ def _convert(root, state, attempt, directory, binding, scene, live, verify,
     result = pin(proposed)
     state.setdefault(profiles.FIELD, {})[slot] = proposed
     del state['holds'][attempt]
+    if closure is not None:
+        row['closure'] = closure
     row.update(status='bound', binding=result)
     return result

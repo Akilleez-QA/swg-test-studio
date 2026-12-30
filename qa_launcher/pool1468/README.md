@@ -152,3 +152,15 @@ handoff, measured scene, logout and driver exit. All normal authority,
 expiry, health and exclusivity requirements remain. Recovery only reads the
 existing private file. Missing, changed or previously converted profiles
 cannot be recovered this way. Retain the consumed hold on any failure.
+
+A manager recording an already closed operation after expiry supplies
+`closed(scope)` to complete or recover_saved. Independently authenticate
+the exact key, tester, slot, attempt, reservation and handoff digests,
+identity, issued, expires and created_ms. Verify the original authorization,
+successful actor and scene observation, ordinary logout and driver exit.
+Return exactly observed_ms, logout_ms, exit_ms and source (a pinned results
+or evidence reference). Times are UTC milliseconds ordered from creation
+through exit, all before expiry. This administrative conversion uses the
+verified historical closure instead of current session freshness. All other
+checks remain, including generation and the original verified source.
+Claim, current and World access cannot use this proof.

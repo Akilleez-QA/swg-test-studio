@@ -92,6 +92,10 @@ def exercise(root, state, routes, rejects):
     separate_complete(describe_original)
     unchanged = (path.stat(),path.read_bytes())
     pending = deepcopy(seed)
+    pending['now']=1200
+    def closed(scope):
+        assert scope['handoff']==b.fingerprint(binding) and scope['expires']==200
+        return dict(observed_ms=104000,logout_ms=105000,exit_ms=106000,source=receipt)
     def rejection(scope):
         assert scope['attempt']==attempt and scope['reservation']==b.fingerprint(claimed)
         assert scope['identity']==op.describe(separate,'chosen')
@@ -103,11 +107,19 @@ def exercise(root, state, routes, rejects):
         rejects(lambda:recover(lambda _: True))
         rejects(lambda:recover(rejection,scene='naboo'))
         rejects(lambda:recover(rejection,binding=dict(binding,characterId='48')))
-        assert pending==seed
-        assert recover(rejection)==snapshot[accounts.FIELD][attempt]['binding']
+        assert pending==dict(seed,now=1200)
+        rejects(lambda:recover(rejection))
+        rejects(lambda:recover(rejection,closed=lambda s:dict(closed(s),exit_ms=200000)))
+        assert recover(rejection,closed=closed)==snapshot[accounts.FIELD][attempt]['binding']
         rejects(lambda:recover(rejection))
     assert (path.stat(),path.read_bytes())==unchanged and not pending['holds']
     assert not (separate/'alpha.json').exists()
+    late = deepcopy(seed)
+    late['now']=1200
+    extra = root.parent/'late'
+    extra.mkdir(mode=0o700)
+    accounts.complete(root,late,attempt,extra,original=describe_original,closed=closed,**opts)
+    assert late[accounts.FIELD][attempt]['status']=='bound'
     def complete(handoff):
         return accounts.complete(root,seed,attempt,folder,binding=handoff,scene='tatooine',
                                  verify=approve,live=[],legacy=legacy)
