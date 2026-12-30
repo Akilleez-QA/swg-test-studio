@@ -1189,3 +1189,42 @@ test('NPC digit observations retain revised offers and choice index within one s
   assert.deepEqual(rows.filter(e=>e.kind==='npcProse').map(e=>[e.id,e.rows[0].digitInteger,e.rows[0].choice]),
     [['203',40,null],['203',35,null],['203',0,1]])
 })
+
+test('guild pages stay independent and notified terminal choices retain management parent',async()=>{
+  const {api,event,sent}=session()
+  const prop=(key,value)=>({code:3,wide:[value],narrow:[key,'Text']})
+  const sub=(...props)=>({code:5,wide:[],narrow:['','\t','callback',...props]})
+  for(const page of [12,13]){
+    const title='Guild ['+page+']'
+    event({type:'page',object:'0',page,template:'Script.messageBox',commands:[
+      prop('bg.caption.lblTitle',title),prop('Prompt.lblPrompt',title+'\nFaction: Neutral\nMembers: 2'),
+      prop('btnOk','Request Membership'),sub()]})
+  }
+  const [first,second]=api.readPrompts()
+  assert.throws(()=>api.requestMembership(12,second.order,first.view.title))
+  assert.throws(()=>api.requestMembership(12,first.order,second.view.title))
+  api.requestMembership(12,first.order,first.view.title)
+  assert.deepEqual(sent.at(-1),client.pageResponse(12,0,[]))
+  assert.deepEqual(api.readPrompts(),[second])
+  event({type:'pageClose',page:13})
+  assert.throws(()=>api.requestMembership(13,second.order,second.view.title))
+  api.raw(pack(6,cat(u(1,2),u(15,2),u(9)),true))
+  seen(event,'205','0')
+  for(const [type,key,action] of [[128,'permission_list',api.permissionList],[135,'member_motd',api.editGuildMessage]]){
+    const p=api.objectMenu('205'),sequence=sent.at(-1).at(-1)
+    event({type:'menu',id:'205',sequence,entries:[
+      {item:1,parent:0,type:276,flags:1,label:'@guild:menu_guild_management'},
+      {item:2,parent:1,type,flags:3,label:'@guild:menu_'+key}]})
+    await p
+    assert.throws(()=>action('205',sequence,1))
+    action('205',sequence,2)
+    assert.equal(sent.at(-1).readUInt16LE(14),type)
+  }
+  event({type:'page',object:actor,page:15,template:'Script.inputBox',commands:[
+    prop('bg.caption.lblTitle','@guild:menu_member_motd'),prop('Prompt.lblPrompt','@guild:prompt_member_motd_message'),
+    prop('btnOk','@ok'),sub('txtInput','LocalText')]})
+  const [{order}]=api.readPrompts()
+  api.saveGuildMessage(15,order,'Hello')
+  assert.deepEqual(sent.at(-1),client.pageResponse(15,0,['Hello']))
+  assert.throws(()=>api.saveGuildMessage(15,order,'Hello'))
+})

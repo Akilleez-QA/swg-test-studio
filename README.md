@@ -2361,3 +2361,22 @@ speaker, token and choices. After authorization retain the chosen index
 and submit `world.action({kind:'respond',token,index})` once. Pending
 only records submission. Observe subsequent lines, wallet and buff
 changes separately. None establishes the cause of removal.
+
+### Ordinary guild offers
+
+Use `readPrompts()` and `onPrompt` for separate pages, orders and
+server closures. On a stock enabled Request Membership page call
+`requestMembership(page,order,exactTitle)`. The guild ID that receives
+the request is server-side. Independently on the recipient World inspect
+a stock `letter` header, explicitly read it via
+`world.action({kind:'read',id})` and compare the returned non-header
+letter ID, sender, subject and body. Do not infer routing from a title.
+
+For a fresh objectMenu use `permissionList` or `editGuildMessage`
+with (terminal, sequence, entry.item). Both require the matching notified
+action under Guild Management. Inspect raw prompt commands for unsupported
+tables. Missing notification settings remain unknown. Authorize only the
+current leader's own edit and call `saveGuildMessage(page,order,text)`
+on the matching input. The host must confirm current authority and keep
+page use exclusive. Reopen and compare view.value separately. A submission
+is neither a receipt nor a persisted value.

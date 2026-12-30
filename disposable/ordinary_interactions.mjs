@@ -97,6 +97,21 @@ export function interactions({actor,client,guard,sequence,objects,readItem,owned
       conversion=null
     })
   }
+  function guildMenu(kind,item,n,index){
+    const old=menu,entry=old?.offer.entries.find(x=>x.item===index)
+    const guildId=values.guildId
+    check(guildId>0&&old?.item===item&&old.n===n&&entry?.enabled&&entry.notify&&
+      entry.chain.length===1&&entry.chain[0].type===276&&entry.chain[0].label==='@guild:menu_guild_management')
+    check(kind==='permissionList'?entry.type===128&&entry.label==='@guild:menu_permission_list':
+      entry.type===135&&entry.label==='@guild:menu_member_motd')
+    function current(){
+      check(menu===old&&visible(item)===old.life&&guildId===values.guildId&&
+        JSON.stringify(readObject(item))===JSON.stringify(old.offer.target))
+    }
+    current()
+    return submit(structuredClone({kind,actor,guildId,item,sequence:n,entry,target:old.offer.target}),
+      selectPacket(item,entry.type),()=>{current();menu=null})
+  }
   function chooseUse(kind,item,n,index){
     const old=menu,offer=old?.offer
     check(offer&&old.item===item&&old.n===n)
@@ -461,6 +476,10 @@ export function interactions({actor,client,guard,sequence,objects,readItem,owned
     menu=question=unstack=null
   }
   return {observe,api:{readStatus,conversionOffer,collectionOffer,
+    permissionList:(...args)=>guildMenu('permissionList',...args),
+    editGuildMessage:(...args)=>guildMenu('editGuildMessage',...args),
+    requestMembership:(page,order,title)=>pages.guildPage('requestMembership',page,order,title,()=>values.guildId),
+    saveGuildMessage:(page,order,text)=>pages.guildPage('saveGuildMessage',page,order,text,()=>values.guildId),
     confirmConversion:(item,page,order)=>answer('confirmConversion',item,page,order),
     cancelConversion:(item,page,order)=>answer('cancelConversion',item,page,order),
     consumeCollection:(id,n,index)=>chooseUse('consumeCollection',id,n,index),

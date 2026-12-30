@@ -95,6 +95,29 @@ export function ordinaryPages({actor,client,guard,submit,onPrompt,onDelivery,onG
       pages.delete(page)
     })
   }
+  function guildPage(kind,page,revision,value,readGuild){
+    guard()
+    const original=pages.get(page),state=original?.state,view=state?.view
+    check(view&&!view.disabled&&original.data.order===revision&&['0',actor].includes(original.data.object))
+    const ok=view.buttons.filter(b=>b.role==='ok'&&!b.disabled)
+    check(ok.length===1)
+    const {event,label}=ok[0],guildId=readGuild()
+    if(kind==='requestMembership'){
+      check(view.layout==='message'&&label==='Request Membership'&&view.title===value&&
+        view.prompt.startsWith(value+'\nFaction: ')&&view.prompt.includes('\nMembers: '))
+    }else{
+      check(kind==='saveGuildMessage'&&guildId>0&&view.input&&view.title==='@guild:menu_member_motd'&&
+        view.prompt==='@guild:prompt_member_motd_message'&&['OK','@ok'].includes(label)&&
+        acceptsText(page,revision,event)&&typeof value==='string')
+    }
+    const answer=client.pageValues(state,{event,value:view.input?value:''})
+    check(answer.close&&(!view.input||answer.values.includes(value)))
+    return submit({kind,actor,page,revision,guildId,title:view.title,prompt:view.prompt,value},
+      client.pageResponse(page,answer.index,answer.values),()=>{
+        check(pages.get(page)===original&&readGuild()===guildId)
+        pages.delete(page)
+      })
+  }
   function answerItem(kind,offer,checkOwner){
     const {page,order}=offer,original=pages.get(page)
     check(original?.data.order===order)
@@ -119,5 +142,5 @@ export function ordinaryPages({actor,client,guard,submit,onPrompt,onDelivery,onG
     return page?.data.order===order&&page.state?.subscriptions[event]?.props.some(
       prop=>prop==='txtinput.localtext'||prop==='txtinput.text')
   }
-  return {before,observe,acceptsText,answerItem,order:()=>order,api:{readPrompts,downloadWaypoint}}
+  return {before,guildPage,observe,acceptsText,answerItem,order:()=>order,api:{readPrompts,downloadWaypoint}}
 }
