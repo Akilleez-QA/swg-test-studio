@@ -9,6 +9,7 @@ import secrets
 import os
 
 from .model import exact
+from .retained import retained
 from . import pull_realm as service, pull_window
 from .pull_board import (HELD, MANAGER, TESTERS, audit, case_name, fingerprint,
                          hex_digest, identity, name, pinned, require, transaction, verify)
@@ -41,12 +42,13 @@ def active(state):
     # A disposable phase owns a separate attempt. Its earlier ticket record
     # can still protect historical property under the same case id.
     return [j for records in (state["jobs"], state.get("fresh766", {}))
-            for j in records.values() if j["status"] in HELD]
+            for j in records.values() if j["status"] in HELD or retained(state, j)]
 
 
 def occupied(state):
     """Human occupancy only. All resource checks still use active()."""
-    return [j for j in active(state) if j["tester"] is not None and not (j["status"] in {"quarantined", "reconciled"}
+    return [j for j in active(state) if j["tester"] is not None and not retained(state, j)
+            and not (j["status"] in {"quarantined", "reconciled"}
                                            and j.get("tester_detached"))]
 
 
@@ -248,6 +250,9 @@ def match(state, worker, job):
         return None, "pending shared service review"
     occupied = set()
     for other in active(state) + list(state["holds"].values()):
+        if plan["kind"] == "maintenance" and retained(state, other):
+            occupied.update(other["locks"])
+            continue
         if not offline(job) and not offline(other) and (other["world"] or plan["world"]):
             compatible = ((pull_window.shared(other) and not plan["world"])
                           or (pull_window.shared(job) and not other["world"] and "plan" in other))

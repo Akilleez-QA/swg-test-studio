@@ -41,7 +41,9 @@ def shared(job):
 def blockers(state, owner):
     """The same single service is affected by a physical transition."""
     from .pull import active, offline
-    blocked = [j["id"] for j in active(state) if j["id"] != owner["id"]
+    from .retained import maintenance_sessions
+    rows = maintenance_sessions(state) if owner.get("plan", {}).get("kind") == "maintenance" else active(state)
+    blocked = [j["id"] for j in rows if j["id"] != owner["id"]
                and not offline(j) and j["status"] != "parked"]
     blocked.extend("hold:" + key for key in state["holds"])
     return sorted(blocked)

@@ -1406,3 +1406,36 @@ const observations = ability.read()
   No sequence links those changes to the command. Regeneration modifiers
   are reported when replicated. Actual regeneration amounts, proc causes
   and unseen notifications cannot be inferred from pool changes or silence.
+
+### Retain an expired, never-entered offer
+
+`swg_test_studio.retained.Manager(ctx, queue, verify_issue, verify_absence)`
+runs only in the authenticated manager host. Use the original board
+context and the matching fresh queue implementation. The method
+`archive_unentered(case, expected_version, attempt, expected_commitment,
+evidence_ref)` requires the complete assigned-row fingerprint and a pinned
+file under `evidence/` or `results/`. It handles only a separated offer with its original adjacent
+assignment and predecessor audit entries. It never dispatches or sweeps.
+The frozen result contains before, after and reservation fingerprints.
+
+The host supplies two trusted checks under the same immediate transaction.
+Both receive the original root, a state copy, the offer copy and the
+evidence reference. Neither may open another transaction or issue work.
+
+* `verify_issue` authenticates independent original evidence including the
+  signed predecessor, exact request, full approvals, roster, issuance time,
+  deployment, generation and code at issuance. Return the independently
+  authenticated original offer and predecessor as a pair. A hash alone
+  cannot authenticate these records.
+* `verify_absence` must return literal true only after confirming the
+  protected denial, pending request, absence of entry, claim, consumption,
+  actors, receipts, competing writers or conflicts across all host ledgers.
+  Keep exclusive custody through commit. Reject missing evidence.
+
+The terminal row retains its original allocation and history. Use the
+updated board connection factory for every writer. Older connections
+without the reservation validator cannot commit updates on a protected
+board. Existing conflict triggers remain installed. The manager must
+confirm compatible imports before archival. Use `pull.active` for resource locks and capacity.
+`pull.occupied` excludes the unentered human. Use `maintenance_sessions`
+only for the maintenance drain. Existing holds remain independent.

@@ -191,6 +191,8 @@ def closing_database(path, create=False):
                           uri=True, timeout=15, isolation_level=None)
     try:
         con.execute("PRAGMA synchronous=FULL")
+        from .retained import register
+        register(con)
         yield con
     finally:
         con.close()
@@ -202,7 +204,7 @@ def audit(con, actor, action, key, data):
 
 
 @contextmanager
-def transaction(root, actor, key_file):
+def authenticated(root, actor, key_file):
     root = Path(root).resolve(strict=True)
     db = root / DIRECTORY / "queue.sqlite3"
     with closing_database(db) as con:
@@ -214,6 +216,14 @@ def transaction(root, actor, key_file):
         expected = effective(state).get(actor)
         require(expected and secrets.compare_digest(expected, key_hash(root, key_file)),
                 "Credential does not match this board identity")
+        from .retained import check_guards
+        check_guards(con, state)
+        yield con, state
+
+
+@contextmanager
+def transaction(root, actor, key_file):
+    with authenticated(root, actor, key_file) as (con, state):
         now = int(time.time())
         for job in state["jobs"].values():
             if job["status"] == "assigned" and (now < state["now"] or now >= job["deadline"]):
