@@ -388,6 +388,20 @@ export function ordinaryActions({peer,client,current,authorize,signal,catalog,it
       id=row.parent
     }
   }
+  function equipObserved(item,arrangement,{exclusive=false}={}){
+    need(typeof exclusive==='boolean','Missing exclusivity')
+    return transfer(item,actor,arrangement,{exclusive})
+  }
+  function handState(){
+    const hands={hold_l:[],hold_r:[],unknown:[]}
+    for(const row of objects.values()){
+      if(row.parent!==actor)continue
+      const slots=arrangements(row)?.[row.arrangement]
+      if(!row.ready||!slots){hands.unknown.push(row.id);continue}
+      for(const side of ['hold_l','hold_r'])if(slots.includes(side))hands[side].push(row.id)
+    }
+    return hands
+  }
   function transferObserved(item,destination,{exclusive=false}={}){
     need(typeof exclusive==='boolean'&&destination!==actor,'Expected a container')
     return transfer(item,destination,-1,{exclusive})
@@ -412,38 +426,58 @@ export function ordinaryActions({peer,client,current,authorize,signal,catalog,it
       need(arrangement===-1&&itemInfo(destination,dest.template)?.container===true,'Invalid destination')
     }
     const seq=sequence()
-    let accepted=false,placed=false,reply,notice,ambiguous=false
+    let accepted=false,placed=false,reply,notice,ambiguous=false,replySeen=false,displaced=false
     const snapshot=()=>({
+      ...(equip?{hands:handState(),lifetime:readObject(item)?.lifetime}:{}),
       item:readItem(item),parent:row.parent===actor?actor:readItem(row.parent),
       destination:readItem(destination),
       contents:[...objects.values()].filter(o=>o.parent===destination)
         .map(({id,quantity,arrangement})=>({id,quantity,arrangement})).sort((a,b)=>a.id.localeCompare(b.id))
     })
     const before=observation?snapshot():null
+    if(equip&&observation)need(before.lifetime,'Missing item lifetime')
     const changed=()=>JSON.stringify(snapshot())!==JSON.stringify(before)
-    const evidence=()=>({sequence:seq,reply,notice,before,after:snapshot()})
+    const evidence=()=>({actor,sequence:seq,reply,notice,before,after:snapshot()})
     const mode=observation?{observeRefusal:true,exclusive:observation.exclusive}:{}
     return send({kind:equip?'equip':'transfer',actor,item,destination,arrangement,sequence:seq,...mode},
       transferPacket(actor,seq,item,destination,arrangement,kind,client.opcode),(event,_changes,_capacity,packet)=>{
         if(observation){
-          const incoming=containerNotice(packet,client,actor)
+          const incoming=equip?selected.equipmentNotice(packet,item):containerNotice(packet,client,actor)
           if(incoming){
-            if(!incoming.full||notice||!['0',destination].includes(incoming.target))ambiguous=true
+            if(equip){
+              if(notice||!incoming.itemMatched)ambiguous=true
+              notice={...incoming,order:pages.order()}
+            }else if(!incoming.full||notice||!['0',destination].includes(incoming.target))ambiguous=true
             if(incoming.full)notice=incoming
           }
           if(event?.type==='result'&&event.sequence!==seq)ambiguous=true
-          if(!placed&&changed())ambiguous=true
+          if(!placed&&changed()&&!(equip&&event?.type==='parent'&&event.id===item))ambiguous=true
         }
         if(event?.type==='result'&&(!event.kind||event.kind==='say')&&event.sequence===seq){
           reply={result:event.result,detail:event.detail??null}
+          if(equip&&observation){
+            if(replySeen)ambiguous=true
+            replySeen=true
+            reply.order=pages.order()
+            reply.wait=event.wait??null
+            if(packet?.length===42&&packet.readUInt32LE(10)===279){
+              reply.wait=packet.readFloatLE(30)
+              reply.detail=packet.readInt32LE(38)
+            }
+          }
           if(observation&&event.result!==0)return complete({status:'queue-rejected',...evidence()})
           need(event.result===0,'Transfer rejected: '+event.result)
           accepted=true
         }
         if(event?.type==='parent'&&event.id===item){
-          need(event.parent===destination&&event.arrangement===arrangement,'Unexpected placement')
+          if(equip&&observation&&(event.parent!==destination||event.arrangement!==arrangement)){
+            ambiguous=true
+            displaced=true
+          }else need(event.parent===destination&&event.arrangement===arrangement,'Unexpected placement')
           placed=true
         }
+        if(equip&&observation&&accepted&&(displaced||placed&&(notice||ambiguous)||readObject(item)?.lifetime!==before.lifetime||readItem(item)?.quantity!==row.quantity))
+          return complete({status:'ambiguous',...evidence()})
         if(placed&&accepted){
           owned(item,inventory)
           const result=readItem(item)
@@ -676,7 +710,7 @@ export function ordinaryActions({peer,client,current,authorize,signal,catalog,it
     readPlayer(){guard();return waypoints.facts()},
     readCollection(slot){guard();need(slot,'Missing slot');return waypoints.facts(slot)},
     requestItemAttributes:attributes.requestItemAttributes,
-    readServerTime:attributes.readServerTime,readPeer:observers.readPeer,raw,close,readItem,readInventory,readEquipment,readLocation,transfer:(item,dest,slot)=>transfer(item,dest,slot),transferObserved,readWaypoints,readWaypointProgress,
+    readServerTime:attributes.readServerTime,readPeer:observers.readPeer,raw,close,readItem,readInventory,readEquipment,readLocation,transfer:(item,dest,slot)=>transfer(item,dest,slot),transferObserved,readWaypoints,readWaypointProgress,equipObserved,
     createWaypoint:input=>waypoint('createWaypoint','0',input),
     deleteWaypoint:id=>waypoint('deleteWaypoint',id),equip:(item,slot)=>transfer(item,actor,slot),
     readCharacter,expertise,purchase,position,view,walk(point,speed){

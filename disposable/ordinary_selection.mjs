@@ -85,7 +85,28 @@ export function selections({actor,client,guard,submit,readObject,readQuest,onObs
     else prior.delete(key)
     emit({kind:'questCounter',order,quest,task,source,value,maximum,crc,journal,difference})
   }
-  return {observe,api:{readTargets,
+  function equipmentNotice(packet,item){
+    if(!packet||packet.length<15||packet.readUInt16LE()!==4||packet[6]!==0||
+      packet.readUInt32LE(2)!==client.opcode('ChatSystemMessage'))return
+    const n=packet.readUInt32LE(7)
+    if(n){
+      if(packet.length!==15+n*2||packet.readUInt32LE(packet.length-4)!==0)return
+      const key=packet.toString('utf16le',11,11+2*n)
+      if(/^@(base_player:species_cannot_equip|ep3\/cybernetic:cannot_equip|container_error_message:container(?!00)\d\d)$/.test(key))
+        return {key:key.slice(1),itemMatched:false}
+      return
+    }
+    const data=personalProse(packet,0)
+    if(!data)return
+    const {message,roles}=data,key=message.table+':'+message.key
+    if(!['0',actor].includes(roles.actor.id))return
+    const target=roles.target.id,other=roles.other.id
+    if(['spam:armor_no_cert','spam:weapon_no_cert'].includes(key))
+      return {key,target,other,itemMatched:target===item}
+    if(/^container_error_message:container(?!00)\d\d(_prose)?$/.test(key))
+      return {key,target,other,itemMatched:roles.actor.id===actor&&key.endsWith('32_prose')&&other===item}
+  }
+  return {observe,equipmentNotice,api:{readTargets,
     selectLookAt:(id,lifetime)=>target('lookAt',id,lifetime),
     selectIntended:(id,lifetime)=>target('intendedTarget',id,lifetime)
   }}

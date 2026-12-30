@@ -1108,3 +1108,37 @@ test('collection and weapon cancellation require matching owner page, order and 
   }
   assert.deepEqual(log,['objectMenu','convertWeapon','cancelConversion','objectMenu','consumeCollection','confirmCollection'])
 })
+
+test('observed equip distinguishes refusal, unmatched message and actual placement',async()=>{
+  const {api,event}=session()
+  seen(event,'201',actor)
+  seen(event,'204','201')
+  event({type:'details',id:'204',fields:{count:1}})
+  const part=id=>cat(net(id),str(''),u(0),str(''),wide(''))
+  const notice=id=>{
+    const data=cat(Buffer.of(1),u(0xffffffff),str('spam'),u(0),str('weapon_no_cert'),
+      part(0),part(id),part(0),Buffer.alloc(9))
+    const pad=data.length%2
+    api.raw(cat(header('ChatSystemMessage',4),Buffer.of(0),wide(''),u(1+(data.length+pad)/2),
+      u(pad,2),data,Buffer.alloc(pad)))
+  }
+  const ack=n=>api.raw(cat(header('ObjControllerMessage',5),u(11),u(279),net(actor),u(0),u(n),u(0),u(0),u(0)))
+  const first=api.equipObserved('204',1,{exclusive:true})
+  ack(1)
+  notice(204)
+  const result=await first
+  assert.equal(result.status,'refusal-observed')
+  assert.equal(result.reply.detail,0)
+  assert.equal(result.notice.key,'spam:weapon_no_cert')
+  assert.deepEqual(result.before,result.after)
+  const next=api.equipObserved('204',1,{exclusive:true})
+  notice(205)
+  ack(2)
+  assert.equal((await next).status,'ambiguous')
+  const last=api.equipObserved('204',1)
+  ack(3)
+  event({type:'parent',id:'204',parent:actor,arrangement:1})
+  const placement=await last
+  assert.equal(placement.status,'placed')
+  assert.ok(placement.after.hands.hold_r.includes('204'))
+})

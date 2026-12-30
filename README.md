@@ -2315,3 +2315,15 @@ item lifetime, title and exact prompt, including nonconsuming and quest
 variants. Only a separately authorized `confirmCollection(item,page,order)`
 can submit the live Yes response. An absent association blocks selection.
 Observe inventory quantities, readProgress and any reward independently.
+
+### Observed equipment outcomes
+
+`await equipObserved(item,arrangement,{exclusive:true})` is an optional
+alternative to equip. Supply exclusive only when the authorized host owns
+the equipment action stream. The response preserves actor, queue sequence
+and reply, observed refusal ID and before/after item and hand snapshots.
+Unknown slot mappings are listed separately. Only a matched item-specific
+weapon, armor or conflicting equipment notice and unchanged state can give
+refusal-observed. Unattributed errors or conflicting observations give
+ambiguous. These notices have no native command sequence. A queue rejection
+is separate. Queue acceptance by itself keeps the operation pending.
