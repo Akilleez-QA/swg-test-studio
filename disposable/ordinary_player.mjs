@@ -91,7 +91,8 @@ function shared(r,f,s){
   else if(f===14)s.lifetimePoints=r.take(8).readBigInt64LE().toString()
   else if(f===15)s.lifetimeKills=r.int()
   else if(f===16||f===17)s[f]=bits(r)
-  else if(f>=18)need(r.byte()<=1)
+  else if(f===18){const flag=r.byte();need(flag<=1);s.showBackpack=flag===1}
+  else if(f===19)need(r.byte()<=1)
   else r.int()
 }
 function ranks(r,f,s){
@@ -143,7 +144,7 @@ export function playerFacts(p,slot){
     return value
   }
   const gcw=stats?{points:stats.points,kills:stats.kills,lifetimePoints:stats.lifetimePoints,lifetimeKills:stats.lifetimeKills}:null
-  return structuredClone({gcw,playedTime:stats?.playedTime??null,skillTitle:stats?.skillTitle??null,rank:p[6]??null,
+  return structuredClone({gcw,showBackpack:stats?.showBackpack??null,playedTime:stats?.playedTime??null,skillTitle:stats?.skillTitle??null,rank:p[6]??null,
     drafts:o?{revision:o.drafts.revision,rows:[...o.drafts.rows.values()]}:null,
     pet:o?{id:o.petId,commands:o[21],toggled:o[22]}:null})
 }

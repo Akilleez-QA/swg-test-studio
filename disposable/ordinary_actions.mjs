@@ -111,6 +111,7 @@ function quantity(packet,client){
   }
 }
 
+const responseObservers=new WeakMap()
 export function ordinaryActions({peer,client,current,authorize,signal,catalog,itemInfo,noTradeTable,performanceTable,ground,readPose,renderer,onWaypoint,onImpact,onObservation,onCommandTimer,onMail,onPersonalText,onDelivery,onGameEvent,onPrompt,assets,peers=[],onPeer,tangibleTemplates=[],sceneTemplates=[],creatureTemplates=[],onCreature,onGrants,onDefenseSample,collectionSlots=[]}){
   const actor=peer.actor,fields=actorFields(actor,client),objects=new Map()
   need(valid(actor)&&typeof authorize==='function'&&signal,'Missing ordinary session')
@@ -151,7 +152,7 @@ export function ordinaryActions({peer,client,current,authorize,signal,catalog,it
   need(Array.isArray(collectionSlots)&&collectionSlots.length<=1024,'Invalid collection list')
   const slots=collectionSlots.map(({slotIdIndex,beginSlotId,endSlotId,counterTypeSlot})=>
     ({slotIdIndex,beginSlotId,endSlotId,counterTypeSlot}))
-  let priorProgress,progressSource=null,rankSource=null
+  let priorProgress,progressSource=null,rankSource=null,backpack=null
   function progress(){
     const stats=waypoints.facts()
     if(!stats?.gcw)return null
@@ -253,6 +254,7 @@ export function ordinaryActions({peer,client,current,authorize,signal,catalog,it
   const seller=sellerActions({actor,guard,authorize,idle:()=>!pending,pages,readObject,readStatus:extra.api.readStatus})
   const survey=sampling({actor,client,guard,send,sequence,commandPacket,complete,owned,readObject,onObservation})
   const selected=selections({actor,client,guard,submit,readObject,readQuest,onObservation})
+  if(onObservation)responseObservers.set(peer,selected.responded)
   const inventoryRows=new Map(),children=new Map()
   function inventoryChanges(id,oldParent){
     if(!onObservation||!id)return
@@ -888,6 +890,12 @@ export function ordinaryActions({peer,client,current,authorize,signal,catalog,it
       }
       if(onObservation&&progressSource!==waypoints.progressSource()){
         progressSource=waypoints.progressSource()
+        const show=progressSource?.showBackpack??null
+        if(show!==backpack){
+          const before=backpack
+          backpack=show
+          onObservation({kind:'showBackpack',actor,order:pages.order(),before,after:show})
+        }
         const after=progress()
         if(JSON.stringify(after)!==JSON.stringify(priorProgress??null)){
           const before=priorProgress??null
@@ -984,10 +992,11 @@ export function ordinaryActions({peer,client,current,authorize,signal,catalog,it
 // sequencer and remains responsible for ordinary admission and input exclusion.
 export function worldActions({actor,nextCommand,client,...options}){
   let connection
-  const actions=ordinaryActions({...options,client,peer:{
+  const peer={
     actor,nextCommand,get stamp(){return connection?.stamp},
     send(packet){need(connection,'World not connected');return connection.send(packet)}
-  }})
+  }
+  const actions=ordinaryActions({...options,client,peer})
   class Peer extends client.GamePeer {
     constructor(target,handlers){
       need(!connection,'World already bound')
@@ -1001,6 +1010,11 @@ export function worldActions({actor,nextCommand,client,...options}){
           handlers.fail(error)
         }})
       connection=this
+    }
+    send(packet,response){
+      const accepted=super.send(packet)
+      if(response&&(accepted===undefined||accepted===true))responseObservers.get(peer)?.(packet,response)
+      return accepted
     }
     close(){
       actions.close()

@@ -2280,3 +2280,79 @@ test('owner display restrictions preserve pending, unknown and supplied names wi
     assert.deepEqual((await p).restrictions,{noTradeLabel:value?true:null,removableLabel:null,sharedLabel:null,bioLink:expected})
   }
 })
+
+test('owner backpack display flag follows PLAY3 independently from progress and equipment',()=>{
+  const log=[],{api,event}=session({onObservation:e=>{if(e.kind==='showBackpack')log.push(e)}})
+  event({type:'object',present:true,id:'111',template:'object/player/shared_player.iff'})
+  event({type:'parent',id:'111',parent:actor})
+  event({type:'baselines',id:'111'})
+  event({type:'baselines',id:actor})
+  assert.equal(api.readPlayer().showBackpack,null)
+  api.raw(pack(3,cat(u(20,2),u(0),str(''),u(0),str(''),Buffer.alloc(20),str(''),Buffer.alloc(12),str('example'),
+    u(12),u(2),net(99),u(7),u(2),u(10),Buffer.of(128,2),Buffer.alloc(10)),false,'111','YALP'))
+  const delta=(field,value,id='111')=>api.raw(pack(3,cat(u(1,2),u(field,2),Buffer.of(value)),true,id,'YALP'))
+  delta(19,1)
+  delta(18,1,'112')
+  assert.equal(api.readPlayer().showBackpack,false)
+  delta(18,1)
+  assert.equal(api.readPlayer().showBackpack,true)
+  delta(18,1)
+  delta(18,3)
+  assert.deepEqual(log.map(e=>[e.before,e.after]),[[null,false],[false,true],[true,null]])
+  assert.ok(log[0].order<log[1].order&&log[1].order<log[2].order)
+})
+
+test('addressed spatial string IDs exclude other recipients and personal chat bodies',()=>{
+  const rows=[],{api,event}=session({onGameEvent:r=>rows.push(r)})
+  seen(event,'303','0')
+  const role=id=>cat(net(id),str(''),u(0),str(''),wide(''))
+  const data=cat(Buffer.of(1),u(0xffffffff),str('example'),u(17),str('key'),role(303),role(actor),role(0),Buffer.alloc(9))
+  const pad=data.length%2,prose=cat(u(pad,2),data,Buffer.alloc(pad))
+  const send=(to,target,kind)=>api.raw(cat(header('ObjControllerMessage',5),u(11),u(244),net(to),u(0),
+    net(303),net(target),wide('ignored'),u(8),u(7,2),u(kind,2),u(0,2),Buffer.of(0),u(prose.length/2),prose,wide('ignored')))
+  send(202,actor,79)
+  send(actor,202,86)
+  send(actor,actor,86)
+  send(actor,actor,79)
+  assert.deepEqual(rows.map(e=>e.chatType),[86,79])
+  assert.ok(rows[0].order<rows[1].order)
+  assert.equal(rows[0].kind,'addressedSpatial')
+  assert.equal(rows[0].lifetime,api.readObject('303').lifetime)
+  assert.deepEqual(rows[0].messages,[{position:-1,table:'example',index:17,key:'key'}])
+  assert.ok(!JSON.stringify(rows).includes('ignored'))
+})
+
+test('ordinary stock response reports the selected pre-rotation token only after actual send',async()=>{
+  const ordinary=await load(process.env.STUDIO_TEST_LIBRARY,{ordinaryWorld:true})
+  const {Dialogues}=await import(process.env.STUDIO_TEST_LIBRARY+'/lib/dialogues.js?studio-ordinary-world')
+  const {worldActions}=await import('../ordinary_actions.mjs')
+  const rows=[],windows=[],sent=[]
+  class OfflinePeer{
+    send(packet){sent.push(packet)}
+    close(){}
+  }
+  const {Peer,actions}=worldActions({client:{...ordinary,GamePeer:OfflinePeer},actor,
+    current:()=>({actor,scene,connected:true,ordinary:true,current:true,session:'local'}),
+    signal:new AbortController().signal,authorize:()=>true,onObservation:e=>rows.push(e)})
+  const connection=new Peer(null,{})
+  const world=new Dialogues({id:actor},{strings:{text:t=>t},contact:()=>({id:'303',life:3,range:2})},
+    null,e=>windows.push(e),(packet,meta)=>connection.send(packet,meta),()=>17)
+  const event=e=>actions.raw(null,e)
+  event({type:'scene',scene,position:[0,2,0],yaw:0})
+  seen(event,'303','0')
+  const input=e=>{event(e);world.receive(e)}
+  input({type:'npcStart',id:'303'})
+  input({type:'npcChoices',choices:['@example:first','@example:second']})
+  const offer=rows.at(-1),token=windows.at(-1).token
+  assert.throws(()=>world.action({kind:'respond',token:token-1,index:1}))
+  assert.equal(sent.length,0)
+  assert.equal(rows.filter(x=>x.kind==='npcResponseSent').length,0)
+  world.action({kind:'respond',token,index:1})
+  assert.equal(sent.length,1)
+  const r=rows.at(-1)
+  assert.equal(r.kind,'npcResponseSent')
+  assert.deepEqual([r.id,r.stockLifetime,r.token,r.index,r.sequence,r.line.text],['303',3,token,1,17,'@example:second'])
+  assert.deepEqual([r.lifetime,r.startOrder,r.choiceOrder],[offer.lifetime,offer.startOrder,offer.order])
+  assert.notEqual(r.token,windows.at(-1).token)
+  connection.close()
+})

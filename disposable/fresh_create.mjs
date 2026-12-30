@@ -55,10 +55,20 @@ export async function load(library,{ordinaryWorld=false}={}) {
       const {ordinaryTransportSource}=await import('../swg_test_studio/ordinary_world.mjs')
       source=ordinaryTransportSource(path,source)
     }
+    if(ordinaryWorld&&path==='lib/dialogues.js'){
+      // The displayed token rotates before queueing. Carry the selected token
+      // only alongside the original response packet, without changing its bytes.
+      source=replace(source,'#queue(kind,session,packet,now) {','#queue(kind,session,packet,now,response) {')
+      source=replace(source,'this.#send(packet(sequence));','this.#send(packet(sequence),response);')
+      source=replace(source,'wire.answerConversation(this.#actor.id,n,index),now);',
+        'wire.answerConversation(this.#actor.id,n,index),now,{id:npc.id,life:npc.life,token,index});')
+    }
     if(ordinaryWorld&&path==='lib/world.js'){
       const {ordinaryWorldSource}=await import('../swg_test_studio/ordinary_world.mjs')
       const {install1596}=await import('../swg_test_studio/sync1596.mjs')
       source=install1596(ordinaryWorldSource(source))
+      source=replace(source,'const send = packet => this.#peer.send(packet);',
+        'const send = (packet,response) => this.#peer.send(packet,response);')
     }
     // Preserve the fields stock details() consumed but discarded. The
     // source is hash checked above. No changes to the installed web client.

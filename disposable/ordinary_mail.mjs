@@ -1,5 +1,5 @@
-// Decode only a selected recipient's returned body. Never opens a letter.
-function unpack(client,bytes){
+// Shared archive for addressed messages. Call only after verifying the recipient.
+export function unpackAddressed(client,bytes){
   const r=new client.Reader(bytes),rows=[]
   const ref=()=>({table:r.text(),index:r.u32(),key:r.text()})
   try{
@@ -56,7 +56,7 @@ export function recipientMail(actor,client,guard,onMail){
       selected=null
       headers.delete(data.id)
       if(sessions.get(original)!==session||Object.keys(data).some(k=>data[k]!==original[k]))return
-      onMail({...data,header:false,order,original,status,body,raw:Buffer.from(raw),rows:unpack(client,raw)})
+      onMail({...data,header:false,order,original,status,body,raw:Buffer.from(raw),rows:unpackAddressed(client,raw)})
     }
   }
   return {selectMail,observe}

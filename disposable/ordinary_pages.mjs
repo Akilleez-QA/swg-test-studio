@@ -1,3 +1,4 @@
+import {unpackAddressed} from './ordinary_mail.mjs'
 import {containerNotice} from './transfer_notice.mjs'
 import {combatEvent} from './swg_test_studio/combat_event.mjs'
 // All reads belong to one World receiver. No page supplies the script owner.
@@ -134,7 +135,24 @@ export function ordinaryPages({actor,client,guard,ownerLifetime,readObject,tangi
       const subject=String(packet.readBigInt64LE(14))
       if(packet.readFloatLE(22)!==0)return
       let data
-      if(code===1013&&flags===11&&packet.length===50){
+      if(code===244&&flags===11&&subject===actor){
+        // Only addressed string references. Skip free text and source names.
+        try{
+          const r=new Reader(packet.subarray(26)),speaker=r.id(),target=r.id()
+          if(target!==actor||speaker==='0')return
+          r.take(2*r.u32())
+          const chatFlags=r.u32(),volume=r.u16(),chatType=r.u16(),mood=r.u16(),language=r.byte()
+          const bytes=r.take(2*r.u32())
+          r.take(2*r.u32())
+          if(r.pos!==r.packet.length)return
+          const parts=unpackAddressed(client,bytes)
+          const messages=parts?.filter(p=>p.message?.table&&p.message?.key)
+            .map(({position,message})=>({position,...message}))
+          if(!messages?.length)return
+          data={kind:'addressedSpatial',subject:speaker,target,chatFlags,volume,chatType,mood,language,
+            lifetime:speaker===actor?ownerLifetime():readObject(speaker)?.lifetime??null,messages}
+        }catch{return}
+      }else if(code===1013&&flags===11&&packet.length===50){
         const r=new Reader(packet.subarray(26))
         data={kind:'shipDamage',subject,attacker:r.id(),attackerPosition:[r.float(),r.float(),r.float()],damage:r.float()}
       }else if(code===1075&&flags===27&&packet.length===62){

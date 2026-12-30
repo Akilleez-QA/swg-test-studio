@@ -55,9 +55,10 @@ export function selections({actor,client,guard,submit,readObject,readQuest,onObs
       if(r.pos===packet.length)return {kind:'personalProse',order,message,roles,integer,decimal}
     }catch{} // Mixed or unsupported records remain available as raw system data.
   }
-  let speaker,boundSession,sessionId
+  let speaker,boundSession,sessionId,offered
   function npc(packet,event,order){
     const session=guard().session
+    offered=null
     if(event.type==='npcStart'){
       if(boundSession!==session||!sessionId){
         boundSession=session
@@ -117,8 +118,25 @@ export function selections({actor,client,guard,submit,readObject,readQuest,onObs
       }
     }catch{return}
     const context={order,source:event.type,...current}
+    if(session&&choices)offered={speaker:current,order,lines:structuredClone(lines)}
     if(rows.length)emit({kind:'npcProse',...context,rows})
     if(session)emit({kind:'npcDialogue',...context,lines,final})
+  }
+  function responded(packet,{id,life,token,index}){
+    const offer=offered
+    offered=null
+    if(!speaker||offer?.speaker!==speaker||speaker.id!==id||boundSession!==guard().session||
+      readObject(id)?.lifetime!==speaker.lifetime||!Number.isSafeInteger(token)||token<1||
+      !Number.isInteger(index)||index<0||index>=offer.lines.length)return
+    const text=String(index)
+    if(packet.length!==46+2*text.length||packet.readUInt16LE()!==5||
+      packet.readUInt32LE(2)!==client.opcode('ObjControllerMessage')||packet.readUInt32LE(6)!==35||
+      packet.readUInt32LE(10)!==278||String(packet.readBigInt64LE(14))!==actor||
+      packet.readUInt32LE(22)!==0||packet.readUInt32LE(30)!==client.opcode('npcconversationselect')||
+      packet.readBigInt64LE(34)!==0n||packet.readUInt32LE(42)!==text.length||
+      packet.toString('utf16le',46)!==text)return
+    emit({kind:'npcResponseSent',...speaker,stockLifetime:life,token,index,choiceOrder:offer.order,
+      sequence:packet.readUInt32LE(26),line:offer.lines[index]})
   }
   function observe(packet,order,event){
     if(speaker&&event?.id===speaker.id&&(event.type==='object'||event.type==='details'&&event.fields.visible===false))
@@ -180,7 +198,7 @@ export function selections({actor,client,guard,submit,readObject,readQuest,onObs
     if(/^container_error_message:container(?!00)\d\d(_prose)?$/.test(key))
       return {key,target,other,itemMatched:roles.actor.id===actor&&key.endsWith('32_prose')&&other===item}
   }
-  return {observe,equipmentNotice,api:{readTargets,
+  return {observe,responded,equipmentNotice,api:{readTargets,
     selectLookAt:(id,lifetime)=>target('lookAt',id,lifetime),
     selectIntended:(id,lifetime)=>target('intendedTarget',id,lifetime)
   }}
