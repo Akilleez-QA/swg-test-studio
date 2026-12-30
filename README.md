@@ -2437,3 +2437,19 @@ same exclusive transfer, matching receipt and single exact prompt.
 A stale or competing page invalidates the choice. No answer to further
 faction spending prompts is automatic. Compare actual Examine rows and
 containment again. A reported owner name alone does not identify an ID.
+
+### Called companion
+
+Use readPlayer().pet for the current native PLAY link. readCompanion()
+returns only that visible creature's current lifetime, posture (14 means
+dead), replicated faction and health fields, CREO buff rows and monotonic
+sample age where available. Use serverClock only for known celestial
+effects. No beast played-time clock or persistent death marker is inferred.
+
+After objectMenu(device), explicitly call storeCompanion or recallCompanion
+with (device,sequence,entry.item). Both require current owned containment
+and the matching enabled server-notified root label. The stock handler
+toggles based on live state. Authorize only the exact device and action.
+Check later device attributes, menu and PLAY link separately. Neither
+the menu nor disappearance proves a specific creature was stored, and
+the device-to-creature mapping can remain unknown.

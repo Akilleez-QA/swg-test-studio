@@ -158,6 +158,20 @@ export function interactions({actor,client,guard,sequence,objects,readItem,owned
         menu=quote=null
       })
   }
+  function companionMenu(kind,item,n,index){
+    const old=menu,entry=old?.offer.entries.find(x=>x.item===index)
+    const label=kind==='storeCompanion'?'menu_store':'menu_call'
+    check(old?.item===item&&old.n===n&&entry?.enabled&&entry.notify&&!entry.parent&&
+      entry.type===45&&entry.label==='@pet/pet_menu:'+label)
+    function current(){
+      check(menu===old&&visible(item)===old.life&&
+        JSON.stringify(readObject(item))===JSON.stringify(old.offer.target))
+      owned(item,guard().inventory)
+    }
+    current()
+    return submit(structuredClone({kind,actor,item,sequence:n,entry,target:old.offer.target}),
+      selectPacket(item,entry.type),()=>{current();menu=null})
+  }
   function guildMenu(kind,item,n,index){
     const old=menu,entry=old?.offer.entries.find(x=>x.item===index)
     const guildId=values.guildId
@@ -541,6 +555,8 @@ export function interactions({actor,client,guard,sequence,objects,readItem,owned
   }
   return {observe,api:{readStatus,conversionOffer,collectionOffer,
     requestTokenQuote,discardTokenQuote,confirmTokenPurchase,
+    storeCompanion:(...args)=>companionMenu('storeCompanion',...args),
+    recallCompanion:(...args)=>companionMenu('recallCompanion',...args),
     permissionList:(...args)=>guildMenu('permissionList',...args),
     editGuildMessage:(...args)=>guildMenu('editGuildMessage',...args),
     requestMembership:(page,order,title)=>pages.guildPage('requestMembership',page,order,title,()=>values.guildId),

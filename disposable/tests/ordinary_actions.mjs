@@ -770,6 +770,23 @@ test('owner player views retain actual counters, draft references, pet bar and s
   assert.equal(before.rank.actualCalcTime,44)
   assert.equal(before.drafts.rows[0].references,2)
   assert.equal(before.pet.id,'78')
+  seen(event,'78','0')
+  {
+    const pair=Buffer.alloc(8),w=n=>u(n,2),entry=cat(u(55),u(41),u(0),u(5),net(23),u(2))
+      api.raw(pack(6,cat(w(27),u(0),pair,Buffer.of(0),pair,u(0),pair,pair,pair,w(1),u(0),w(0),w(0),pair,pair,
+    pair,w(0),pair,u(0),pair,pair,Buffer.of(0),u(0),u(0),u(3),u(7),u(60),u(0),u(30),
+    u(3),u(4),u(80),u(0),u(75),pair,str(''),Buffer.of(1),u(1),u(5),Buffer.of(0),entry),false,'78'))
+    event({type:'details',id:'78',fields:{posture:14}})
+    const pet=api.readCompanion()
+    assert.equal(pet.id,'78')
+    assert.equal(pet.health,60)
+    assert.equal(pet.dead,true)
+    assert.equal(pet.buffs.rows[0].crc,55)
+    assert.equal(pet.serverClock,null)
+    assert.equal(api.readBuffs(),null)
+    event({type:'object',id:'78',present:false})
+    assert.equal(api.readCompanion(),null)
+  }
   frame(9,cat(u(2,2),u(3,2),u(1),u(6),Buffer.of(1),draft,u(21,2),u(3),u(4),
     Buffer.of(3),u(2,2),str('second'),str('third')),true)
   assert.deepEqual(api.readPlayer().pet.commands.rows,['second','third'])
@@ -1346,4 +1363,22 @@ test('exclusive Bio-Link equip binds a single fresh native prompt and separately
     assert.deepEqual(sent.at(-1),client.pageResponse(21,yes?0:1,[]))
     assert.throws(()=>action('204',21,offer.order))
   }
+})
+
+test('companion device uses opposite notified labels on the same number and verifies ownership',async()=>{
+  const {api,event,sent}=session()
+  seen(event,'201',actor)
+  seen(event,'202','201')
+  for(const store of [false,true]){
+    const p=api.objectMenu('202'),seq=sent.at(-1).at(-1)
+    event({type:'menu',id:'202',sequence:seq,entries:[{item:1,parent:0,type:45,flags:3,
+      label:'@pet/pet_menu:menu_'+(store?'store':'call')}]})
+    await p
+    const args=['202',seq,1]
+    assert.throws(()=>(store?api.recallCompanion:api.storeCompanion)(...args))
+    if(store)event({type:'parent',id:'202',parent:'0',arrangement:-1})
+    if(!store)api.recallCompanion(...args)
+    assert.throws(()=>api.storeCompanion(...args))
+  }
+  assert.equal(api.readCompanion(),null)
 })

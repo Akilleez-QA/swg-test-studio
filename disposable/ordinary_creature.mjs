@@ -79,3 +79,51 @@ export function ownerBuffs(actor,client,guard,onObservation){
   }
   return {readBuffs,observe}
 }
+
+// Baselines can precede PLAY's pet link. Never return a different creature
+// or carry fields forward when an object ID is reused.
+export function companions({actor,client,guard,objects,readObject,petId}){
+  const records=new WeakMap(),base=client.opcode('BaselinesMessage'),delta=client.opcode('DeltasMessage')
+  let clock=null
+  function observe(packet,e,order){
+    if(packet?.length===14&&packet.readUInt16LE()===2&&packet.readUInt32LE(2)===client.opcode('ServerTimeMessage'))
+      clock={seconds:String(packet.readBigInt64LE(6)),order,at:performance.now()}
+    const frame=packet?.length>=25&&packet[18]===6&&packet.toString('latin1',14,18)==='OERC'&&
+      [base,delta].includes(packet.readUInt32LE(2))
+    const id=frame?String(packet.readBigInt64LE(6)):e?.type==='details'?e.id:null
+    const obj=objects.get(id)
+    if(!obj||id===actor)return
+    let record=records.get(obj)
+    if(!record){record={};records.set(obj,record)}
+    if(e?.type==='details'&&e.id===id){
+      for(const k of ['posture','pvpFaction','pvpType'])if(Number.isInteger(e.fields[k]))record[k]=e.fields[k]
+    }
+    if(frame){
+      try{
+        need(packet.readUInt16LE()===5&&packet.readUInt32LE(19)===packet.length-23)
+        const d=packet.readUInt32LE(2)===delta
+        if(!d)record.state={}
+        need(record.state)
+        const revision=record.state.buffs?.revision
+        pools(new client.Reader(packet.subarray(23)),d,client,base,record.state,true)
+        if(revision!==record.state.buffs?.revision)record.buffSample={order,at:performance.now()}
+      }catch{record.state=null}
+    }
+  }
+  function readCompanion(){
+    guard()
+    const id=petId()
+    if(!id||id==='0')return null
+    const object=readObject(id),r=records.get(objects.get(id))
+    if(!object||!r)return null
+    const now=performance.now(),b=r.state?.buffs
+    return {actor,id,object,source:'PLAY.petId',lifetime:object.lifetime,
+      posture:r.posture??null,dead:r.posture==null?null:r.posture===14,
+      pvpFaction:r.pvpFaction??null,pvpType:r.pvpType??null,
+      health:r.state?.[21]?.values?.[0]??null,maxHealth:r.state?.[22]?.values?.[0]??null,
+      buffs:b?{revision:b.revision,rows:structuredClone([...b.rows.values()]),
+        order:r.buffSample.order,ageMs:now-r.buffSample.at}:null,
+      serverClock:clock?{seconds:clock.seconds,order:clock.order,ageMs:now-clock.at}:null}
+  }
+  return {observe,readCompanion}
+}
