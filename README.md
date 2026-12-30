@@ -2165,6 +2165,11 @@ Missing or discontinuous views return null independently.
   with the matched CollectionsDataTable slot metadata (boolean counter flag).
   A bit slot uses the first bit. Counters use the inclusive range. Native
   out-of-length bits read as zero only with a complete observed BitArray.
+  Use `readCollectionCoverage(slot)` for the same numeric value plus
+  `bitLength`, `coveredBits`, `zeroFilledBits` and `coverage` (full, partial,
+  outside or missing). Missing data has null counts and value. Only a full
+  range with value zero establishes that every requested bit was supplied
+  as zero. A supplied empty vector has bitLength zero.
   These values do not identify a grant source or remaining eligibility.
 
 `readStatus()` and status changes also expose weapon, lookAt, intendedTarget
@@ -2305,7 +2310,14 @@ These do not establish target hostility or attack permission.
 Pass optional `collectionSlots` (matched readCollection descriptors) and
 compare `readProgress()` on the same authenticated actor after reconnect.
 Each receiver starts fresh. Progress observations include ordered before and
-after snapshots for GCW and selected slots. Use matched collection thresholds
+after snapshots for GCW and selected slots. Each snapshot includes both
+`vectors` with their slotIdIndex, bitLength, baseline flag and receiver
+order. Each selected slot includes its own coverage. The order records
+receipt in this session, even when the value stays constant. Early PLAY3
+observations wait for verified owner and actor baselines. Above 128 queued
+pre-readiness frames the view becomes unavailable. PLAY8 journal data is
+independent. No collection change establishes item destruction.
+Use matched collection thresholds
 for completion. `readQuestFlags(legacyQuestId)` reads a numeric bit index
 and returns active, completed and the separate raw currentQuest field.
 Only use IDs with a verified legacy mapping. A CRC belongs in readQuest.

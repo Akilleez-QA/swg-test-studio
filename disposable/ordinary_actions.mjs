@@ -1,3 +1,4 @@
+import {collectionCoverage,playerFacts} from './ordinary_player.mjs'
 import {questRewards} from './ordinary_quest_rewards.mjs'
 import {bMode} from './swg_test_studio/b_mode.mjs'
 import {receivedHits} from './ordinary_impacts.mjs'
@@ -154,10 +155,30 @@ export function ordinaryActions({peer,client,current,authorize,signal,catalog,it
   const slots=collectionSlots.map(({slotIdIndex,beginSlotId,endSlotId,counterTypeSlot})=>
     ({slotIdIndex,beginSlotId,endSlotId,counterTypeSlot}))
   let priorProgress,progressSource=null,rankSource=null,backpack=null
-  function progress(){
-    const stats=waypoints.facts()
-    if(!stats?.gcw)return null
-    return {actor,gcw:stats.gcw,slots:slots.map(slot=>({...slot,value:waypoints.facts(slot)}))}
+  function progress(source=waypoints.progressSource()){
+    if(!source)return null
+    const {gcw}=playerFacts({3:source})
+    const vectors=[16,17].map(f=>{
+      const {size,order,baseline}=source[f]
+      return {slotIdIndex:f-16,bitLength:size,order,baseline}
+    })
+    return {actor,gcw,vectors,slots:slots.map(slot=>({...collectionCoverage(source,slot),...slot}))}
+  }
+  function observeProgress(source,order){
+    if(!onObservation||progressSource===source)return
+    progressSource=source
+    const show=source?.showBackpack??null
+    if(show!==backpack){
+      const before=backpack
+      backpack=show
+      onObservation({kind:'showBackpack',actor,order,before,after:show})
+    }
+    const after=progress(source)
+    if(JSON.stringify(after)!==JSON.stringify(priorProgress??null)){
+      const before=priorProgress??null
+      priorProgress=after
+      onObservation({kind:'progress',actor,order,before:structuredClone(before),after:structuredClone(after)})
+    }
   }
   function readProgress(){guard();return progress()}
   let scene,pose,pending,failure,lastSequence=0,lastStamp
@@ -887,27 +908,14 @@ export function ordinaryActions({peer,client,current,authorize,signal,catalog,it
       }
       if(itemPacket||['details','baselines','object','parent'].includes(event?.type))
         inventoryChanges(itemId,oldParent)
-      const changes=waypoints.receive(packet,event)
+      const changes=waypoints.receive(packet,event,pages.order())
       if(onObservation&&rankSource!==waypoints.rankSource()){
         const before=rankSource
         rankSource=waypoints.rankSource()
         onObservation({kind:'gcwRank',actor,order:pages.order(),before:structuredClone(before),after:structuredClone(rankSource)})
       }
-      if(onObservation&&progressSource!==waypoints.progressSource()){
-        progressSource=waypoints.progressSource()
-        const show=progressSource?.showBackpack??null
-        if(show!==backpack){
-          const before=backpack
-          backpack=show
-          onObservation({kind:'showBackpack',actor,order:pages.order(),before,after:show})
-        }
-        const after=progress()
-        if(JSON.stringify(after)!==JSON.stringify(priorProgress??null)){
-          const before=priorProgress??null
-          priorProgress=after
-          onObservation({kind:'progress',actor,order:pages.order(),before:structuredClone(before),after:structuredClone(after)})
-        }
-      }
+      for(const {source,order} of waypoints.earlyProgress())observeProgress(source,order)
+      observeProgress(waypoints.progressSource(),pages.order())
       const capacity=event?.type==='chat'&&event.kind==='system'&&
         event.text==='@base_player:too_many_waypoints'&&packet?.[6]===0&&
         packet.readUInt32LE(2)===client.opcode('ChatSystemMessage')?event.text:null
@@ -978,6 +986,7 @@ export function ordinaryActions({peer,client,current,authorize,signal,catalog,it
     requestDraftSlots:draftQuery({actor,client,guard,sequence,send,complete,commandPacket,
       preview:readDraftPreview,order:pages.order}),
     readPlayer(){guard();return waypoints.facts()},
+    readCollectionCoverage(slot){guard();return collectionCoverage(waypoints.progressSource(),slot)},
     readCollection(slot){guard();need(slot,'Missing slot');return waypoints.facts(slot)},
     requestItemAttributes:attributes.requestItemAttributes,
     readServerTime:attributes.readServerTime,readPeer:observers.readPeer,readPeerStatus,raw,close,readItem,readInventory,readEquipment,readLocation,transfer:(item,dest,slot)=>transfer(item,dest,slot),transferObserved,readWaypoints,readWaypointProgress,equipObserved,

@@ -2409,3 +2409,41 @@ test('owner quest definitions, completion frames and journal award are independe
   assert.equal(facts.journal.value.reward,false)
   connection.close()
 })
+
+test('owner collection coverage preserves supplied zeros, early receipts and independent vector lengths',()=>{
+  const rows=[],slot={slotIdIndex:0,counterTypeSlot:true,beginSlotId:7,endSlotId:10}
+  const bit={slotIdIndex:1,counterTypeSlot:false,beginSlotId:0}
+  const {api,event}=session({collectionSlots:[slot,bit],onObservation:e=>{if(e.kind==='progress')rows.push(e)}})
+  const frame=(v,data,d=true)=>api.raw(pack(v,data,d,'111','YALP'))
+  const vector=(f,n)=>frame(3,cat(u(1,2),u(f,2),u(Math.ceil(n/8)),u(n),Buffer.alloc(Math.ceil(n/8))))
+  event({type:'object',present:true,id:'111',template:'object/player/shared_player.iff'})
+  event({type:'parent',id:'111',parent:actor})
+  frame(3,cat(u(20,2),u(0),str(''),u(0),str(''),Buffer.alloc(20),str(''),Buffer.alloc(12),str(''),
+    Buffer.alloc(20),u(1),u(8),Buffer.of(0),Buffer.alloc(10)),false)
+  vector(16,11)
+  assert.equal(api.readCollectionCoverage(slot).coverage,'missing')
+  assert.equal(rows.length,0)
+  event({type:'baselines',id:'111'})
+  event({type:'baselines',id:actor})
+  assert.deepEqual(rows.map(({order,after})=>{
+    const s=after.slots[0]
+    assert.equal(order,s.order)
+    return [s.baseline,s.bitLength,s.coverage,s.coveredBits,s.zeroFilledBits,s.value]
+  }),[[true,8,'partial',1,3,0],[false,11,'full',4,0,0]])
+  assert.ok(rows[0].order<rows[1].order)
+  assert.equal(api.readCollection(bit),0)
+  assert.equal(api.readCollectionCoverage(bit).coverage,'outside')
+  assert.deepEqual(api.readProgress().vectors.map(x=>x.bitLength),[11,0])
+  frame(8,u(0,2))
+  assert.equal(api.readQuest(1),null)
+  vector(17,1)
+  assert.equal(api.readCollectionCoverage(bit).coverage,'full')
+  assert.equal(rows[2].before.slots[1].zeroFilledBits,1)
+  assert.equal(rows[2].after.slots[0].order,rows[1].order)
+  vector(16,7)
+  assert.equal(api.readCollectionCoverage(slot).zeroFilledBits,4)
+  frame(3,cat(u(1,2),u(16,2),u(0),u(8)))
+  assert.equal(rows.at(-1).after,null)
+  assert.equal(api.readCollection(slot),null)
+  assert.equal(api.readCollectionCoverage(slot).value,null)
+})

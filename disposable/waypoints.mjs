@@ -73,14 +73,14 @@ function view(r,delta,prior,player){
 
 export function waypointList(actor,{Reader,opcode}){
   const players=new Map(),base=opcode('BaselinesMessage'),delta=opcode('DeltasMessage')
-  let owner,invalid=false,actorReady=false
+  let owner,invalid=false,invalidJournal=false,actorReady=false
   function read(){
-    need(!invalid)
+    need(!invalid&&!invalidJournal)
     const p=players.get(owner)
     if(!actorReady||!p?.ready||!p.state)return null
     return {actor,player:owner,revision:p.state.revision,rows:structuredClone([...p.state.rows.values()])}
   }
-  function receive(packet,event){
+  function receive(packet,event,order){
     if(invalid)return
     try{
       const id=event?.id
@@ -107,18 +107,34 @@ export function waypointList(actor,{Reader,opcode}){
       if(op!==base&&op!==delta)return
       const key=String(packet.readBigInt64LE(6)),p=players.get(key)
       if(!p)return
-      if(packet[18]!==8)return updatePlayer(p,packet,Reader,op===delta)
-      need(packet.readUInt16LE()===5&&packet.toString('latin1',14,18)==='YALP'&&
-        packet.readUInt32LE(19)===packet.length-23&&!!p.state===(op===delta))
-      const {state,changes}=view(new Reader(packet.subarray(23)),op===delta,p.state,p)
-      p.state=state
-      if(key===owner&&op===delta&&changes.length)return structuredClone(changes)
+      if(packet[18]!==8){
+        updatePlayer(p,packet,Reader,op===delta,order)
+        if(packet[18]===3&&(!actorReady||!p.ready||key!==owner)){
+          // Keep early receipts private until both baselines and ownership match.
+          const early=p.early??=[]
+          if(early.length>=128){
+            p.early=[{source:null,order}]
+            p[3]=null
+            return
+          }
+          early.push({source:p[3],order})
+        }
+        return
+      }
+      if(invalidJournal)return
+      try{
+        need(packet.readUInt16LE()===5&&packet.toString('latin1',14,18)==='YALP'&&
+          packet.readUInt32LE(19)===packet.length-23&&!!p.state===(op===delta))
+        const {state,changes}=view(new Reader(packet.subarray(23)),op===delta,p.state,p)
+        p.state=state
+        if(key===owner&&op===delta&&changes.length)return structuredClone(changes)
+      }catch{invalidJournal=true}
     }catch{invalid=true}
   }
   function query(kind,key){
     need(kind==='xp'?typeof key==='string'&&key.length>0:Number.isInteger(key)&&key>=0&&key<=0xffffffff)
     const data=players.get(owner)?.[kind]
-    if(invalid||!data||!actorReady||!players.get(owner)?.ready)return null
+    if(invalid||invalidJournal||!data||!actorReady||!players.get(owner)?.ready)return null
     return {key,revision:data.revision,value:structuredClone(data.rows.get(key)??null)}
   }
   function facts(slot){
@@ -128,7 +144,7 @@ export function waypointList(actor,{Reader,opcode}){
   function flags(id){
     need(Number.isInteger(id)&&id>=0&&id<=0x7fffffff)
     const p=players.get(owner)
-    if(invalid||!actorReady||!p?.ready||!p.state)return null
+    if(invalid||invalidJournal||!actorReady||!p?.ready||!p.state)return null
     const test=b=>id<b.size?!!(b.data[id>>>3]&(1<<(id&7))):false
     return {actor,player:owner,id,active:test(p.bits5),completed:test(p.bits4),currentQuest:p.currentQuest}
   }
@@ -140,5 +156,12 @@ export function waypointList(actor,{Reader,opcode}){
     const p=players.get(owner)
     return invalid||!actorReady||!p?.ready?null:p[3]??null
   }
-  return {read,receive,query,facts,flags,progressSource,rankSource}
+  function earlyProgress(){
+    const p=players.get(owner)
+    if(invalid||!actorReady||!p?.ready||!p.early)return []
+    const rows=p.early
+    delete p.early
+    return rows
+  }
+  return {read,receive,query,facts,flags,progressSource,rankSource,earlyProgress}
 }

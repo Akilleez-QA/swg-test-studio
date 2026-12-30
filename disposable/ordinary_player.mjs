@@ -108,7 +108,7 @@ function ranks(r,f,s){
   else if(f===12)r.id()
   else r.int()
 }
-export function updatePlayer(p,packet,Reader,delta){
+export function updatePlayer(p,packet,Reader,delta,order){
   const v=packet[18],total=({3:20,6:17,9:29})[v]
   if(!total)return
   try{
@@ -127,22 +127,32 @@ export function updatePlayer(p,packet,Reader,delta){
     need(r.pos===r.packet.length)
     // PLAY6 scalar updates carry no server revision counter.
     if(v===6)s.observedRevision=(p[v]?.observedRevision??0)+1
+    if(v===3)for(const f of [16,17])if(seen.has(f)){
+      s[f].order=order
+      s[f].baseline=!delta
+    }
     p[v]=s
   }catch{p[v]=null}
 }
+export function collectionCoverage(stats,slot){
+  const {slotIdIndex:index,beginSlotId:a,counterTypeSlot}=slot
+  need(typeof counterTypeSlot==='boolean')
+  const b=counterTypeSlot?slot.endSlotId:a
+  need((index===0||index===1)&&Number.isInteger(a)&&a>=0&&Number.isInteger(b)&&b>=a&&b<=0x7fffffff&&b-a<32)
+  const vector=stats?.[16+index],width=b-a+1
+  const range={slotIdIndex:index,beginSlotId:a,endSlotId:b,counterTypeSlot}
+  if(!vector)return {...range,bitLength:null,coveredBits:null,zeroFilledBits:null,
+    coverage:'missing',value:null,order:null,baseline:null}
+  const {data,size,order,baseline}=vector
+  const coveredBits=Math.max(0,Math.min(width,size-a))
+  let value=0
+  for(let i=b;i>=a;i--)value=value*2+(i<size?(data[i>>>3]>>>(i&7))&1:0)
+  return {...range,bitLength:size,coveredBits,zeroFilledBits:width-coveredBits,
+    coverage:coveredBits===width?'full':coveredBits?'partial':'outside',value,order,baseline}
+}
 export function playerFacts(p,slot){
   const stats=p[3],o=p[9]
-  if(slot!==undefined){
-    const {slotIdIndex:index,beginSlotId:a,counterTypeSlot}=slot
-    need(typeof counterTypeSlot==='boolean')
-    const b=counterTypeSlot?slot.endSlotId:a
-    need((index===0||index===1)&&Number.isInteger(a)&&a>=0&&Number.isInteger(b)&&b>=a&&b<=0x7fffffff&&b-a<32)
-    if(!stats)return null
-    const {data,size}=stats[16+index]
-    let value=0
-    for(let i=b;i>=a;i--)value=value*2+(i<size?(data[i>>>3]>>>(i&7))&1:0)
-    return value
-  }
+  if(slot!==undefined)return collectionCoverage(stats,slot).value
   const gcw=stats?{points:stats.points,kills:stats.kills,lifetimePoints:stats.lifetimePoints,lifetimeKills:stats.lifetimeKills}:null
   return structuredClone({gcw,showBackpack:stats?.showBackpack??null,playedTime:stats?.playedTime??null,skillTitle:stats?.skillTitle??null,rank:p[6]??null,
     drafts:o?{revision:o.drafts.revision,rows:[...o.drafts.rows.values()]}:null,
