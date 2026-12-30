@@ -1,3 +1,4 @@
+import {itemCustomization} from './ordinary_customization.mjs'
 import {collectionCoverage,playerFacts} from './ordinary_player.mjs'
 import {questRewards} from './ordinary_quest_rewards.mjs'
 import {bMode} from './swg_test_studio/b_mode.mjs'
@@ -93,24 +94,35 @@ export function allocation(catalog,owner,skills,names=[]){
 
 // Tangible subclasses share package 3 through the count field. A delta can
 // omit count altogether. Stop at unknown siblings instead of guessing offsets.
-function quantity(packet,client){
+function quantity(packet,client,appearance){
   need(packet.readUInt32LE(19)===packet.length-23,'Invalid item package')
   const delta=packet.readUInt32LE(2)===client.opcode('DeltasMessage')
   const r=new client.Reader(packet.subarray(23))
   const fields=r.u16()
+  let count
   for(let i=0;i<fields;i++){
     const field=delta?r.u16():i
-    if(field===9)return r.int()
+    if(field===9){
+      count=r.int()
+      if(!delta)return count
+      continue
+    }
     if(field===1){r.text();r.u32();r.text()}
     else if(field===2)r.wide()
-    else if(field===6)r.take(r.u16())
-    else if(field===7&&!delta){
+    else if(field===6)appearance(r.take(r.u16()),!delta)
+    else if(field===7){
       const size=r.u32()
       need(size<=8192,'Invalid item components')
-      r.take(4+size*4)
+      r.u32()
+      for(let j=0;j<size;j++){
+        const op=delta?r.byte():0
+        need(op<=2,'Invalid item components')
+        if(op!==2)r.u32()
+      }
     }else if([0,3,4,5,8].includes(field))r.u32()
-    else return
+    else return count
   }
+  return count
 }
 
 const responseObservers=new WeakMap()
@@ -299,6 +311,7 @@ export function ordinaryActions({peer,client,current,authorize,signal,catalog,it
     const affected=new Set([id])
     for(const key of affected){
       for(const child of children.get(key)??[])affected.add(child)
+      customization.changed(key,pages.order())
       const item=objects.get(key),before=inventoryRows.get(key)??null
       let parent=item?.parent
       const visited=new Set([key])
@@ -430,6 +443,7 @@ export function ordinaryActions({peer,client,current,authorize,signal,catalog,it
       pose:pose&&pose.parent===parent?structuredClone(pose):null}
   }
   const places=new WeakMap()
+  const customization=itemCustomization({actor,assets,objects,places,guard,current,owned,onObservation})
   let life=0,ownerLife=null
   function lost(id,row){
     visible.delete(id)
@@ -850,12 +864,19 @@ export function ordinaryActions({peer,client,current,authorize,signal,catalog,it
         }
       }
       if(itemPacket&&objects.has(itemId)&&packet.toString('ascii',14,18)==='ONCR'){
-        resourceFields(packet,client,objects.get(itemId))
-      }else if(itemPacket&&itemInfo){
+        const row=objects.get(itemId)
+        resourceFields(packet,client,row,(raw,baseline)=>{
+          if(assets)customization.record(row,raw,pages.order(),baseline)
+        })
+      }else if(itemPacket&&(itemInfo||assets)){
         const id=itemId,row=objects.get(id)
-        if(row&&packet.toString('ascii',14,18)!=='TLCS'&&itemInfo(id,row.template)?.tangible===true){
-          const count=quantity(packet,client)
-          if(Number.isInteger(count))row.quantity=count
+        const tag=packet.toString('ascii',14,18)
+        const tangible=row&&tag!=='TLCS'&&itemInfo?.(id,row.template)?.tangible===true
+        if(row&&(tangible||assets&&['PAEW','ONAT'].includes(tag))){
+          const count=quantity(packet,client,(raw,baseline)=>{
+            if(assets&&packet.readUInt16LE()===5)customization.record(row,raw,pages.order(),baseline)
+          })
+          if(tangible&&Number.isInteger(count))row.quantity=count
         }
       }
       locate(event)
@@ -985,6 +1006,7 @@ export function ordinaryActions({peer,client,current,authorize,signal,catalog,it
     readDraftPreview,
     requestDraftSlots:draftQuery({actor,client,guard,sequence,send,complete,commandPacket,
       preview:readDraftPreview,order:pages.order}),
+    readCustomization:customization.readCustomization,
     readPlayer(){guard();return waypoints.facts()},
     readCollectionCoverage(slot){guard();return collectionCoverage(waypoints.progressSource(),slot)},
     readCollection(slot){guard();need(slot,'Missing slot');return waypoints.facts(slot)},

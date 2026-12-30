@@ -2447,3 +2447,50 @@ test('owner collection coverage preserves supplied zeros, early receipts and ind
   assert.equal(api.readCollection(slot),null)
   assert.equal(api.readCollectionCoverage(slot).value,null)
 })
+
+test('owned tangible customization follows binary receipts, ownership and lifetime',()=>{
+  const color='private/index_color_blade',shader='private/alternate_shader_blade'
+  function chunk(tag,...data){
+    const size=Buffer.alloc(4),body=cat(...data)
+    size.writeUInt32BE(body.length)
+    return cat(Buffer.from(tag),size,body)
+  }
+  const file=chunk('FORM',Buffer.from('CIDM'),chunk('FORM',Buffer.from('0001'),
+    chunk('DATA',u(1,2),Buffer.from('/'+color+'\0'),u(2,2),Buffer.from(shader+'\0'))))
+  const rows=[],{api,event}=session({assets:{file:path=>path==='customization/customization_id_manager.iff'?file:null},
+    onObservation:e=>{if(e.kind==='itemCustomization')rows.push(e)}})
+  seen(event,'201',actor)
+  seen(event,'203','201')
+  const send=(raw,d=true)=>api.raw(pack(3,cat(d?cat(u(1,2),u(6,2)):cat(u(7,2),Buffer.alloc(28)),
+    u(raw.length,2),raw),d,'203','PAEW'))
+  send(Buffer.of(1,2,1,255,1,130,254,255,2,255,3),false)
+  const a=api.readCustomization('203')
+  assert.deepEqual(a.values,{[color]:0,[shader]:-2})
+  assert.equal(a.baseline,true)
+  event({type:'parent',id:'203',parent:actor,arrangement:1})
+  send(Buffer.from(Buffer.of(2,1,2,255,2,255,3).toString('latin1'),'utf8'))
+  const b=api.readCustomization('203')
+  assert.deepEqual(b.values,{[shader]:255})
+  assert.equal(b.lifetime,a.lifetime)
+  assert.ok(b.order>a.order)
+  assert.equal(rows.at(-1).before.values[color],0)
+  send(Buffer.of(1,2,1))
+  assert.equal(api.readCustomization('203').values,null)
+  event({type:'parent',id:'203',parent:'404',arrangement:-1})
+  send(Buffer.of(1,1,1,5))
+  assert.equal(api.readCustomization('203'),null)
+  assert.equal(rows.at(-1).after,null)
+  event({type:'object',id:'203',present:false})
+  seen(event,'203','201')
+  assert.equal(api.readCustomization('203'),null)
+  send(Buffer.alloc(0))
+  assert.notEqual(api.readCustomization('203').lifetime,a.lifetime)
+  assert.deepEqual(api.readCustomization('203').values,{})
+  const mixed=cat(u(2,2),u(9,2),u(4),u(6,2),u(4,2),Buffer.of(1,1,1,7))
+  for(const [id,tag] of [['203','PAEW'],['204','ONCR']]){
+    if(id==='204')seen(event,id,'201')
+    api.raw(pack(3,mixed,true,id,tag))
+    assert.equal(api.readCustomization(id).values[color],7)
+    assert.equal(api.readItem(id).quantity,4)
+  }
+})

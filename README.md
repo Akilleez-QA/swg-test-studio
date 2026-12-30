@@ -1893,6 +1893,19 @@ itemInfo metadata or pass the ordinary client's stock assets object to
 ordinaryActions or worldActions for ItemTemplates lookup. Missing metadata
 leaves slots unknown. A possible arrangement does not establish equipment.
 
+With matching assets, `actions.readCustomization(id)` reads the current
+owned or equipped item's replicated tangible view 3 field 6. Supply
+`itemInfo` marking tangible subclasses for tags beyond stock TANO, WEAP
+and resource containers. The result includes actor, id, lifetime,
+parent, baseline, receipt order and values keyed by installation variable
+name without a leading slash. For example, check for an own property
+`private/index_color_blade` or `private/alternate_shader_blade` to distinguish
+a supplied zero from an omitted value. A null result means no current
+owned receipt. Null values indicate an unreadable payload or mapping.
+With the verified inventory set, `onObservation` emits `itemCustomization`
+before and after snapshots, including loss. These are persisted variable
+values only. They do not establish tuning, damage or rendered appearance.
+
 `actions.readLocation()` reports the received parent and source. A loaded
 cell baseline supplies the cell ID and index. Its observed parent identifies
 the building when loaded. A parent change invalidates the previous pose

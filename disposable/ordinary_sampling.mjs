@@ -107,7 +107,7 @@ export function sampling({actor,client,guard,send,sequence,commandPacket,complet
 }
 
 // RCNO view 3 extends TangibleObject. Resource units differ from stack count.
-export function resourceFields(packet,client,row){
+export function resourceFields(packet,client,row,appearance=()=>{}){
   const r=new client.Reader(packet.subarray(23)),delta=packet.readUInt32LE(2)===client.opcode('DeltasMessage')
   const count=r.u16(),seen=new Set()
   check(packet.readUInt16LE()===5&&packet.readUInt32LE(19)===packet.length-23&&
@@ -118,7 +118,7 @@ export function resourceFields(packet,client,row){
     seen.add(f)
     if(f===1){r.text();r.u32();r.text()}
     else if(f===2)r.wide()
-    else if(f===6)r.take(r.u16())
+    else if(f===6)appearance(r.take(r.u16()),!delta)
     else if(f===7){
       const n=r.u32()
       r.u32()
