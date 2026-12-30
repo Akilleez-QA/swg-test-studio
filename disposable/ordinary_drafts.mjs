@@ -1,6 +1,6 @@
 import {createHash} from 'node:crypto'
 const need=ok=>{if(!ok)throw Error('Unavailable mounted draft')}
-function chunks(buffer){
+export function chunks(buffer){
   const rows=[]
   for(let pos=0;pos<buffer.length;){
     const key=buffer.toString('latin1',pos,pos+4),end=pos+8+buffer.readUInt32BE(pos+4)
@@ -10,7 +10,7 @@ function chunks(buffer){
   }
   return rows
 }
-function form(row,name){
+export function form(row,name){
   need(row.key==='FORM'&&row.bytes.toString('latin1',0,4)===name)
   return chunks(row.bytes.subarray(4))
 }

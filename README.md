@@ -2111,6 +2111,20 @@ journal entry or XP count. A null result indicates unavailable data. A
 null value within a revision indicates absence from that map. Active and
 done fields are raw task masks. The caller supplies the matching game keys.
 
+For a current owner journal entry, `readQuestRewards(name)` takes the
+relative quest name without extension. Its `definition` uses matching
+`datatables/questlist` assets and preserves ordered inclusive and exclusive
+loot slots, counts, source path and SHA-256. Missing or unreadable assets
+leave the definition null. Local definitions do not prove delivery.
+
+`onGameEvent` reports the owner's `questCompletionRequest` with its CRC.
+With a current session, `worldActions` reports `questCompletionSent` via
+`onObservation` for a matching completeQuest packet accepted by that
+peer. An empty selection records an explicit empty argument. This observer
+does not submit a choice or see sends from another client. Check
+`readQuest(crc).value.reward` independently for the journal award flag.
+It does not identify an inventory item or attribute an award to a send.
+
 ### Direct credit listings
 
 Import `vendorAttributes(client, header, table)` from ordinary_vendor.mjs.

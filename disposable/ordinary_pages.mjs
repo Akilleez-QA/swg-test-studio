@@ -135,7 +135,9 @@ export function ordinaryPages({actor,client,guard,ownerLifetime,readObject,tangi
       const subject=String(packet.readBigInt64LE(14))
       if(packet.readFloatLE(22)!==0)return
       let data
-      if(code===244&&flags===11&&subject===actor){
+      if(code===1208&&flags===11&&subject===actor&&packet.length===30){
+        data={kind:'questCompletionRequest',crc:packet.readUInt32LE(26)}
+      }else if(code===244&&flags===11&&subject===actor){
         // Only addressed string references. Skip free text and source names.
         try{
           const r=new Reader(packet.subarray(26)),speaker=r.id(),target=r.id()

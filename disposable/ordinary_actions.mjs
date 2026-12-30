@@ -1,3 +1,4 @@
+import {questRewards} from './ordinary_quest_rewards.mjs'
 import {bMode} from './swg_test_studio/b_mode.mjs'
 import {receivedHits} from './ordinary_impacts.mjs'
 import {incubator} from './ordinary_incubator.mjs'
@@ -254,7 +255,11 @@ export function ordinaryActions({peer,client,current,authorize,signal,catalog,it
   const seller=sellerActions({actor,guard,authorize,idle:()=>!pending,pages,readObject,readStatus:extra.api.readStatus})
   const survey=sampling({actor,client,guard,send,sequence,commandPacket,complete,owned,readObject,onObservation})
   const selected=selections({actor,client,guard,submit,readObject,readQuest,onObservation})
-  if(onObservation)responseObservers.set(peer,selected.responded)
+  const rewards=questRewards({actor,assets,client,readQuest,guard,onObservation})
+  if(onObservation)responseObservers.set(peer,(packet,response)=>{
+    if(response)selected.responded(packet,response)
+    else rewards.sent(packet)
+  })
   const inventoryRows=new Map(),children=new Map()
   function inventoryChanges(id,oldParent){
     if(!onObservation||!id)return
@@ -965,7 +970,7 @@ export function ordinaryActions({peer,client,current,authorize,signal,catalog,it
       JSON.stringify(position())===JSON.stringify(original),'No matched rendered frame')
     return frame
   }
-  return Object.freeze({watchImpactPair,...extra.api,...replicated.api,...work.api,...incubation.api,selectMail:mail.selectMail,readCompanion:companion.readCompanion,readBuffs:buffs.readBuffs,readProgress,readTemplate,readQuestFlags:questId=>{guard();return waypoints.flags(questId)},...seller,...survey.api,...selected.api,...pages.api,readObject,readQuest,readExperience,
+  return Object.freeze({watchImpactPair,...extra.api,...replicated.api,...work.api,...incubation.api,selectMail:mail.selectMail,readCompanion:companion.readCompanion,readBuffs:buffs.readBuffs,readProgress,readTemplate,readQuestFlags:questId=>{guard();return waypoints.flags(questId)},...seller,...survey.api,...selected.api,...pages.api,readObject,readQuest,readQuestRewards:rewards.readQuestRewards,readExperience,
     requestBioLink:(item,arrangement,{exclusive}={})=>transfer(item,actor,arrangement,{bioLink:true,exclusive:exclusive===true}),
     acceptBioLink:(item,page,order)=>answerLink(item,page,order,true),
     declineBioLink:(item,page,order)=>answerLink(item,page,order,false),
@@ -1013,7 +1018,7 @@ export function worldActions({actor,nextCommand,client,...options}){
     }
     send(packet,response){
       const accepted=super.send(packet)
-      if(response&&(accepted===undefined||accepted===true))responseObservers.get(peer)?.(packet,response)
+      if(accepted===undefined||accepted===true)responseObservers.get(peer)?.(packet,response)
       return accepted
     }
     close(){

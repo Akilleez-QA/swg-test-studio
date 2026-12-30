@@ -2356,3 +2356,56 @@ test('ordinary stock response reports the selected pre-rotation token only after
   assert.notEqual(r.token,windows.at(-1).token)
   connection.close()
 })
+
+test('owner quest definitions, completion frames and journal award are independent',async()=>{
+  const {worldActions}=await import('../ordinary_actions.mjs')
+  const name='quest/example',crc=opcode(name),rows=[],sent=[]
+  const z=s=>Buffer.from(s+'\0')
+  function chunk(tag,...items){
+    const bytes=cat(...items),length=Buffer.alloc(4)
+    length.writeUInt32BE(bytes.length)
+    return cat(Buffer.from(tag),length,bytes)
+  }
+  const prefix='QUEST_REWARD_EXCLUSIVE_LOOT_'
+  const table=chunk('FORM',Buffer.from('DTII'),chunk('FORM',Buffer.from('0001'),
+    chunk('COLS',u(5),z('JOURNAL_ENTRY_TITLE'),z(prefix+'NAME_10'),z(prefix+'COUNT_10'),z(prefix+'NAME'),z(prefix+'COUNT')),
+    chunk('TYPE',z('s'),z('s'),z('i'),z('s'),z('i')),
+    chunk('ROWS',u(1),z('example'),z('last'),u(3),z('first'),u(2))))
+  let bytes=table
+  class OfflinePeer{send(p){sent.push(p)}close(){}}
+  const {Peer,actions:api}=worldActions({actor,client:{...client,GamePeer:OfflinePeer},
+    assets:{file:path=>path==='datatables/questlist/'+name+'.iff'?bytes:null},
+    current:()=>({actor,scene,connected:true,ordinary:true,current:true,session:'local'}),
+    signal:new AbortController().signal,authorize:()=>false,onObservation:e=>rows.push(e),onGameEvent:e=>rows.push(e)})
+  const connection=new Peer(null,{})
+  const event=e=>api.raw(null,e)
+  event({type:'scene',scene,position:[0,2,0],yaw:0})
+  assert.equal(api.readQuestRewards(name),null)
+  event({type:'object',present:true,id:'111',template:'object/player/shared_player.iff'})
+  event({type:'parent',id:'111',parent:actor})
+  event({type:'baselines',id:'111'})
+  event({type:'baselines',id:actor})
+  const journal=paid=>cat(u(1),u(2+paid),Buffer.of(0),u(crc),net(0),u(0,2),u(1,2),Buffer.of(1),u(3),Buffer.of(paid))
+  api.raw(pack(8,cat(u(9,2),Buffer.alloc(44),journal(0),str('')),false,'111','YALP'))
+  const request=who=>api.raw(cat(header('ObjControllerMessage',5),u(11),u(1208),net(who),u(0),u(crc)))
+  request(303)
+  request(actor)
+  assert.deepEqual(rows.map(e=>[e.kind,e.crc]),[['questCompletionRequest',crc]])
+  const facts=api.readQuestRewards(name)
+  assert.deepEqual(facts.definition.exclusive,[{slot:1,name:'first',count:2},{slot:10,name:'last',count:3}])
+  assert.equal(facts.journal.value.reward,false)
+  assert.equal(sent.length,0)
+  bytes=table.subarray(0,-1)
+  assert.equal(api.readQuestRewards(name).definition,null)
+  const submit=(id,selection)=>connection.send(cat(header('ObjControllerMessage',5),u(35),u(278),net(id),u(0),
+    u(4),u(opcode('completequest')),net(0),wide(String(crc|0)+' '+selection)))
+  submit(303,'other')
+  submit(actor,'first')
+  submit(actor,'')
+  assert.deepEqual(rows.slice(1).map(e=>[e.actor,e.crc,e.selection,e.journal.value.reward]),
+    [[actor,crc,'first',false],[actor,crc,'',false]])
+  api.raw(pack(8,cat(u(1,2),u(7,2),journal(1)),true,'111','YALP'))
+  assert.equal(api.readQuest(crc).value.reward,true)
+  assert.equal(facts.journal.value.reward,false)
+  connection.close()
+})
