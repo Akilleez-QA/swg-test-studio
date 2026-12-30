@@ -2348,3 +2348,16 @@ time. secondsAtSample is raw expiry minus that sample and may be stale.
 An absent clock yields null. Permanent buffs have a separate flag.
 Compare buffs observations for application and removal. No removal cause
 is implied.
+
+### Ordinary conversation quotes
+
+On the original receiver, onObservation kind `npcProse` supplies the
+speaker id, visible lifetime, startOrder and packet order. Each row
+retains message, position, digitInteger, digitFloat and zero-based choice
+(null outside response lists). Keep each revision. Missing, malformed
+or unsupported prose provides no quote. An integer alone has no currency
+or treatment semantics. Use the current stock conversation window's
+speaker, token and choices. After authorization retain the chosen index
+and submit `world.action({kind:'respond',token,index})` once. Pending
+only records submission. Observe subsequent lines, wallet and buff
+changes separately. None establishes the cause of removal.

@@ -1166,3 +1166,26 @@ test('authored quest counters, group scores and timestamp history are separate r
   event({type:'object',id:'202',present:false})
   assert.equal(api.readPlayerQuest('202'),null)
 })
+
+test('NPC digit observations retain revised offers and choice index within one speaker lifetime',()=>{
+  const rows=[]
+  const {api,event}=session({onObservation:e=>rows.push(e)})
+  event({type:'object',present:true,id:'203',template:'example'})
+  event({type:'parent',id:'203',parent:'0',arrangement:-1})
+  event({type:'baselines',id:'203'})
+  const send=(code,data)=>api.raw(cat(header('ObjControllerMessage',5),u(11),u(code),net(actor),u(0),data))
+  const role=cat(net(0),str(''),u(0),str(''),wide(''))
+  const line=n=>{
+    const bytes=cat(Buffer.of(1),u(0xffffffff),str('npc'),u(0),str('price'),role,role,role,u(n),u(0),Buffer.of(0))
+    return '\0'+cat(u(bytes.length%2,2),bytes,Buffer.alloc(bytes.length%2)).toString('utf16le')
+  }
+  send(221,cat(net(203),Buffer.of(1),str(''),u(0)))
+  send(223,wide(line(40)))
+  send(223,wide(line(35)))
+  send(224,cat(Buffer.of(2),wide('other'),wide(line(0))))
+  send(223,wide(line(90).slice(0,-1)))
+  send(222,cat(net(203),str(''),u(0),str(''),wide(''),wide('')))
+  send(223,wide(line(99)))
+  assert.deepEqual(rows.filter(e=>e.kind==='npcProse').map(e=>[e.id,e.rows[0].digitInteger,e.rows[0].choice]),
+    [['203',40,null],['203',35,null],['203',0,1]])
+})

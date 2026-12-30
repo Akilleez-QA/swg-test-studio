@@ -53,7 +53,47 @@ export function selections({actor,client,guard,submit,readObject,readQuest,onObs
       if(r.pos===packet.length)return {kind:'personalProse',order,message,roles,integer,decimal}
     }catch{} // Mixed or unsupported records remain available as raw system data.
   }
+  let speaker
+  function npc(event,order){
+    if(event.type==='npcStart'){
+      speaker={id:event.id,lifetime:readObject(event.id)?.lifetime??null,startOrder:order}
+      return
+    }
+    if(!speaker)return
+    const current=speaker
+    if(event.type==='npcInvalid'||event.type==='npcStop'&&event.id===current.id)speaker=null
+    if(!current.lifetime||readObject(current.id)?.lifetime!==current.lifetime){speaker=null;return}
+    const inputs=event.type==='npcText'?[event.value]:event.type==='npcChoices'?event.choices:
+      event.type==='npcStop'&&event.id===current.id?[event.prose]:[]
+    const rows=[]
+    try{
+      for(const [index,value] of inputs.entries()){
+        if(!value||value.length>32768)continue
+        const start=event.type==='npcStop'?0:value.indexOf('\0')+1
+        if(!start&&event.type!=='npcStop')continue
+        const r=new client.Reader(Buffer.from(value.slice(start),'utf16le'))
+        const ref=()=>({table:r.text(),index:r.u32(),key:r.text()})
+        while(r.pos<r.packet.length){
+          const pad=r.u16(),type=r.byte(),position=r.int()
+          if(pad>1)return
+          if(type===1){
+            const message=ref()
+            for(let i=0;i<3;i++){r.id();ref();r.take(r.u32()*2)}
+            const digitInteger=r.int(),digitFloat=r.float()
+            r.byte()
+            rows.push({message,position,digitInteger,digitFloat,
+              choice:event.type==='npcChoices'?index:null})
+          }else if(type===5)ref()
+          else if(type===6)r.text()
+          else return
+          r.take(pad)
+        }
+      }
+    }catch{return}
+    if(rows.length){guard();emit({kind:'npcProse',order,source:event.type,...current,rows})}
+  }
   function observe(packet,order,event){
+    if(onObservation&&event?.type?.startsWith('npc'))npc(event,order)
     if(onObservation&&packet?.length>=22&&packet.readUInt16LE()===4&&packet[6]===0&&
        packet.readUInt32LE(2)===client.opcode('ChatSystemMessage')){
       const data=personalProse(packet,order)
