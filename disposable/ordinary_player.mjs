@@ -84,7 +84,7 @@ function shared(r,f,s){
   else if(f===2)r.take(2*r.u32())
   else if(f===5||f===6)r.take(4*r.u32())
   else if(f===7)s.skillTitle=r.text()
-  else if(f===11)r.text()
+  else if(f===11)s.templateValue=r.text()
   else if(f===9)s.playedTime=r.u32()
   else if(f===12)s.points=r.int()
   else if(f===13)s.kills=r.int()

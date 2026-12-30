@@ -2153,6 +2153,16 @@ coordinates within six meters. A changed snapshot invalidates selection.
 Ticket terminals can report a separate ticketPurchaseMode observation
 with planet, point and instant. No ticket purchase is automatic.
 
+`actions.readSkillState()` reads the current owner's `workingSkill`
+(PLAY8 field 8) and `skillTemplate` (PLAY3 field 11) independently.
+Each available field has value, source, field, baseline, order and revision.
+An empty string is an explicit value. Null indicates an unavailable view
+or field. The optional `onSkillState` callback delivers each field receipt
+with actor, player and key once owner identity and baselines are ready.
+Order is the original receiver order. Revision counts receipts of that
+field within the receiver, including repeats. The game supplies no scalar
+revision. Level, acquired skills and experience never fill either field.
+
 `readQuest(unsignedCrc)` and `readExperience(name)` project one owner
 journal entry or XP count. A null result indicates unavailable data. A
 null value within a revision indicates absence from that map. Active and

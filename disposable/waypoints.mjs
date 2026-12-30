@@ -64,14 +64,26 @@ function view(r,delta,prior,player){
       player['bits'+f]={size,data:Buffer.from(r.take(bytes))}
     }else if(f===6){
       player.currentQuest=r.u32()
-    }else if(f===8)r.text()
+    }else if(f===8)player.workingValue=r.text()
     else r.u32()
   }
   need(r.pos===r.packet.length)
   return {state,changes}
 }
 
-export function waypointList(actor,{Reader,opcode}){
+export function waypointList(actor,{Reader,opcode},onSkillState){
+  // Both fields are scalars. Revisions count field receipts on this receiver.
+  function record(p,key,value,baseline,order){
+    if(value===undefined)return
+    const template=key==='skillTemplate'
+    const receipt={value,source:template?'PLAY3':'PLAY8',field:template?11:8,
+      baseline,order,revision:(p[key]?.revision??0)+1}
+    p[key]=receipt
+    if(onSkillState){
+      const pending=p.skillReceipts??=[]
+      pending.push({key,...receipt})
+    }
+  }
   const players=new Map(),base=opcode('BaselinesMessage'),delta=opcode('DeltasMessage')
   let owner,invalid=false,invalidJournal=false,actorReady=false
   function read(){
@@ -109,6 +121,10 @@ export function waypointList(actor,{Reader,opcode}){
       if(!p)return
       if(packet[18]!==8){
         updatePlayer(p,packet,Reader,op===delta,order)
+        if(packet[18]===3&&p[3]){
+          record(p,'skillTemplate',p[3].templateValue,op===base,order)
+          delete p[3].templateValue
+        }
         if(packet[18]===3&&(!actorReady||!p.ready||key!==owner)){
           // Keep early receipts private until both baselines and ownership match.
           const early=p.early??=[]
@@ -126,6 +142,8 @@ export function waypointList(actor,{Reader,opcode}){
         need(packet.readUInt16LE()===5&&packet.toString('latin1',14,18)==='YALP'&&
           packet.readUInt32LE(19)===packet.length-23&&!!p.state===(op===delta))
         const {state,changes}=view(new Reader(packet.subarray(23)),op===delta,p.state,p)
+        record(p,'workingSkill',p.workingValue,op===base,order)
+        delete p.workingValue
         p.state=state
         if(key===owner&&op===delta&&changes.length)return structuredClone(changes)
       }catch{invalidJournal=true}
@@ -163,5 +181,18 @@ export function waypointList(actor,{Reader,opcode}){
     delete p.early
     return rows
   }
-  return {read,receive,query,facts,flags,progressSource,rankSource,earlyProgress}
+  function readSkillState(){
+    const p=players.get(owner)
+    if(invalid||!actorReady||!p?.ready)return null
+    return structuredClone({actor,player:owner,skillTemplate:p[3]?p.skillTemplate??null:null,
+      workingSkill:invalidJournal?null:p.workingSkill??null})
+  }
+  function deliverSkills(){
+    const p=players.get(owner)
+    if(!onSkillState||invalid||!actorReady||!p?.ready||!p.skillReceipts)return
+    const pending=p.skillReceipts
+    delete p.skillReceipts
+    for(const row of pending)onSkillState({actor,player:owner,...row})
+  }
+  return {read,receive,query,facts,flags,progressSource,rankSource,earlyProgress,readSkillState,deliverSkills}
 }

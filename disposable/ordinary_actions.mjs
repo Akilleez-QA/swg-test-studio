@@ -128,7 +128,7 @@ function quantity(packet,client,appearance){
 }
 
 const responseObservers=new WeakMap()
-export function ordinaryActions({peer,client,current,authorize,signal,catalog,itemInfo,noTradeTable,performanceTable,ground,readPose,renderer,onWaypoint,onImpact,onObservation,onCommandTimer,onMail,onPersonalText,onDelivery,onGameEvent,onPrompt,assets,peers=[],onPeer,tangibleTemplates=[],sceneTemplates=[],creatureTemplates=[],onCreature,onGrants,onDefenseSample,collectionSlots=[],collectionFirstKeys=[],groupPartner}){
+export function ordinaryActions({peer,client,current,authorize,signal,catalog,itemInfo,noTradeTable,performanceTable,ground,readPose,renderer,onWaypoint,onImpact,onObservation,onCommandTimer,onMail,onPersonalText,onDelivery,onGameEvent,onPrompt,assets,peers=[],onPeer,tangibleTemplates=[],sceneTemplates=[],creatureTemplates=[],onCreature,onGrants,onDefenseSample,collectionSlots=[],collectionFirstKeys=[],groupPartner,onSkillState}){
   const actor=peer.actor,fields=actorFields(actor,client),objects=new Map()
   need(valid(actor)&&typeof authorize==='function'&&signal,'Missing ordinary session')
   const tangible=new Set(tangibleTemplates)
@@ -164,7 +164,10 @@ export function ordinaryActions({peer,client,current,authorize,signal,catalog,it
         onGrants({actor,order:pages.order(),before,after})
     }
   }
-  const waypoints=waypointList(actor,client)
+  const waypoints=waypointList(actor,client,onSkillState&&((receipt)=>{
+    guard()
+    onSkillState(receipt)
+  }))
   const firsts=collectionFirsts({actor,client,guard,keys:collectionFirstKeys,onObservation})
   need(Array.isArray(collectionSlots)&&collectionSlots.length<=1024,'Invalid collection list')
   const slots=collectionSlots.map(({slotIdIndex,beginSlotId,endSlotId,counterTypeSlot})=>
@@ -939,6 +942,7 @@ export function ordinaryActions({peer,client,current,authorize,signal,catalog,it
       if(itemPacket||['details','baselines','object','parent'].includes(event?.type))
         inventoryChanges(itemId,oldParent)
       const changes=waypoints.receive(packet,event,pages.order())
+      waypoints.deliverSkills()
       if(onObservation&&rankSource!==waypoints.rankSource()){
         const before=rankSource
         rankSource=waypoints.rankSource()
@@ -1016,6 +1020,7 @@ export function ordinaryActions({peer,client,current,authorize,signal,catalog,it
     requestDraftSlots:draftQuery({actor,client,guard,sequence,send,complete,commandPacket,
       preview:readDraftPreview,order:pages.order}),
     readCustomization:customization.readCustomization,
+    readSkillState(){guard();return waypoints.readSkillState()},
     readPlayer(){guard();return waypoints.facts()},
     ...pair.api,readCollectionFirsts:firsts.readCollectionFirsts,
     readCollectionCoverage(slot){guard();return collectionCoverage(waypoints.progressSource(),slot)},
