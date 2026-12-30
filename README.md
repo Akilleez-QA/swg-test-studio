@@ -2470,3 +2470,13 @@ module notice precedes deferred destruction. Verify the tool and output
 with requestItemAttributes. crafting exposes raw qualityBonus,
 stationModifier and powerBitPower when present. Server maxStat uses
 private input modifiers and is unavailable through this interface.
+
+### Mounted draft preview
+
+Include ordinary_drafts.mjs and supply the matching assets loader.
+readDraftPreview(serverCRC,sharedCRC) requires the actual PLAY draft
+pair and a mounted shared template. It returns ordered name, experiment
+and integer min/max rows with the supplying files and digests. Only
+SDSC 0003 fixed and range values with resolved inheritance are supported.
+Missing bytes, relative changes or unsupported layouts yield null.
+These are template bounds. Display filtering and actual output may differ.

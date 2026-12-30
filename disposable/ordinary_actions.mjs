@@ -1,3 +1,4 @@
+import {mountedDraft} from './ordinary_drafts.mjs'
 import {recipientMail} from './ordinary_mail.mjs'
 import {records} from './ordinary_records.mjs'
 import {ordinaryWork} from './ordinary_work.mjs'
@@ -746,6 +747,13 @@ export function ordinaryActions({peer,client,current,authorize,signal,catalog,it
     requestBioLink:(item,arrangement,{exclusive}={})=>transfer(item,actor,arrangement,{bioLink:true,exclusive:exclusive===true}),
     acceptBioLink:(item,page,order)=>answerLink(item,page,order,true),
     declineBioLink:(item,page,order)=>answerLink(item,page,order,false),
+    readDraftPreview(serverCRC,sharedCRC){
+      guard()
+      const known=waypoints.facts()?.drafts?.rows.find(d=>d.sharedCRC===sharedCRC&&d.serverCRC===serverCRC)
+      if(!known||known.references<=0)return null
+      const preview=mountedDraft(assets,sharedCRC)
+      return preview&&{actor,serverCRC,...preview}
+    },
     readPlayer(){guard();return waypoints.facts()},
     readCollection(slot){guard();need(slot,'Missing slot');return waypoints.facts(slot)},
     requestItemAttributes:attributes.requestItemAttributes,

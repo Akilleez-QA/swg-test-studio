@@ -1390,3 +1390,23 @@ test('companion device uses opposite notified labels on the same number and veri
   }
   assert.equal(api.readCompanion(),null)
 })
+
+test('mounted schematic bounds come from complete SDSC attributes and preserve order',async()=>{
+  const {mountedDraft}=await import('../ordinary_drafts.mjs')
+  const z=s=>Buffer.from(s+'\0')
+  function chunk(key,...parts){
+    const bytes=cat(...parts),len=Buffer.alloc(4)
+    len.writeUInt32BE(bytes.length)
+    return cat(Buffer.from(key),len,bytes)
+  }
+  const form=(k,...p)=>chunk('FORM',Buffer.from(k),...p),field=(k,...p)=>chunk('XXXX',z(k),...p)
+  const count=chunk('PCNT',u(3)),marker=cat(Buffer.of(1),Buffer.from('ASSD'))
+  const row=(name,value)=>form('DSSA',count,field('name',Buffer.of(1,1),z('obj_attr_n'),Buffer.of(1),z(name)),
+    field('experiment',Buffer.of(0)),field('value',value))
+  const data=form('SDSC',form('0003',count,field('slots',Buffer.alloc(5)),field('attributes',Buffer.of(0),u(2),marker),
+    row('one',cat(Buffer.of(3,32),u(3),u(99))),chunk('XXXX',marker),
+    row('two',cat(Buffer.of(1,32),u(8))),chunk('XXXX'),field('craftedSharedTemplate',Buffer.of(0))))
+  const assets={template:()=> 'object/draft_schematic/example/shared_example.iff',file:()=>data}
+  assert.deepEqual(mountedDraft(assets,8).rows.map(r=>[r.name.key,r.min,r.max]),[['one',3,99],['two',8,8]])
+  assert.equal(mountedDraft({...assets,file:()=>data.subarray(0,-1)},8),null)
+})
