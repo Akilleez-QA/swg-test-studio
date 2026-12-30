@@ -60,6 +60,19 @@ export async function load(library,{ordinaryWorld=false}={}) {
       const {install1596}=await import('../swg_test_studio/sync1596.mjs')
       source=install1596(ordinaryWorldSource(source))
     }
+    // Preserve the fields stock details() consumed but discarded. The
+    // source is hash checked above. No changes to the installed web client.
+    if(path==='lib/world-messages.js'){
+      source=replace(source,'else if (creature && [9,15,19,20].includes(field)) body.int();',`
+      else if (creature && field===20) fields.performanceType=body.int();
+      else if (creature && field===19) fields.performanceStart=body.int();
+      else if (creature && [9,15].includes(field)) body.int();`)
+      source=replace(source,'else if (creature && [12,13,16,17].includes(field)) body.take(8);',`
+      else if (creature && field===13) fields.group=body.id();
+      else if (creature && [12,16,17].includes(field)) body.take(8);`)
+      source=replace(source,'else if (creature && field===14) { body.take(8); body.text(); body.take(8); }',
+        'else if (creature && field===14) { fields.inviter=body.id(); body.text(); body.take(8); }')
+    }
     if(path==='lib/login.js')source=freshSnapshot(source)
     if(path==='lib/exchange.js'){
       // Preserve local OS denial separately from a server rejection. Retain
@@ -91,10 +104,10 @@ export async function load(library,{ordinaryWorld=false}={}) {
     }
   })
   try{
-    const [{exchange},{GamePeer},{authenticate,parseWorld,movement},{opcode,Reader,LoginSnapshot}]=await Promise.all(
-      ['exchange','game-peer','world-messages','login'].map(f=>import(new URL('lib/'+f+'.js'+tag,base))))
+    const [{exchange},{GamePeer},{authenticate,parseWorld,movement,menuRequest,pageResponse},{opcode,Reader,LoginSnapshot},{buildPage,pageValues}]=await Promise.all(
+      ['exchange','game-peer','world-messages','login','sui'].map(f=>import(new URL('lib/'+f+'.js'+tag,base))))
     need(typeof LoginSnapshot.prototype.enrollment==='function')
-    const client={exchange,GamePeer,authenticate,movement,opcode,Reader,LoginSnapshot,parseWorld}
+    const client={exchange,GamePeer,authenticate,movement,opcode,Reader,LoginSnapshot,parseWorld,menuRequest,pageResponse,buildPage,pageValues}
     if(ordinaryWorld)client.World=(await import(new URL('lib/world.js'+tag,base))).World
     return client
   }finally{hooks.deregister()}

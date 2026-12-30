@@ -214,3 +214,99 @@ test('ordinary waypoint actions require complete owner state and independent res
   controller.abort()
   assert.throws(()=>api.readWaypoints())
 })
+
+function seen(event,id,parent){
+  event({type:'object',id,present:true,template:1})
+  if(parent)event({type:'parent',id,parent,arrangement:parent===actor?1:-1})
+  event({type:'baselines',id})
+}
+const net=id=>cat(u(+id),u(0))
+const wide=x=>cat(u(x.length),Buffer.from(x,'utf16le'))
+const header=(type,count)=>cat(u(count,2),u(opcode(type)))
+test('stack actions require the live enabled notification and the offered quantity page',async()=>{
+  const changes=[]
+  const {api,event,sent}=session({onObservation:x=>changes.push(x)})
+  seen(event,'201',actor)
+  seen(event,'202','201')
+  const menu=async(type,flags,label)=>{
+    const response=api.stackMenu('202')
+    const seq=sent.at(-1).at(-1)
+    api.raw(cat(header('ObjControllerMessage',5),u(0),u(327),net(actor),u(0),
+      net(202),net(actor),u(1),Buffer.of(1,0),u(type,2),Buffer.of(flags),wide(label),Buffer.of(seq)))
+    return response
+  }
+  for(const [type,flags,label] of [[159,1,'@autostack:unstack'],[160,3,'@other:menu'],[159,7,'@autostack:unstack']]){
+    const m=await menu(type,flags,label)
+    assert.deepEqual(m.options,[])
+    assert.throws(()=>api.unstack('202',m.sequence))
+  }
+  for(const [type,action,label] of [[160,'stack','@autostack:stack'],[120,'unstack','@sui:unstack'],
+      [111,'unstack','@autostack:unstack'],[159,'unstack','@autostack:unstack']]){
+    const m=await menu(type,3,label)
+    assert.equal(api[action]('202',m.sequence).submitted,true)
+    assert.equal(sent.at(-1).readUInt16LE(14),type)
+    assert.throws(()=>api[action]('202',m.sequence))
+    if(type===111)api.dismissStack()
+  }
+  const page={type:'page',page:11,template:'Script.InputBox',object:'202',commands:[
+    {code:3,wide:['@autostack:stacksize'],narrow:['Prompt.lblPrompt','Text']},
+    {code:5,wide:[],narrow:['',String.fromCharCode(9),'callback','txtInput','LocalText','cmbInput','SelectedText']}]}
+  event({...page,object:'404'})
+  assert.equal(api.quantityOffer(),null)
+  event(page)
+  assert.equal(api.quantityOffer().item,'202')
+  assert.throws(()=>api.splitQuantity('202',11,0))
+  api.splitQuantity('202',11,2)
+  assert.deepEqual(sent.at(-1),client.pageResponse(11,0,['2','']))
+  assert.throws(()=>api.splitQuantity('202',11,2))
+  event({type:'details',id:'202',fields:{count:3}})
+  api.raw(cat(header('ChatSystemMessage',4),Buffer.of(0),wide('@autostack:full_container'),wide('')))
+  assert.equal(changes.at(-2).after.quantity,3)
+  assert.equal(changes.at(-1).key,'@autostack:full_container')
+  event({type:'object',id:'202',present:false})
+  assert.equal(changes.at(-1).after,null)
+})
+test('owner status, invitation and performance remain separate from queue responses',async()=>{
+  const {api,event,sent}=session()
+  seen(event,'202')
+  assert.throws(()=>api.join('202'))
+  const invited=api.invite('202')
+  assert.equal(sent.at(-1).readUInt32LE(30),opcode('invite'))
+  event({type:'result',kind:'say',sequence:1,result:0})
+  assert.equal((await invited).result,0)
+  api.raw(pack(6,cat(u(3,2),u(13,2),net(0),u(14,2),net(202),str('Example'),net(0),u(20,2),u(7)),true))
+  assert.equal(api.readStatus().inviter,'202')
+  assert.equal(api.readStatus().performanceType,7)
+  const joined=api.join('202')
+  event({type:'result',kind:'say',sequence:2,result:1,detail:20})
+  assert.equal((await joined).detail,20)
+  assert.equal(api.readStatus().group,'0')
+  assert.throws(()=>api.perform('say','arbitrary'))
+  const dancing=api.perform('startDance','basic')
+  event({type:'result',kind:'say',sequence:3,result:0})
+  assert.equal((await dancing).result,0)
+  api.raw(pack(1,cat(u(2,2),u(0,2),u(22),u(1,2),u(0)),true))
+  assert.equal(api.readStatus().cash,0)
+  assert.equal(api.readStatus().bank,22)
+})
+test('direct vendor list is scoped to one loaded vendor and correlated page',async()=>{
+  const {api,event,sent}=session()
+  assert.throws(()=>api.vendorInventory('202'))
+  seen(event,'202')
+  assert.throws(()=>api.vendorInventory('202',{min:20,max:5}))
+  const query=api.vendorInventory('202',{all:'food',min:1,max:22,offset:3})
+  const p=sent.at(-1)
+  assert.equal(p.readUInt16LE(),17)
+  assert.equal(p.readInt32LE(6),3)
+  assert.equal(p.readInt32LE(14),7)
+  assert.equal(p.readBigInt64LE(p.length-11),202n)
+  const response=n=>cat(header('AuctionQueryHeadersResponseMessage',8),u(n),u(7),u(1),str(''),
+    u(1),wide('Food'),u(1),net(25),Buffer.of(0),u(1),u(2),u(3),u(0,2),net(23),u(0,2),net(0),
+    u(0,2),Buffer.alloc(24),u(3,2),Buffer.of(1))
+  api.raw(response(99))
+  api.raw(response(p.readUInt32LE(10)))
+  const result=await query
+  assert.equal(result.rows[0].name,'Food')
+  assert.equal(result.rows[0].buyNow,3)
+  assert.equal(result.more,true)
+})

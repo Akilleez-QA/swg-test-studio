@@ -1,4 +1,5 @@
 // One authorized ordinary World. No timer can turn a queued command into evidence.
+import {interactions} from './ordinary_interactions.mjs'
 import {waypointList} from './waypoints.mjs'
 import {actorFields} from './actor_fields.mjs'
 const need=(ok,why)=>{if(!ok)throw Error(why)}
@@ -94,7 +95,7 @@ function quantity(packet,client){
   }
 }
 
-export function ordinaryActions({peer,client,current,authorize,signal,catalog,itemInfo,ground,readPose,renderer,onWaypoint}){
+export function ordinaryActions({peer,client,current,authorize,signal,catalog,itemInfo,ground,readPose,renderer,onWaypoint,onObservation}){
   const actor=peer.actor,fields=actorFields(actor,client),objects=new Map()
   need(valid(actor)&&typeof authorize==='function'&&signal,'Missing ordinary session')
   const waypoints=waypointList(actor,client)
@@ -136,6 +137,53 @@ export function ordinaryActions({peer,client,current,authorize,signal,catalog,it
         need(result===undefined||result===true,'Send denied')
       }catch(e){close(e)}
     })
+  }
+  // Menu and SUI notifications have no correlated command queue reply.
+  function submit(request,packet,recheck){
+    guard()
+    need(!pending&&authorize(Object.freeze(request))===true,'Action not authorized')
+    guard()
+    need(!pending,'Another action is pending')
+    recheck()
+    try{
+      const result=peer.send(packet)
+      need(result===undefined||result===true,'Send denied')
+      return {submitted:true}
+    }catch(error){close(error);throw error}
+  }
+  const extra=interactions({actor,client,guard,sequence,objects,readItem,owned,send,
+    submit,complete,commandPacket,valid,onObservation})
+  const inventoryRows=new Map(),children=new Map()
+  function inventoryChanges(id,oldParent){
+    if(!onObservation||!id)return
+    const row=objects.get(id)
+    if(oldParent!==row?.parent){
+      const prior=children.get(oldParent)
+      prior?.delete(id)
+      if(!prior?.size)children.delete(oldParent)
+      if(row?.parent){
+        if(!children.has(row.parent))children.set(row.parent,new Set())
+        children.get(row.parent).add(id)
+      }
+    }
+    const s=current()
+    if(s?.actor!==actor||!s.connected||!s.ordinary||!s.current||s.scene!==scene||!valid(s.inventory))return
+    const affected=new Set([id])
+    for(const key of affected){
+      for(const child of children.get(key)??[])affected.add(child)
+      const item=objects.get(key),before=inventoryRows.get(key)??null
+      let parent=item?.parent
+      const visited=new Set([key])
+      while(parent&&parent!==actor&&parent!==s.inventory&&!visited.has(parent)){
+        visited.add(parent)
+        parent=objects.get(parent)?.parent
+      }
+      const after=item?.ready&&parent===s.inventory&&objects.get(parent)?.parent===actor?{...item}:null
+      if(JSON.stringify(before)===JSON.stringify(after))continue
+      if(after)inventoryRows.set(key,after)
+      else inventoryRows.delete(key)
+      onObservation({actor,kind:'inventory',id:key,before:before&&{...before},after:after&&{...after}})
+    }
   }
   function readWaypoints(){
     guard()
@@ -329,6 +377,10 @@ export function ordinaryActions({peer,client,current,authorize,signal,catalog,it
         scene=event.scene
         record(null,event.position,event.yaw,null,'scene')
       }
+      const itemPacket=packet?.length>=25&&packet[18]===3&&
+        [client.opcode('BaselinesMessage'),client.opcode('DeltasMessage')].includes(packet.readUInt32LE(2))
+      const itemId=itemPacket?String(packet.readBigInt64LE(6)):event?.id
+      const oldParent=objects.get(itemId)?.parent
       fields.raw(packet)
       if(event?.id===actor){
         if(event.type==='parent'&&pose)pose.parent=event.parent
@@ -354,19 +406,21 @@ export function ordinaryActions({peer,client,current,authorize,signal,catalog,it
           if(type==='details'&&Number.isInteger(event.fields.count))row.quantity=event.fields.count
         }
       }
-      if(packet?.length>=25&&packet[18]===3&&itemInfo&&
-          [client.opcode('BaselinesMessage'),client.opcode('DeltasMessage')].includes(packet.readUInt32LE(2))){
-        const id=String(packet.readBigInt64LE(6)),row=objects.get(id)
+      if(itemPacket&&itemInfo){
+        const id=itemId,row=objects.get(id)
         if(row&&itemInfo(id,row.template)?.tangible===true){
           const count=quantity(packet,client)
           if(Number.isInteger(count))row.quantity=count
         }
       }
+      extra.observe(packet,event)
+      if(itemPacket||['details','baselines','object','parent'].includes(event?.type))
+        inventoryChanges(itemId,oldParent)
       const changes=waypoints.receive(packet,event)
       const capacity=event?.type==='chat'&&event.kind==='system'&&
         event.text==='@base_player:too_many_waypoints'&&packet?.[6]===0&&
         packet.readUInt32LE(2)===client.opcode('ChatSystemMessage')?event.text:null
-      if(pending){guard();pending.observe(event,changes,capacity)}
+      if(pending){guard();pending.observe(event,changes,capacity,packet)}
       if(onWaypoint&&(changes||capacity)){
         guard()
         onWaypoint({changes,notice:capacity,actor})
@@ -420,7 +474,7 @@ export function ordinaryActions({peer,client,current,authorize,signal,catalog,it
       JSON.stringify(position())===JSON.stringify(original),'No matched rendered frame')
     return frame
   }
-  return Object.freeze({raw,close,readItem,transfer,readWaypoints,readWaypointProgress,
+  return Object.freeze({...extra.api,raw,close,readItem,transfer,readWaypoints,readWaypointProgress,
     createWaypoint:input=>waypoint('createWaypoint','0',input),
     deleteWaypoint:id=>waypoint('deleteWaypoint',id),equip:(item,slot)=>transfer(item,actor,slot),
     readCharacter,expertise,purchase,position,view,walk(point,speed){

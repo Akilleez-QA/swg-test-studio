@@ -1800,3 +1800,45 @@ independently.
 Offline check on Mac — compile the library with
 `tests/game_drag_mock.swift` using `swiftc` and run the resulting mock.
 It exercises only the planner and an in-memory sink.
+
+### Ordinary inventory, vendors and social actions
+
+Use the matching `load(library,{ordinaryWorld:true})` client with
+`ordinaryActions` or `worldActions` from `disposable/ordinary_actions.mjs`.
+Use one receiver and one shared command sequencer. Keep exclusive control
+of menu requests, quantity pages and vendor requests for that session.
+The existing current-session and action authorization checks apply.
+
+* Await `stackMenu(item)`. Pass its returned sequence to `stack(item,sequence)`
+  or `unstack(item,sequence)` only for a returned option. Studio checks
+  ownership, target lifetime, mapped type and label, enabled ancestry,
+  range flags and server notification. The menu counter stops at 255 to
+  avoid sequence reuse. Selection reports submission only.
+* For a real Unstack prompt, inspect `quantityOffer()`, then explicitly
+  call `splitQuantity(item,page,count)`. Only the subscribed input and
+  enabled OK response are used. Some variants split without an input page.
+  An unassociated page reports `associated:false` and is identified by the
+  exclusive outstanding request and exact stock prompt. Use `dismissStack()`
+  to discard local choices without sending anything.
+* Supply `onObservation(event)` at construction for inventory membership
+  and count changes, quantity prompts, owner status and plain system
+  string IDs including inventory refusals. Inventory before/after values
+  follow visible containment. Absence can mean lost visibility. Packed
+  prose and unknown quantities remain unresolved. `readStatus()` returns
+  observed bank, cash, group, inviter, performanceStart and performanceType.
+  Missing fields are null. System messages have no guaranteed causal link
+  to the most recent action.
+* Await `vendorInventory(vendor,filters)` for a loaded, authorized vendor.
+  The direct market request accepts list (selling, stockroom, offers or
+  myOffers), category, exact, template within category, all/any text,
+  min/max prices, includesFee and offset. Results include the matched
+  page of listing headers and the server's more flag. Empty results alone
+  do not establish access. No buy, sell or automatic pagination is involved.
+* Await `invite(id)`, `join(observedInviterId)`, `watch(id)` or `listen(id)`.
+  Use `perform(kind,selection)` with startDance, changeDance, startMusic,
+  changeMusic, startBand, changeBandMusic, startGroupDance or changeGroupDance
+  and the selected name. Flourishes use flourish or bandFlourish with
+  an integer from 1 through 9. Use stopDance, stopMusic, pauseMusic,
+  stopGroupDance, stopBand, stopListening or stopWatching without arguments.
+  These return correlated command results. Check actual owner status
+  independently for membership and performance effects.
