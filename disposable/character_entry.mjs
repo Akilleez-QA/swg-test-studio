@@ -10,6 +10,8 @@ export async function beginCharacter(mode, request, client, authorization) {
     : mode === 'modify' ? ['profile','role','expires','previous','transition'] : []
   if (!fields.length || Object.keys(request).some(k => !fields.includes(k)))
     throw new Error('Invalid character choice')
+  if (mode === 'modify' && authorization.useNewbieTutorial !== undefined)
+    throw new Error('Tutorial selection requires Create')
   if (mode === 'create' && request.roster !== authorization.roster)
     throw new Error('Roster scope mismatch')
   if (mode === 'create') return createOrdinary(request, client, authorization)

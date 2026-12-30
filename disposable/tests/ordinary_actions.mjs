@@ -515,3 +515,17 @@ test('current planet map requests full vectors and reads actual dynamic category
   api.raw(reply('example'))
   assert.deepEqual((await map).dynamic,[{id:'202',name:'shop',x:1,z:0,category:8,subcategory:4,flags:0}])
 })
+
+test('personal text is literal, owner scoped and excludes chat, broadcasts and prose',()=>{
+  const rows=[]
+  const {api,controller}=session({onPersonalText:e=>rows.push(e)})
+  const system=(flags,text,extra='')=>cat(header('ChatSystemMessage',4),Buffer.of(flags),wide(text),wide(extra))
+  for(const flags of [1,2,4])api.raw(system(flags,'Other'))
+  api.raw(system(0,'@other:key'))
+  api.raw(system(0,'Mixed','extra'))
+  api.raw(null,{type:'chat',kind:'room',text:'Other'})
+  api.raw(system(0,'Personal text'))
+  controller.abort()
+  api.raw(system(0,'Ended'))
+  assert.deepEqual(rows,[{actor,scene,text:'Personal text'}])
+})

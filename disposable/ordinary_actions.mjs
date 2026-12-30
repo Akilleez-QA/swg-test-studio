@@ -97,7 +97,7 @@ function quantity(packet,client){
   }
 }
 
-export function ordinaryActions({peer,client,current,authorize,signal,catalog,itemInfo,ground,readPose,renderer,onWaypoint,onObservation,assets,peers=[],onPeer}){
+export function ordinaryActions({peer,client,current,authorize,signal,catalog,itemInfo,ground,readPose,renderer,onWaypoint,onObservation,onPersonalText,assets,peers=[],onPeer}){
   const actor=peer.actor,fields=actorFields(actor,client),objects=new Map()
   need(valid(actor)&&typeof authorize==='function'&&signal,'Missing ordinary session')
   const waypoints=waypointList(actor,client)
@@ -507,6 +507,19 @@ export function ordinaryActions({peer,client,current,authorize,signal,catalog,it
       }
       observers.observe(event,scene,oldParent)
       extra.observe(packet,event)
+      // parseWorld drops delivery flags and out-of-band data. Only emit a
+      // fully framed PERSONAL literal from this actor's original receiver.
+      if(onPersonalText&&scene&&event?.type==='chat'&&event.kind==='system'&&
+         packet?.length>=15&&packet.readUInt16LE()===4&&packet[6]===0&&
+         packet.readUInt32LE(2)===client.opcode('ChatSystemMessage')&&
+         15+2*packet.readUInt32LE(7)===packet.length&&packet.readUInt32LE(packet.length-4)===0){
+        const text=packet.toString('utf16le',11,packet.length-4)
+        const s=current()
+        if(text&&text===event.text&&!text.trimStart().startsWith('@')&&text.isWellFormed()&&
+           !signal.aborted&&s?.actor===actor&&peer.actor===actor&&s.connected===true&&
+           s.current===true&&s.ordinary===true&&s.scene===scene)
+          onPersonalText(Object.freeze({actor,scene,text}))
+      }
       if(itemPacket||['details','baselines','object','parent'].includes(event?.type))
         inventoryChanges(itemId,oldParent)
       const changes=waypoints.receive(packet,event)

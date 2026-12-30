@@ -133,12 +133,12 @@ const catalog={species:{twilek:['male','female']},levels:[1,2],
   professions:{trader_structures:{roadmap:'trader_0b',starter:'crafting_artisan',skill:'class_structures_phase1_novice'}}}
 const custom={catalog,settings,current:g=>g.role==='first'&&g.username===username}
 const confirmation={actors:[name],body:'object/creature/player/twilek_female.iff'}
-function verify(out,roadmap,level){
+function verify(out,roadmap,level,scene='terrain/example.trn'){
   const reader=out.observation??observeOrdinary(out,{opcode,Reader,parseWorld})
   const player=Buffer.alloc(8,2)
   const baseline=(who,type,pack,data)=>msg('BaselinesMessage',who,Buffer.from(type),Buffer.of(pack),cat(u(data.length),data))
   for(const packet of [
-    msg('CmdStartScene',Buffer.of(0),id,str('terrain/example.trn'),Buffer.alloc(16)),
+    msg('CmdStartScene',Buffer.of(0),id,str(scene),Buffer.alloc(16)),
     msg('SceneCreateObjectByName',player,Buffer.alloc(28),str('object/player/shared_player.iff')),
     baseline(player,'YALP',3,cat(u(20,2),Buffer.alloc(46),str(roadmap),Buffer.alloc(38))),
     msg('SceneEndBaselines',player),
@@ -185,6 +185,12 @@ if(process.env.STUDIO_TEST_CATALOG)test('all matched source choices',async()=>{
       assert.equal(out.status,'created')
       for(const value of [body,choice.roadmap,choice.skill,choice.starter])assert.ok(sent[1].includes(str(value)))
       assert.equal(verify(out,choice.roadmap,1).verified,true)
+      const tutorial=await run({custom:{...custom,catalog:options,settings:{species,sex,profession,useNewbieTutorial:true},
+        availableScenes:['tutorial'],useNewbieTutorial:true},confirmation:{body,actors:[name]}})
+      const expected=Buffer.from(sent[1])
+      expected[expected.length-str(choice.skill).length-str(choice.roadmap).length-1]=1
+      assert.deepEqual(tutorial.sent[1],expected)
+      assert.equal(verify(tutorial.out,choice.roadmap,1,'terrain/tutorial.trn').verified,true)
       count++
     }
   assert.ok(count>0)
@@ -328,4 +334,25 @@ test('reserved empty account consumes a single confirmed ordinary handoff', asyn
     reservation:{...reservation,attempt:'c'.repeat(32)}}})
   assert.equal(occupied.out.reason,'account-not-empty')
   assert.equal(occupied.sent.length,0)
+})
+
+test('tutorial requires an explicit matched Create and confirmed starting scene',async()=>{
+  const scope={...custom,settings:{...settings,useNewbieTutorial:true},
+    current:g=>g.useNewbieTutorial===true,useNewbieTutorial:true,availableScenes:['tutorial']}
+  for(const changes of [{useNewbieTutorial:undefined},{settings},{availableScenes:[]},
+    {settings:{...settings,useNewbieTutorial:1}},{current:()=>false}]){
+    const result=await run({custom:{...scope,...changes},confirmation})
+    assert.equal(result.out.status,'blocked')
+    assert.equal(result.sent.length,0)
+  }
+  const permission=permitted([1,1,0,0,0])
+  assert.equal((await run({permission,custom,confirmation})).out.status,'blocked')
+  const {out}=await run({permission,custom:scope,confirmation})
+  const binding=takeEnrollment(out,scope.current)
+  assert.equal(binding.useNewbieTutorial,true)
+  const world=bindWorld(binding,snapshot(confirmation),{opcode,Reader,parseWorld,LoginSnapshot},scope.current)
+  const observed=verify(world,'trader_0b',1)
+  assert.equal(observed.scene,'terrain/example.trn')
+  assert.equal(observed.status,'mismatch')
+  assert.equal(verify(out,'trader_0b',1,'terrain/tutorial.trn').verified,true)
 })

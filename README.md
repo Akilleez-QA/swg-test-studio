@@ -1962,3 +1962,25 @@ The stock reply identifies the planet only. Inspect static, dynamic and
 persist rows by object ID for numeric category and subcategory, flags,
 display name and map coordinates. The game filters visibility and may
 update asynchronously. An absent row does not prove deregistration.
+
+### Optional tutorial start and personal text
+
+For an explicit Create, set `request.settings.useNewbieTutorial` and the
+independent `authorization.useNewbieTutorial` to true. The host must confirm
+tutorial availability on the selected galaxy, include `'tutorial'` in
+`authorization.availableScenes` and check the selection in `current`.
+Omit both options for the existing regular start. Only the regular start
+requires permission to skip the tutorial. All ordinary account, roster and
+character checks still apply. Modify has no tutorial choice.
+
+The creation receipt and private handoff carry the explicit selection.
+Read `observation.read().scene` from the initial bound World after the owner
+baselines arrive. A tutorial request verifies only with a matching actual
+tutorial scene and the usual character checks. A server can ignore the
+request. A mismatch retains the observed scene and does not retry creation.
+
+Pass `onPersonalText({actor, scene, text})` to `ordinaryActions` or
+`worldActions` to receive plain personal ChatSystemMessage text in memory
+during the current ordinary session. This excludes player chat, broadcasts,
+out-of-band prose and string IDs. The existing system observation handles
+string IDs. Studio does not log the text.

@@ -144,14 +144,14 @@ function starter(ticket) {
 }
 
 // ClientCentralMessages.cpp (d0cd99e) uses registration order, not the
-// constructor argument order. All are regular, non-tutorial starters.
+// constructor argument order. Legacy starters keep the tutorial flag off.
 function request(ticket,name,opcode,choice) {
   const [template,profession,skill]=choice ? [choice.roadmap,choice.starter,choice.skill] : starter(ticket)
   need(template===ticket.profession && /^[A-Z][a-z]{9}$/.test(name))
   const scale=Buffer.alloc(4);scale.writeFloatLE(1)
   return Buffer.concat([le(14,2),le(opcode('ClientCreateCharacter')),text(''),wide(name),
     text(choice?.body??human),text('mos_eisley'),text(''),text(''),text(profession),Buffer.of(0),
-    scale,wide(''),Buffer.of(0),text(template??'commando_1a'),text(skill)])
+    scale,wide(''),Buffer.of(choice?.useNewbieTutorial===true?1:0),text(template??'commando_1a'),text(skill)])
 }
 
 const blocked=reason=>({status:'blocked',reason})
@@ -174,13 +174,17 @@ function rosterKey(rows,galaxy){
   }).sort())
 }
 
-export async function createOrdinary(input, client, {catalog,current,signal,roster}={}) {
+export async function createOrdinary(input, client, {catalog,current,signal,roster,useNewbieTutorial,availableScenes}={}) {
   let choice,grant
   try {
     need(input.roster===roster&&(roster===undefined||roster==='append'))
     const {username,name,expires,role,settings}=input
     if(Object.hasOwn(settings,'level'))return blocked('level-setting-unavailable')
-    need(Object.keys(settings).every(k=>['profession','species','sex','expectedLevel'].includes(k)))
+    need(Object.keys(settings).every(k=>['profession','species','sex','expectedLevel','useNewbieTutorial'].includes(k)))
+    const tutorial=settings.useNewbieTutorial
+    need(tutorial===undefined||(Object.hasOwn(settings,'useNewbieTutorial')&&typeof tutorial==='boolean'))
+    need(tutorial===useNewbieTutorial)
+    if(tutorial)need(Array.isArray(availableScenes)&&availableScenes.includes('tutorial'))
     const {species,sex,profession,expectedLevel}=settings
     const key=x=>typeof x==='string'&&/^[a-z][a-z0-9_]{0,47}$/.test(x)
     const path=profession==='jedi'?'force_sensitive':profession
@@ -190,12 +194,13 @@ export async function createOrdinary(input, client, {catalog,current,signal,rost
     need(expectedLevel===undefined||(Number.isInteger(expectedLevel)&&catalog.levels.includes(expectedLevel)))
     const {roadmap,starter,skill}=catalog.professions[path]
     need([roadmap,starter,skill].every(key))
-    choice=Object.freeze({body:'object/creature/player/'+species+'_'+sex+'.iff',roadmap,starter,skill})
+    choice=Object.freeze({body:'object/creature/player/'+species+'_'+sex+'.iff',roadmap,starter,skill,
+      ...(tutorial===undefined?{}:{useNewbieTutorial:tutorial})})
     grant=Object.freeze({username,name,role,expires,species,sex,profession,expectedLevel,...choice})
   }catch{return blocked('unsupported')}
   const {username,name,expires}=grant
   const authorized=()=>{
-    try{return !signal?.aborted && current(grant)===true}catch{return false}
+    try{return !signal?.aborted && (!useNewbieTutorial||availableScenes.includes('tutorial')) && current(grant)===true}catch{return false}
   }
   const append=roster==='append'
   if(append)grant=Object.freeze({...grant,roster})
@@ -213,10 +218,14 @@ export async function createOrdinary(input, client, {catalog,current,signal,rost
   if(outcome.status!=='created')return outcome
   const receipt=Object.freeze({status:'created',characterId:outcome.characterId,created_ms:outcome.created_ms,
     species:grant.species,sex:grant.sex,rosterConfirmed:true,requestedRoadmap:choice.roadmap,
-    expectedLevel:grant.expectedLevel,verified:false})
+    ...tutorialSelection(grant),expectedLevel:grant.expectedLevel,verified:false})
   receipts.add(receipt)
   handoffs.set(receipt,{grant,authorized,current,prior:outcome.prior,station:outcome.station,galaxy:outcome.galaxy})
   return receipt
+}
+
+function tutorialSelection(scope){
+  return scope.useNewbieTutorial===undefined?{}:{useNewbieTutorial:scope.useNewbieTutorial}
 }
 
 const receipts=new WeakSet(),handoffs=new WeakMap(),appended=new WeakMap()
@@ -229,7 +238,7 @@ export function takeEnrollment(receipt, current) {
   handoffs.delete(receipt)
   const {username,name,role,expires,body,roadmap}=row.grant
   const binding=Object.freeze({username,name,role,expires,body,roadmap,station:row.station,galaxy:row.galaxy,
-    characterId:receipt.characterId,created_ms:receipt.created_ms})
+    ...tutorialSelection(row.grant),characterId:receipt.characterId,created_ms:receipt.created_ms})
   if(row.prior!==undefined)appended.set(binding,row.prior)
   return binding
 }
@@ -249,7 +258,7 @@ export function bindWorld(binding,snapshot,client,current,{registered=false,expe
       registered||roster.characters.length===1)&&
     actor.id===characterId&&actor.name===name&&actor.type==='Normal'&&actor.galaxyId===galaxy&&
     [client.opcode(body),client.opcode(body.replace('/player/', '/player/shared_'))].includes(actor.template))
-  const receipt=Object.freeze({characterId,requestedRoadmap:expectedRoadmap??roadmap,expectedLevel,rosterConfirmed:true})
+  const receipt=Object.freeze({...tutorialSelection(binding),characterId,requestedRoadmap:expectedRoadmap??roadmap,expectedLevel,rosterConfirmed:true})
   receipts.add(receipt)
   const observation=observeOrdinary(receipt,client)
   const handoff=snapshot.handoff({id:characterId,galaxyId:galaxy},roster.gamePort)
@@ -350,7 +359,7 @@ export function observeOrdinary(receipt,{Reader,opcode,parseWorld}) {
     const e=parseWorld(packet,{id:actor})
     if(e?.type==='scene'){
       need(!scene)
-      scene=true
+      scene=e.scene
     }
     if(e?.type==='logout')need(false)
     if(!scene)return
@@ -398,10 +407,11 @@ export function observeOrdinary(receipt,{Reader,opcode,parseWorld}) {
     if(result)return result
     const p=players.get(owner)
     if(!ready||!level||!p?.ready||!p.roadmap)return {status:'pending',verified:false}
-    const verified=(receipt.requestedRoadmap===undefined||p.roadmap===receipt.requestedRoadmap)&&
+    const verified=(!receipt.useNewbieTutorial||scene==='terrain/tutorial.trn'||scene==='tutorial')&&
+      (receipt.requestedRoadmap===undefined||p.roadmap===receipt.requestedRoadmap)&&
       (receipt.expectedLevel===undefined||receipt.expectedLevel===level)
     return result=Object.freeze({...receipt,status:verified?'verified':'mismatch',verified,
-      level,roadmap:p.roadmap})
+      scene,level,roadmap:p.roadmap})
   }
   // Keep the original login receipt immutable while following owner deltas.
   function current(){
@@ -495,7 +505,7 @@ async function submit({username,name,ticket},{exchange,GamePeer,authenticate,opc
               if(op===opcode('ClientPermissionsMessage')){
                 need(!started&&count===6&&packetIn.length===11)
                 const [allowed,regular,jedi,skip,admin]=r.take(5)
-                if(allowed!==1||regular!==1||jedi>1||skip!==1||admin!==0)
+                if(allowed!==1||regular!==1||jedi>1||skip>1||(!choice?.useNewbieTutorial&&skip!==1)||admin!==0)
                   return end(blocked('permission'))
                 if(!current())return cancel()
                 started=true
