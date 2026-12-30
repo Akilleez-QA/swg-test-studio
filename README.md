@@ -1739,8 +1739,9 @@ character's input exclusive while a request is pending.
   `sceneCrc`, `appearance` CRC, `color` and `active`. An empty array is a
   measured empty list. Lost continuity or ownership invalidates the list.
 - `await actions.createWaypoint({position:[x,y,z],name})` requests one
-  normal waypoint on the current scene. Supply a nonempty name and
-  coordinates. The ordinary game enforces capacity.
+  normal waypoint on the current scene. Supply coordinates and a nonempty
+  name of at most 250 UTF-16 units. Longer names would be truncated by
+  the server and are rejected before submission. The ordinary game enforces capacity.
 - `await actions.deleteWaypoint(id)` accepts one exact ID from that map.
   It rejects scene objects, unknown IDs and missing or stale lists.
 - The existing synchronous `authorize` receives kind `createWaypoint` or
@@ -1748,6 +1749,14 @@ character's input exclusive while a request is pending.
   name and coordinates or ID. Optional `onWaypoint({actor,changes,notice})`
   reports add, set and erase rows in wire order and the personal capacity
   notice independently. An erase carries the removed row.
+
+While awaiting a waypoint action, `actions.readWaypointProgress()` gives
+a detached snapshot of kind, sequence, map revision and correlated queue
+reply (null until observed). For creation, `added` lists surviving new IDs
+with independent `nameMatches`, `sceneMatches` and `positionMatches` flags.
+For deletion, `present` reports whether the selected ID remains. Without a
+pending waypoint action it returns null on the active session. This local
+read sends nothing and cannot establish packet delivery.
 
 Results include `status`, `sequence`, `reply` when available and an `after`
 snapshot. An observed change requires both a zero queue result and a new

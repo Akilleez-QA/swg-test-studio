@@ -123,14 +123,14 @@ export function ordinaryActions({peer,client,current,authorize,signal,catalog,it
     pending=null
     prior.resolve(value)
   }
-  function send(request,packet,observe,recheck){
+  function send(request,packet,observe,recheck,progress){
     need(!pending,'Another action is pending')
     guard()
     need(authorize(Object.freeze(request))===true,'Action not authorized')
     guard()
     recheck?.()
     return new Promise((resolve,reject)=>{
-      pending={resolve,reject,observe,request}
+      pending={resolve,reject,observe,request,progress}
       try{
         const result=peer.send(packet)
         need(result===undefined||result===true,'Send denied')
@@ -141,22 +141,27 @@ export function ordinaryActions({peer,client,current,authorize,signal,catalog,it
     guard()
     return waypoints.read()
   }
+  function readWaypointProgress(){
+    guard()
+    return pending?.progress?.()??null
+  }
   function waypoint(kind,id,input){
     const before=readWaypoints(),create=kind==='createWaypoint'
     need(before&&!pending,'Waypoints unavailable or busy')
     const request={kind,actor,player:before.player,revision:before.revision,scene}
-    let params='',matches
+    let params='',matches,sceneCrc
     if(create){
       const {position,name}=input
       const planet=/^terrain\/([a-z0-9_]+)\.trn$/.exec(scene)?.[1]
       need(planet&&xyz(position)&&position.every(v=>Math.abs(v)<=100000)&&
-        typeof name==='string'&&name.trim()===name&&name.length>0&&name.length<=255&&
+        typeof name==='string'&&name.trim()===name&&name.length>0&&name.length<=250&&
         name.isWellFormed()&&!/[\x00-\x1f\x7f]/.test(name),'Invalid waypoint')
       const coords=position.map(n=>n.toFixed(6))
       params=[planet,...coords,name].join(' ')
       request.position=Object.freeze(coords.map(n=>Math.fround(Number(n))))
       request.name=name
-      matches=row=>row.name===name&&row.sceneCrc===client.opcode(planet)&&
+      sceneCrc=client.opcode(planet)
+      matches=row=>row.name===name&&row.sceneCrc===sceneCrc&&
         row.position.every((v,i)=>v===request.position[i])
     }else{
       need(valid(id)&&id!==actor&&!objects.has(id)&&before.rows.some(w=>w.id===id),'Not an owned waypoint')
@@ -166,6 +171,15 @@ export function ordinaryActions({peer,client,current,authorize,signal,catalog,it
     const packet=commandPacket(actor,seq,id,params,create?'requestwaypointatposition':'serverdestroyobject',client.opcode)
     let reply
     const added=new Set()
+    function progress(){
+      const after=readWaypoints()
+      const state={kind,sequence:seq,reply:reply?{...reply}:null,revision:after.revision}
+      if(!create)return {...state,present:after.rows.some(row=>row.id===id)}
+      return {...state,added:after.rows.filter(row=>added.has(row.id)).map(row=>({
+        id:row.id,nameMatches:row.name===request.name,sceneMatches:row.sceneCrc===sceneCrc,
+        positionMatches:row.position.every((v,i)=>v===request.position[i])
+      }))}
+    }
     return send(request,packet,(event,changes,capacity)=>{
       const after=readWaypoints()
       need(after&&after.player===before.player,'Lost waypoint ownership')
@@ -187,7 +201,7 @@ export function ordinaryActions({peer,client,current,authorize,signal,catalog,it
         if(found.length)complete({status:found.length===1?'observed':'ambiguous',sequence:seq,
           id:found.length===1?found[0].id:null,reply,after})
       }else if(!after.rows.some(w=>w.id===id))complete({status:'observed',sequence:seq,id,reply,after})
-    },()=>need(readWaypoints()?.revision===before.revision&&(create||!objects.has(id)),'Waypoint changed'))
+    },()=>need(readWaypoints()?.revision===before.revision&&(create||!objects.has(id)),'Waypoint changed'),progress)
   }
   function readItem(id){
     guard()
@@ -406,7 +420,7 @@ export function ordinaryActions({peer,client,current,authorize,signal,catalog,it
       JSON.stringify(position())===JSON.stringify(original),'No matched rendered frame')
     return frame
   }
-  return Object.freeze({raw,close,readItem,transfer,readWaypoints,
+  return Object.freeze({raw,close,readItem,transfer,readWaypoints,readWaypointProgress,
     createWaypoint:input=>waypoint('createWaypoint','0',input),
     deleteWaypoint:id=>waypoint('deleteWaypoint',id),equip:(item,slot)=>transfer(item,actor,slot),
     readCharacter,expertise,purchase,position,view,walk(point,speed){
