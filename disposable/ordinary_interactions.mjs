@@ -171,8 +171,14 @@ export function interactions({actor,client,assets,itemInfo,noTradeTable,staticId
       entry?.type===69&&entry.notify&&entry.enabled&&!entry.parent)
     if(old.buy)check(old.buy.q===q&&index===1&&entry.label===old.buy.label)
     const {prefix,tokens,credits,creditSuffix}=structuredClone(price)
-    check(typeof prefix==='string'&&!/\[\d+\]/.test(prefix)&&Array.isArray(tokens)&&tokens.length>0&&
+    check(typeof prefix==='string'&&!/\[\d+\]/.test(prefix)&&Array.isArray(tokens)&&
       Number.isSafeInteger(credits)&&credits>=0&&(!credits||typeof creditSuffix==='string'&&creditSuffix&&!/^[0-9]|[\r\n]/.test(creditSuffix)))
+    if(!tokens.length){
+      // The host supplies the original, untrimmed localized price fragments.
+      check(old.buy&&credits>0&&credits<=2147483647&&prefix&&prefix.isWellFormed()&&
+        creditSuffix.isWellFormed()&&creditSuffix.trim()&&!/[0-9]/.test(prefix+creditSuffix)&&
+        !/[+-]\s*$/.test(prefix)&&!(prefix+creditSuffix).includes('\0'))
+    }
     let cost=prefix
     const keys=new Set(),labels=new Set()
     for(const {key,label,count} of tokens){
@@ -190,7 +196,7 @@ export function interactions({actor,client,assets,itemInfo,noTradeTable,staticId
     }
     current()
     return submit(structuredClone({kind:'confirmTokenPurchase',actor,item,sequence:n,entry,
-      offer:q.offer,tokens,credits,wallet:readStatus()}),selectPacket(item,entry.type),()=>{
+      offer:q.offer,tokens,credits,...(tokens.length?{}:{prefix,creditSuffix}),wallet:readStatus()}),selectPacket(item,entry.type),()=>{
         current()
         menu=quote=null
       })

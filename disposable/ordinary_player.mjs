@@ -124,6 +124,8 @@ export function updatePlayer(p,packet,Reader,delta){
       else shared(r,f,s)
     }
     need(r.pos===r.packet.length)
+    // PLAY6 scalar updates carry no server revision counter.
+    if(v===6)s.observedRevision=(p[v]?.observedRevision??0)+1
     p[v]=s
   }catch{p[v]=null}
 }

@@ -111,13 +111,17 @@ function quantity(packet,client){
   }
 }
 
-export function ordinaryActions({peer,client,current,authorize,signal,catalog,itemInfo,noTradeTable,ground,readPose,renderer,onWaypoint,onImpact,onObservation,onCommandTimer,onMail,onPersonalText,onDelivery,onGameEvent,onPrompt,assets,peers=[],onPeer,tangibleTemplates=[],creatureTemplates=[],onCreature,onGrants,onDefenseSample,collectionSlots=[]}){
+export function ordinaryActions({peer,client,current,authorize,signal,catalog,itemInfo,noTradeTable,ground,readPose,renderer,onWaypoint,onImpact,onObservation,onCommandTimer,onMail,onPersonalText,onDelivery,onGameEvent,onPrompt,assets,peers=[],onPeer,tangibleTemplates=[],sceneTemplates=[],creatureTemplates=[],onCreature,onGrants,onDefenseSample,collectionSlots=[]}){
   const actor=peer.actor,fields=actorFields(actor,client),objects=new Map()
   need(valid(actor)&&typeof authorize==='function'&&signal,'Missing ordinary session')
   const tangible=new Set(tangibleTemplates)
   need(Array.isArray(tangibleTemplates)&&tangible.size===tangibleTemplates.length&&tangible.size<=256&&
     tangibleTemplates.every(x=>typeof x==='string'&&/^object\/tangible\/[a-z0-9_/-]+\.iff$/.test(x)),
     'Invalid tangible templates')
+  const selectedPaths=new Set(sceneTemplates)
+  need(Array.isArray(sceneTemplates)&&selectedPaths.size===sceneTemplates.length&&selectedPaths.size<=256&&
+    sceneTemplates.every(x=>typeof x==='string'&&/^object\/(weapon|ship)\/(?:[a-z0-9_-]+\/)*shared_[a-z0-9_-]+\.iff$/.test(x)),
+    'Invalid weapon or ship templates')
   const watched=new Set(creatureTemplates),visible=new Map(),commands={}
   need(Array.isArray(creatureTemplates)&&watched.size===creatureTemplates.length&&watched.size<=256&&
     creatureTemplates.every(x=>typeof x==='string'&&/^object\/(mobile|creature)\/[a-z0-9_/-]+\.iff$/.test(x)&&
@@ -147,7 +151,7 @@ export function ordinaryActions({peer,client,current,authorize,signal,catalog,it
   need(Array.isArray(collectionSlots)&&collectionSlots.length<=1024,'Invalid collection list')
   const slots=collectionSlots.map(({slotIdIndex,beginSlotId,endSlotId,counterTypeSlot})=>
     ({slotIdIndex,beginSlotId,endSlotId,counterTypeSlot}))
-  let priorProgress,progressSource=null
+  let priorProgress,progressSource=null,rankSource=null
   function progress(){
     const stats=waypoints.facts()
     if(!stats?.gcw)return null
@@ -502,6 +506,30 @@ export function ordinaryActions({peer,client,current,authorize,signal,catalog,it
     return structuredClone({actor,scene,id,lifetime,template:pathFor(row)??row.template,
       parent,cell,pose,range,location})
   }
+  function sceneObject(row,state){
+    const place=places.get(row)
+    if(!place?.selectedPath)return
+    onGameEvent({kind:'sceneObject',state,recipient:actor,scene:guard().scene,order:pages.order(),
+      subject:row.id,lifetime:place.lifetime,template:place.selectedPath})
+  }
+  function observeSceneObject(packet,event,prior){
+    if(!onGameEvent||!scene||!selectedPaths.size||!valid(event?.id)||event.id===actor)return
+    const row=objects.get(event.id),place=places.get(row)
+    if(event.type==='object'){
+      if(prior)sceneObject(prior,'lost')
+      if(!place||!packet||packet.length<6||
+        ![client.opcode('SceneCreateObjectByName'),client.opcode('SceneCreateObjectByCrc')].includes(packet.readUInt32LE(2)))return
+      const path=pathFor(row)
+      if(!selectedPaths.has(path))return
+      place.selectedPath=path
+      sceneObject(row,'created')
+    }
+    if(!place?.selectedPath||!row.ready)return
+    if(place.wasVisible!==place.visible){
+      place.wasVisible=place.visible
+      sceneObject(row,place.visible?'visible':'hidden')
+    }
+  }
   function tangibleLife(id){
     const row=objects.get(id)
     if(!row||!tangible.size||!tangible.has(pathFor(row)))return null
@@ -757,7 +785,7 @@ export function ordinaryActions({peer,client,current,authorize,signal,catalog,it
       const itemPacket=packet?.length>=25&&packet[18]===3&&
         [client.opcode('BaselinesMessage'),client.opcode('DeltasMessage')].includes(packet.readUInt32LE(2))
       const itemId=itemPacket?String(packet.readBigInt64LE(6)):event?.id
-      const oldParent=objects.get(itemId)?.parent
+      const oldParent=objects.get(itemId)?.parent,priorObject=objects.get(event?.id)
       attributes.clock(packet,event)
       grants(packet)
       if(event?.id===actor){
@@ -802,6 +830,7 @@ export function ordinaryActions({peer,client,current,authorize,signal,catalog,it
         }
       }
       locate(event)
+      observeSceneObject(packet,event,priorObject)
       if(scene&&onGameEvent&&event?.type==='object'&&event.present&&event.id!==actor&&
         packet?.length>=6&&[client.opcode('SceneCreateObjectByName'),client.opcode('SceneCreateObjectByCrc')].includes(packet.readUInt32LE(2))){
         const lifetime=tangibleLife(event.id)
@@ -851,6 +880,11 @@ export function ordinaryActions({peer,client,current,authorize,signal,catalog,it
       if(itemPacket||['details','baselines','object','parent'].includes(event?.type))
         inventoryChanges(itemId,oldParent)
       const changes=waypoints.receive(packet,event)
+      if(onObservation&&rankSource!==waypoints.rankSource()){
+        const before=rankSource
+        rankSource=waypoints.rankSource()
+        onObservation({kind:'gcwRank',actor,order:pages.order(),before:structuredClone(before),after:structuredClone(rankSource)})
+      }
       if(onObservation&&progressSource!==waypoints.progressSource()){
         progressSource=waypoints.progressSource()
         const after=progress()

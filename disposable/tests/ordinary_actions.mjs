@@ -1289,10 +1289,11 @@ test('token quote binds the vendor chain, observed denomination text, credits an
   event({type:'baselines',id:'302'})
   seen(event,'303','302')
   await assert.rejects(api.requestTokenQuote('303','401'))
-  const cost='Cost\n[2] Coin\n3 credits'
-  const answer=cat(header('AttributeListMessage',5),net(303),str('example'),
-    u(1),str('@set_bonus:vendor_cost'),wide(cost),u(2))
-  for(const n of [1,2]){
+  let cost='Cost\n[2] Coin\n3 credits'
+  for(const n of [1,2,3]){
+    if(n===3)cost='Cost:\n12 credits.'
+    const answer=cat(header('AttributeListMessage',5),net(303),str('example'),
+      u(1),str('@set_bonus:vendor_cost'),wide(cost),u(n))
     const q=api.requestTokenQuote('303','301')
     api.raw(answer)
     api.raw(cat(header('ObjControllerMessage',5),u(11),u(279),net(actor),u(0),u(n),u(0),u(0),u(0)))
@@ -1302,6 +1303,17 @@ test('token quote binds the vendor chain, observed denomination text, credits an
       Buffer.of(2,0,7,0,1),wide(''),Buffer.of(n)))
     event({type:'menu',id:'303',sequence:n,entries:[{item:1,parent:0,flags:3,type:69,label}]})
     await menu
+    if(n===3){
+      const price={prefix:'Cost:\n',tokens:[],credits:12,creditSuffix:' credits.'}
+      const confirm=patch=>api.confirmTokenPurchase('303',n,1,{...price,...patch})
+      for(const patch of [{prefix:'Cost\n'},{credits:0},{credits:11},{creditSuffix:' credits'},
+          {prefix:'Cost:\n1',credits:2},{creditSuffix:'2 credits.',credits:1}])
+        assert.throws(()=>confirm(patch))
+      confirm({})
+      assert.equal(sent.at(-1).readUInt16LE(14),69)
+      assert.throws(()=>confirm({}))
+      continue
+    }
     const price={prefix:'Cost\n',tokens:[{key:'coin',label:'Coin',count:2}],credits:3,creditSuffix:' credits'}
     assert.throws(()=>api.confirmTokenPurchase('303',n,1,{...price,credits:0}))
     if(n===1)api.raw(answer)
@@ -2113,4 +2125,44 @@ test('NPC dialogue retains received text, choice order and exact message referen
   send(223,wide('reused'))
   assert.equal(rows.length,3)
   assert.equal(sent.length,0)
+})
+
+test('exact weapon and ship templates preserve full IDs, visibility and loss independently',()=>{
+  const weapon='object/weapon/ranged/shared_example.iff',ship='object/ship/shared_example.iff'
+  const log=[],{api,sent}=session({sceneTemplates:[weapon,ship],assets:{template:n=>n===opcode(ship)?ship:null},
+    onGameEvent:e=>{if(e.kind==='sceneObject')log.push(e)}})
+  const id=cat(u(213),u(7))
+  const create=()=>api.raw(cat(header('SceneCreateObjectByName',5),id,Buffer.alloc(28),str(weapon),Buffer.of(0)))
+  create()
+  api.raw(cat(header('SceneEndBaselines',2),id))
+  for(const v of [0,1]){
+    const delta=pack(3,cat(u(1,2),u(12,2),Buffer.of(v)),true,'213','ONAT')
+    id.copy(delta,6)
+    api.raw(delta)
+  }
+  api.raw(cat(header('SceneDestroyObject',3),id,Buffer.of(0)))
+  create()
+  api.raw(cat(header('SceneCreateObjectByCrc',5),net(215),Buffer.alloc(28),u(opcode(ship)),Buffer.of(0)))
+  api.raw(cat(header('SceneCreateObjectByName',5),net(216),Buffer.alloc(28),str('object/ship/shared_other.iff'),Buffer.of(0)))
+  assert.deepEqual(log.map(e=>e.state),['created','visible','hidden','visible','lost','created','created'])
+  assert.ok(log.slice(0,5).every(e=>e.lifetime===log[0].lifetime&&e.template===weapon&&e.subject===String(id.readBigInt64LE())))
+  assert.notEqual(log[5].lifetime,log[0].lifetime)
+  assert.equal(log[6].template,ship)
+  assert.equal(sent.length,0)
+})
+
+test('owner PLAY6 rank observations are independent of PLAY3 and retain explicit zero',()=>{
+  const log=[],{api,event}=session({onObservation:e=>{if(e.kind==='gcwRank')log.push(e)}})
+  event({type:'object',present:true,id:'111',template:'object/player/shared_player.iff'})
+  event({type:'parent',id:'111',parent:actor})
+  event({type:'baselines',id:'111'})
+  event({type:'baselines',id:actor})
+  assert.equal(api.readPlayer().rank,null)
+  api.raw(pack(6,cat(u(17,2),u(0),str(''),u(0),str(''),Buffer.of(0),u(4),Buffer.alloc(12),u(44),
+    str(''),Buffer.of(0),Buffer.alloc(8+8),str(''),Buffer.alloc(8),str('')),false,'111','YALP'))
+  for(const id of ['112','111'])api.raw(pack(6,cat(u(1,2),u(3,2),u(0)),true,id,'YALP'))
+  assert.deepEqual(log.map(x=>[x.before?.rank,x.after.rank,x.after.observedRevision]),[[undefined,4,1],[4,0,2]])
+  assert.ok(log[1].order>log[0].order)
+  assert.equal(api.readProgress(),null)
+  assert.equal(api.readPlayer().rank.rank,0)
 })

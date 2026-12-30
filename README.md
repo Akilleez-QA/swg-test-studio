@@ -2821,3 +2821,25 @@ and an explicit zero-based row. Studio requests separate authorization
 for the matching OK response. Submission retires that page and allows
 a fresh menu request. A real inbound close also retires the interaction.
 Neither event establishes a change to any permission.
+
+### Additional ordinary receiver observations
+
+* Set `sceneTemplates` to exact shared .iff paths under object/weapon/
+  or object/ship/. Supply matching assets.template for CRC resolution.
+  onGameEvent kind `sceneObject` reports subject (full decimal ID),
+  lifetime, template, order and state. Creation, receiver visibility
+  after baselines, hidden state and loss are separate events. Visibility
+  means observable by readObject. It says nothing about rendering,
+  acquisition, ship short IDs, role or kill credit.
+* onObservation kind `gcwRank` carries ordered before and after PLAY6
+  snapshots independently of PLAY3. readPlayer().rank exposes the same
+  data. Null means unavailable. An explicit rank of zero is preserved.
+  observedRevision counts decoded PLAY6 updates locally, including the
+  baseline. No wire revision or evidence of calculation is implied.
+* For a credit-only NPC purchase, use requestTokenQuote followed by
+  requestTokenMenu and confirmTokenPurchase with tokens set to [],
+  positive integer credits and independently verified original localized
+  prefix and creditSuffix. Retain punctuation and whitespace. The host
+  must validate both fragments during authorization. Ambiguous prices
+  with additional digits are rejected. A submitted Buy spends the quote.
+  Observe wallet changes, shortage messages and item delivery separately.

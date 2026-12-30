@@ -132,9 +132,13 @@ export function waypointList(actor,{Reader,opcode}){
     const test=b=>id<b.size?!!(b.data[id>>>3]&(1<<(id&7))):false
     return {actor,player:owner,id,active:test(p.bits5),completed:test(p.bits4),currentQuest:p.currentQuest}
   }
+  function rankSource(){
+    const p=players.get(owner)
+    return invalid||!actorReady||!p?.ready?null:p[6]??null
+  }
   function progressSource(){
     const p=players.get(owner)
     return invalid||!actorReady||!p?.ready?null:p[3]??null
   }
-  return {read,receive,query,facts,flags,progressSource}
+  return {read,receive,query,facts,flags,progressSource,rankSource}
 }
