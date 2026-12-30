@@ -1,3 +1,4 @@
+import {sellerActions} from './ordinary_seller.mjs'
 import {sampling,resourceFields} from './ordinary_sampling.mjs'
 import {selections} from './ordinary_selection.mjs'
 // One authorized ordinary World. No timer can turn a queued command into evidence.
@@ -162,6 +163,7 @@ export function ordinaryActions({peer,client,current,authorize,signal,catalog,it
   const pages=ordinaryPages({actor,client,guard,submit,onPrompt,onDelivery,onGameEvent,visiblePeer:id=>peers.includes(id)&&observers.readPeer(id)})
   const extra=interactions({actor,client,guard,sequence,objects,readItem,owned,send,
     submit,complete,commandPacket,valid,onObservation,onCommandTimer,readObject,readQuest,pages})
+  const seller=sellerActions({actor,guard,authorize,idle:()=>!pending,pages,readObject,readStatus:extra.api.readStatus})
   const survey=sampling({actor,client,guard,send,sequence,commandPacket,complete,owned,readObject,onObservation})
   const selected=selections({actor,client,guard,submit,readObject,readQuest,onObservation})
   const inventoryRows=new Map(),children=new Map()
@@ -635,7 +637,7 @@ export function ordinaryActions({peer,client,current,authorize,signal,catalog,it
       JSON.stringify(position())===JSON.stringify(original),'No matched rendered frame')
     return frame
   }
-  return Object.freeze({...extra.api,...survey.api,...selected.api,...pages.api,readObject,readQuest,readExperience,
+  return Object.freeze({...extra.api,...seller,...survey.api,...selected.api,...pages.api,readObject,readQuest,readExperience,
     readPlayer(){guard();return waypoints.facts()},
     readCollection(slot){guard();need(slot,'Missing slot');return waypoints.facts(slot)},
     requestItemAttributes:attributes.requestItemAttributes,

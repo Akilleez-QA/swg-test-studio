@@ -2220,3 +2220,29 @@ and Mind at replicated revisions. Missing entries are null. Regeneration
 and costs can share one update. Read `resourceQuantity` and `resourceType`
 on observed RCNO inventory rows separately from ordinary stack quantity.
 These changes do not carry a source command ID.
+
+### Stock Storyteller seller quantity
+
+Include `ordinary_seller.mjs`. Use a single assigned World and exclusive
+session. Supply current().session and the original World instance. The host
+must independently bind the seller lifetime, active session, matching server
+item table, localized strings, current row and price in authorize for both
+calls. The server retains the selection privately and reads price again.
+A page association alone cannot prove who owns the script.
+
+1. With the current list window and readPrompts page, call
+   `chooseSellerRow(world,window,{seller,lifetime,page,order,row,reference,unitPrice,maxCharges,title,promptPrefix})`.
+   Use the zero-based row, static item reference, matched localized title
+   and exact localized token_how_many_charges prefix. Only per-unit offers
+   with multiple charges qualify. Keep the returned listing object.
+2. On the actual new stock input window separately call
+   `sellerQuantity(listing,window,page,order,count)`. It validates the
+   associated prompt, maximum, selected title and offered OK event and
+   uses the same World pageEvent. It consumes the choice before sending.
+   The total is the authorized amount, with no server price lock.
+3. Observe cash and bank updates independently. For an actual owner
+   `personalProse` observation with storyteller/token_purchase_complete,
+   compare roles.actor.id with the actor and roles.target.id with the
+   delivered inventory object. Verify current lifetime, staticName via
+   requestItemAttributes, and readItem quantity. No listing ID travels
+   with this notice. Neither submission nor balance change proves delivery.

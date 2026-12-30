@@ -20,7 +20,7 @@ function session(opts={}){
   let n=0
   const peer={actor,get stamp(){return n+20},nextCommand:()=>++n,send:p=>{sent.push(p)}}
   const current=()=>({actor,scene,connected:true,ordinary:true,current:true,inventory:'201',
-    exterior:true,parent:'0',mounted:false,posture:0,walkSpeed:2,roadmap:'example',level:2})
+    exterior:true,parent:'0',mounted:false,posture:0,walkSpeed:2,roadmap:'example',level:2,session:'ordinary'})
   const api=ordinaryActions({client,peer,current,catalog,signal:controller.signal,authorize:()=>true,
     itemInfo:id=>({tangible:true,transferable:true,container:['201','202'].includes(id),
       category:id==='203'?'armor':'misc',arrangements:[['chest'],['hold_r']]}),ground:()=>true,...opts})
@@ -910,4 +910,48 @@ test('only offered resource rows on the same owned tool can request samples, sta
   assert.equal(api.readItem('205').resourceQuantity,75)
   assert.equal(api.readItem('205').quantity,1)
   assert.equal(rows.at(-1).after.resourceType,'404')
+})
+
+test('seller list and quantity use original stock Dialogues tokens and separately authorized prices',async()=>{
+  const {Dialogues}=await import(process.env.STUDIO_TEST_LIBRARY+'/lib/dialogues.js')
+  const windows=[],sent=[],allowed=[]
+  const {api,event}=session({authorize:r=>{allowed.push(r);return true}})
+  const world=new Dialogues({id:actor},{strings:{text:t=>t==='@static_item_n:example'?'Example':t},
+    contact:()=>({id:'202',life:3,range:2})},null,e=>windows.push(e),p=>sent.push(p),()=>1)
+  seen(event,'202','0')
+  const prop=(key,value)=>({code:3,wide:[value],narrow:[key,'Text']})
+  const sub=(...props)=>({code:5,wide:[],narrow:['',String.fromCharCode(9),'callback',...props]})
+  const show=e=>{event(e);world.receive(e);return api.readPrompts().at(-1)}
+  const list=show({type:'page',object:'202',page:9,template:'Script.listbox',commands:[
+    {code:4,wide:['0'],narrow:['List.dataList','Name']},prop('List.dataList.0','@static_item_n:example (Cost: 12 per prop)'),
+    sub('List.lstList','SelectedRow','bg.caption.lblTitle','Text')]})
+  const selection={seller:'202',lifetime:api.readObject('202').lifetime,page:9,order:list.order,row:0,
+    reference:'example',unitPrice:12,maxCharges:5,title:'Example',promptPrefix:'Amount '}
+  assert.throws(()=>api.chooseSellerRow(world,windows.at(-1),{...selection,unitPrice:1}))
+  const listing=api.chooseSellerRow(world,windows.at(-1),selection)
+  const prompt=show({type:'page',object:'202',page:10,template:'Script.inputBox',commands:[
+    prop('Prompt.lblPrompt','Amount 5'),prop('bg.caption.lblTitle','@static_item_n:example'),
+    sub('txtInput','LocalText','cmbInput','SelectedText')]})
+  const submit=n=>api.sellerQuantity(listing,windows.at(-1),10,prompt.order,n)
+  assert.throws(()=>submit(6))
+  assert.equal(sent.length,1)
+  assert.equal(submit(2).request.total,24)
+  assert.deepEqual(sent.at(-1),client.pageResponse(10,0,['2','']))
+  assert.equal(allowed.length,2)
+  assert.throws(()=>submit(2))
+})
+
+test('personal prose preserves explicit recipient and delivered object fields only on complete frames',()=>{
+  const rows=[]
+  const {api}=session({onObservation:x=>rows.push(x)})
+  const ref=(table='',key='')=>cat(str(table),u(0),str(key))
+  const role=id=>cat(net(id),ref(),wide(''))
+  const data=cat(Buffer.of(1),u(0xffffffff),ref('storyteller','token_purchase_complete'),
+    role(actor),role(222),role(0),u(0),u(0),Buffer.of(0))
+  const bytes=cat(u(data.length%2,2),data,Buffer.alloc(data.length%2))
+  for(const extra of [0,1])api.raw(cat(header('ChatSystemMessage',4),Buffer.of(0),wide(''),
+    u(bytes.length/2+extra),bytes,Buffer.alloc(extra*2)))
+  assert.equal(rows.length,1)
+  assert.equal(rows[0].roles.actor.id,actor)
+  assert.equal(rows[0].roles.target.id,'222')
 })

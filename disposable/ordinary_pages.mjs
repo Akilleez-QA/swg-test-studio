@@ -109,5 +109,10 @@ export function ordinaryPages({actor,client,guard,submit,onPrompt,onDelivery,onG
       pages.delete(page)
     })
   }
-  return {before,observe,confirmConversion,order:()=>order,api:{readPrompts,downloadWaypoint}}
+  function acceptsText(id,order,event){
+    const page=pages.get(id)
+    return page?.data.order===order&&page.state?.subscriptions[event]?.props.some(
+      prop=>prop==='txtinput.localtext'||prop==='txtinput.text')
+  }
+  return {before,observe,acceptsText,confirmConversion,order:()=>order,api:{readPrompts,downloadWaypoint}}
 }

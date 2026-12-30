@@ -28,7 +28,32 @@ export function selections({actor,client,guard,submit,readObject,readQuest,onObs
     }
     return result
   }
+  function personalProse(packet,order){
+    try{
+      const r=new client.Reader(packet)
+      r.take(7)
+      if(r.u32()!==0||r.u32()*2!==packet.length-15)return
+      const pad=r.u16()
+      if(pad>1||r.byte()!==1||r.int()!==-1)return
+      const ref=()=>({table:r.text(),index:r.u32(),key:r.text()})
+      const message=ref(),roles={}
+      for(const role of ['actor','target','other']){
+        const id=r.id(),label=ref()
+        r.take(2*r.u32())
+        roles[role]={id,label}
+      }
+      const integer=r.int(),decimal=r.float()
+      r.byte()
+      r.take(pad)
+      if(r.pos===packet.length)return {kind:'personalProse',order,message,roles,integer,decimal}
+    }catch{} // Mixed or unsupported records remain available as raw system data.
+  }
   function observe(packet,order,event){
+    if(onObservation&&packet?.length>=22&&packet.readUInt16LE()===4&&packet[6]===0&&
+       packet.readUInt32LE(2)===client.opcode('ChatSystemMessage')){
+      const data=personalProse(packet,order)
+      if(data){guard();emit(data)}
+    }
     if(event?.type==='details'&&event.id===actor){
       for(const kind of Object.keys(targets))if(Object.hasOwn(event.fields,kind)){
         const id=event.fields[kind]
