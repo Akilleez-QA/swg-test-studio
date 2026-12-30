@@ -1936,3 +1936,29 @@ it for the same session to reset sequencing. Silence cannot establish current
 activity. Peer frames carry only the selected IDs, routing scope, sequence,
 observed scene and pose, cell, group, performance and the equipped slots
 of approved items. No profile files, balances or commands are exchanged.
+
+### Direct vendor filters and registration
+
+On the ordinary receiver, `vendorInventory(vendor, filters)` accepts selling
+list `conditions` and `match` (all, any, notAll or notAny). Each condition
+needs an unsigned attributeCrc from the matching game data, a boolean
+required flag and a comparison. Use int or float with min and max, or
+equal, notEqual, contains or notContains with a printable ASCII value
+(up to 128 characters). The client accepts up to 255 conditions.
+The vendorSent observation carries the immutable request including requestId
+and filters once local send accepts it. The promise resolves on the matched
+list reply. Submission alone says nothing about server filtering.
+
+For an ordinary owner, await `vendorMenu(vendor)`. Only an enabled Register
+notification under Vendor Control permits `registerVendor(vendor, sequence)`.
+Use the fresh menu immediately under exclusive control. The stock wire
+selection shares a number with Unregister and has no state precondition.
+Read `vendorCategories()` on the vendorCategories observation and explicitly
+call `selectVendorCategory(vendor, page, row, label)` with the offered index
+and exact string ID. Both submissions report dispatch only.
+
+Use `await planetMap()` with exclusive ownership of the map request stream.
+The stock reply identifies the planet only. Inspect static, dynamic and
+persist rows by object ID for numeric category and subcategory, flags,
+display name and map coordinates. The game filters visibility and may
+update asynchronously. An absent row does not prove deregistration.

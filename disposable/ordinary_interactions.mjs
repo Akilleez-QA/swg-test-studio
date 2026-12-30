@@ -1,6 +1,6 @@
 // Stock menu numbers have multiple meanings. Match the server label as well.
 import {radial} from './swg_test_studio/radial.mjs'
-import {vendorQuery} from './ordinary_vendor.mjs'
+import {vendorQuery,mapQuery} from './ordinary_vendor.mjs'
 
 const labels=new Map([[160,'@autostack:stack'],[159,'@autostack:unstack'],
   [111,'@autostack:unstack'],[120,'@sui:unstack']])
@@ -42,15 +42,19 @@ export function interactions({actor,client,guard,sequence,objects,readItem,owned
       complete({item,sequence:n,options:structuredClone(options)})
     },()=>check(stackTarget(item)===life))
   }
-  function chooseStack(item,n,action){
-    const choices=menu?.options.filter(x=>x.action===action)
-    check(menu?.item===item&&menu.n===n&&choices?.length===1)
-    const {type}=choices[0],life=menu.life
+  function selectPacket(item,type){
     const packet=Buffer.alloc(16)
     packet.writeUInt16LE(3)
     packet.writeUInt32LE(client.opcode('ObjectMenuSelectMessage::MESSAGE_TYPE'),2)
     packet.writeBigInt64LE(BigInt(item),6)
     packet.writeUInt16LE(type,14)
+    return packet
+  }
+  function chooseStack(item,n,action){
+    const choices=menu?.options?.filter(x=>x.action===action)
+    check(menu?.item===item&&menu.n===n&&choices?.length===1)
+    const {type}=choices[0],life=menu.life
+    const packet=selectPacket(item,type)
     return submit({kind:action,actor,item,sequence:n,type},packet,()=>{
       check(menu?.n===n&&stackTarget(item)===life)
       menu=null
@@ -107,15 +111,88 @@ export function interactions({actor,client,guard,sequence,objects,readItem,owned
   function vendorInventory(vendor,filters={}){
     const life=visible(vendor),n=sequence()
     const query=vendorQuery(client,vendor,n,filters)
-    return send({kind:'vendorInventory',actor,vendor,filters:query.filters,requestId:n},
+    const request={kind:'vendorInventory',actor,vendor,filters:query.filters,requestId:n}
+    return send(request,
       query.packet,(_e,_changes,_notice,packet)=>{
         check(visible(vendor)===life)
         const data=query.response(packet)
         if(data)complete(data)
       },()=>check(visible(vendor)===life))
   }
+  let registration,category
+  function vendorMenu(vendor){
+    const life=visible(vendor)
+    check(menuSequence<255&&!registration&&!unstack&&!question)
+    const n=++menuSequence
+    menu=null
+    return send({kind:'vendorMenu',actor,vendor,sequence:n},client.menuRequest(actor,vendor,n),e=>{
+      if(e?.type!=='menu'||e.sequence!==n||e.id!==vendor)return
+      const entry=e.entries.find(x=>x.type===113)
+      const parent=e.entries.find(x=>x.item===entry?.parent)
+      const register=Boolean(entry?.label==='@player_structure:register_vendor'&&
+        (entry.flags&2)&&parent?.type===111&&parent.parent===0&&
+        parent.label==='@player_structure:vendor_control'&&radial(e.entries,113)==='enabled')
+      if(register)menu={item:vendor,life,n,register}
+      complete({vendor,sequence:n,register,label:entry?.label??null,parent:parent?.label??null})
+    },()=>check(visible(vendor)===life))
+  }
+  function registerVendor(vendor,n){
+    const prior=menu
+    check(prior?.register&&prior.item===vendor&&prior.n===n)
+    return submit({kind:'registerVendor',actor,vendor,sequence:n},selectPacket(vendor,113),()=>{
+      check(menu===prior&&visible(vendor)===prior.life)
+      registration=prior
+      menu=null
+    })
+  }
+  function vendorCategories(){
+    guard()
+    if(!category)return null
+    return {vendor:registration.item,page:category.page,rows:[...category.state.view.rows]}
+  }
+  function selectVendorCategory(vendor,page,row,label){
+    const prior=category
+    check(prior&&registration.item===vendor&&prior.page===page&&Number.isInteger(row)&&
+      row>=0&&row<prior.state.view.rows.length&&prior.state.view.rows[row]===label)
+    const {state}=prior
+    const ok=state.view.buttons.filter(b=>b.role==='ok'&&!b.disabled)
+    check(ok.length===1&&state.subscriptions[ok[0].event].props.includes('list.lstlist.selectedrow'))
+    const result=client.pageValues(state,{event:ok[0].event,row})
+    check(result.close)
+    return submit({kind:'selectVendorCategory',actor,vendor,page,row,label},
+      client.pageResponse(page,result.index,result.values),()=>{
+        check(category===prior&&visible(vendor)===registration.life)
+        registration=category=null
+      })
+  }
+  function planetMap(){
+    const q=mapQuery(client,guard().scene)
+    return send({kind:'planetMap',actor,planet:q.planet},q.packet,(_e,_c,_n,packet)=>{
+      const result=q.response(packet)
+      if(result)complete(result)
+    })
+  }
   function observe(packet,e){
     if(!e)return
+    if(registration){
+      const item=registration.item
+      if((e.id===item&&['object','parent','menu'].includes(e.type))||
+         (e.type==='pageClose'&&category?.page===e.page))registration=category=null
+      else if(e.type==='page'&&(!e.update||category?.page===e.page)){
+        const prior=category
+        category=null
+        if(!e.unsupported&&(!prior||e.update)&&[item,'0'].includes(e.object)){
+          const state=client.buildPage(e,prior?.state,x=>x),v=state.view
+          if(v.layout==='list'&&v.list&&!v.disabled&&v.rows.length&&
+             v.title==='@player_structure:vendor_mapcat_t'&&v.prompt==='@player_structure:vendor_mapcat_d'&&
+             v.rows.every(x=>/^@player_structure:subcat_[a-zA-Z0-9_]+$/.test(x))){
+            category={page:e.page,state}
+            emit({kind:'vendorCategories',...vendorCategories()})
+          }
+        }
+        if(!category)registration=null
+      }
+    }
     if(e.type==='details'&&e.id===actor){
       const changes={}
       for(const k of Object.keys(values))if(Object.hasOwn(e.fields,k)){
@@ -159,6 +236,7 @@ export function interactions({actor,client,guard,sequence,objects,readItem,owned
   }
   return {observe,api:{readStatus,dismissStack,stackMenu,stack:(id,n)=>chooseStack(id,n,'stack'),
     unstack:(id,n)=>chooseStack(id,n,'unstack'),quantityOffer,splitQuantity,vendorInventory,
+    vendorMenu,registerVendor,vendorCategories,selectVendorCategory,planetMap,
     invite:id=>{visible(id);return command('invite',id)},join,perform,
     listen:id=>{visible(id);return command('listen',id)},watch:id=>{visible(id);return command('watch',id)}}}
 }

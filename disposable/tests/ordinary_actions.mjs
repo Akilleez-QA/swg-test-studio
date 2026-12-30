@@ -447,3 +447,71 @@ test('authorized participant observations carry only scoped fields and invalidat
   ok=false
   assert.throws(()=>sender.publish())
 })
+
+test('vendor selling queries retain typed native conditions in sent metadata',async()=>{
+  const events=[]
+  const {api,event,sent}=session({onObservation:e=>events.push(e)})
+  seen(event,'202')
+  const base={attributeCrc:123,required:true}
+  const conditions=[{...base,comparison:'int',min:-4,max:12},
+    {...base,comparison:'float',min:0.125,max:1.25},
+    ...['equal','notEqual','contains','notContains'].map(comparison=>({...base,comparison,value:'abc'}))]
+  assert.throws(()=>api.vendorInventory('202',{conditions,list:'offers'}))
+  assert.throws(()=>api.vendorInventory('202',{conditions:[{...conditions[0],max:-5}]}))
+  const result=api.vendorInventory('202',{conditions,match:'notAny'})
+  conditions[0].min=42
+  const p=sent.at(-1),n=p.readUInt32LE(10)
+  const range=Buffer.alloc(16)
+  range.writeDoubleLE(0.125)
+  range.writeDoubleLE(1.25,8)
+  assert.deepEqual(p.subarray(44,-11),cat(u(6),u(123),Buffer.of(1,0),u(0xfffffffc),u(12),
+    u(123),Buffer.of(1,1),range,...[2,3,4,5].map(k=>cat(u(123),Buffer.of(1,k),str('abc'))),Buffer.of(3)))
+  const meta=events.find(e=>e.kind==='vendorSent').request
+  assert.equal(meta.filters.conditions[0].min,-4)
+  assert.equal(meta.requestId,n)
+  api.raw(cat(header('AuctionQueryHeadersResponseMessage',8),u(n),u(7),Buffer.alloc(15)))
+  assert.deepEqual((await result).filters,meta.filters)
+})
+
+test('only offered Register under enabled vendor control may select a current category',async()=>{
+  const {api,event,sent}=session()
+  seen(event,'202')
+  async function menu(label,parent=1,flags=3){
+    const result=api.vendorMenu('202'),n=sent.at(-1).at(-1)
+    api.raw(cat(header('ObjControllerMessage',5),u(0),u(327),net(actor),u(0),net(202),net(actor),
+      u(2),Buffer.of(1,0),u(111,2),Buffer.of(1),wide('@player_structure:vendor_control'),
+      Buffer.of(2,parent),u(113,2),Buffer.of(flags),wide('@player_structure:'+label),Buffer.of(n)))
+    return result
+  }
+  for(const m of [await menu('unregister_vendor'),await menu('register_vendor',0),await menu('register_vendor',1,7)]){
+    assert.equal(m.register,false)
+    assert.throws(()=>api.registerVendor('202',m.sequence))
+  }
+  const offer=await menu('register_vendor')
+  api.registerVendor('202',offer.sequence)
+  assert.equal(sent.at(-1).readUInt16LE(14),113)
+  assert.throws(()=>api.registerVendor('202',offer.sequence))
+  const label='@player_structure:subcat_example'
+  event({type:'page',page:20,template:'Script.ListBox',object:'202',commands:[
+    {code:3,wide:['@player_structure:vendor_mapcat_t'],narrow:['bg.caption.lblTitle','Text']},
+    {code:3,wide:['@player_structure:vendor_mapcat_d'],narrow:['Prompt.lblPrompt','Text']},
+    {code:4,wide:['0'],narrow:['List.dataList','Name']},
+    {code:3,wide:[label],narrow:['List.dataList.0','Text']},
+    {code:5,wide:[],narrow:['',String.fromCharCode(9),'callback','List.lstList','SelectedRow']}]})
+  assert.deepEqual(api.vendorCategories().rows,[label])
+  assert.throws(()=>api.selectVendorCategory('202',20,0,'other'))
+  api.selectVendorCategory('202',20,0,label)
+  assert.deepEqual(sent.at(-1),client.pageResponse(20,0,['0']))
+  assert.equal(api.vendorCategories(),null)
+})
+
+test('current planet map requests full vectors and reads actual dynamic category IDs',async()=>{
+  const {api,sent}=session()
+  const map=api.planetMap()
+  assert.deepEqual(sent[0],cat(header('GetMapLocationsMessage',5),str('example'),Buffer.alloc(12)))
+  const reply=planet=>cat(header('GetMapLocationsResponseMessage',8),str(planet),u(0),u(1),
+    net(202),wide('shop'),u(0x3f800000),u(0),Buffer.of(8,4,0),u(0),u(1),u(2),u(3))
+  api.raw(reply('another'))
+  api.raw(reply('example'))
+  assert.deepEqual((await map).dynamic,[{id:'202',name:'shop',x:1,z:0,category:8,subcategory:4,flags:0}])
+})

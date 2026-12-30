@@ -138,6 +138,7 @@ export function ordinaryActions({peer,client,current,authorize,signal,catalog,it
       try{
         const result=peer.send(packet)
         need(result===undefined||result===true,'Send denied')
+        if(request.kind==='vendorInventory')onObservation?.({kind:'vendorSent',actor,request})
       }catch(e){close(e)}
     })
   }
