@@ -2196,3 +2196,27 @@ Include `disposable/ordinary_selection.mjs` in the ordinary receiver.
   `confirmConversion(item,page,order)`. It submits the stock deconstruct
   text once. No automatic response, learning or retry. Observe server
   notices, item loss, attributes and schematic grants independently.
+
+### Ordinary survey tool
+
+Include `disposable/ordinary_sampling.mjs`. Use objectMenu and useObject on
+the owned tool. `readSurvey()` returns the current ResourceListForSurveyMessage
+with tool, lifetime, order, surveyType and ordered rows. Only on a fresh
+offer, call `requestSurvey(tool,order,resourceId)` or
+`requestCoreSample(tool,order,resourceId)` for one explicit row. Both submit
+the stock name to the observed tool. Duplicate names are ambiguous. Each
+request consumes the offer. Keep this receiver exclusive to one sampling
+loop. The game sends no loop identifier.
+
+Inspect `readSampling()` and independent system messages. While crouched
+after queue acceptance, `stopSampling()` explicitly submits stand. A queue
+response alone cannot confirm cleanup. Check for the subsequent observed
+departure from crouch and the personal survey cancellation notice.
+Attack cancellation is separately labeled. Without a notice, loop cleanup
+remains unconfirmed. No automatic answers to sampling prompts or repeats.
+
+`readPools()` and ordered `onObservation` pools updates expose Action
+and Mind at replicated revisions. Missing entries are null. Regeneration
+and costs can share one update. Read `resourceQuantity` and `resourceType`
+on observed RCNO inventory rows separately from ordinary stack quantity.
+These changes do not carry a source command ID.

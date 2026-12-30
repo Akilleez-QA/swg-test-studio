@@ -248,7 +248,7 @@ test('stack actions require the live enabled notification and the offered quanti
     assert.throws(()=>api[action]('202',m.sequence))
     if(type===111)api.dismissStack()
   }
-  const page={type:'page',page:11,template:'Script.InputBox',object:'202',commands:[
+  const page={type:'page',page:11,template:'Script.inputBox',object:'202',commands:[
     {code:3,wide:['@autostack:stacksize'],narrow:['Prompt.lblPrompt','Text']},
     {code:5,wide:[],narrow:['',String.fromCharCode(9),'callback','txtInput','LocalText','cmbInput','SelectedText']}]}
   event({...page,object:'404'})
@@ -861,7 +861,7 @@ test('weapon conversion consumes only the offered owned weapon prompt in two ind
   api.convertWeapon('202',1,1)
   assert.equal(api.conversionOffer(),null)
   const prop=(key,value)=>({code:3,wide:[value],narrow:[key,'Text']})
-  event({type:'page',page:11,template:'Script.InputBox',object:'202',commands:[
+  event({type:'page',page:11,template:'Script.inputBox',object:'202',commands:[
     prop('Prompt.lblPrompt','@spam:weapon_to_schem_prompt'),prop('bg.caption.lblTitle','@spam:weapon_to_schem_title'),
     {code:5,wide:[],narrow:['',String.fromCharCode(9),'callback','txtInput','LocalText','cmbInput','SelectedText']}]})
   assert.equal(sent.length,2)
@@ -871,4 +871,43 @@ test('weapon conversion consumes only the offered owned weapon prompt in two ind
   assert.deepEqual(sent.at(-1),client.pageResponse(11,0,['deconstruct','']))
   assert.deepEqual(actions,['objectMenu','convertWeapon','confirmConversion'])
   assert.throws(()=>api.confirmConversion('202',11,order))
+})
+
+test('only offered resource rows on the same owned tool can request samples, stand and cancellation stay independent',async()=>{
+  const rows=[]
+  const {api,event,sent}=session({onObservation:x=>rows.push(x)})
+  seen(event,'201',actor)
+  seen(event,'202','201')
+  const list=()=>api.raw(cat(header('ResourceListForSurveyMessage',4),u(1),str('Resource'),net(404),str('class'),str('type'),net(202)))
+  list()
+  const old=api.readSurvey()
+  list()
+  assert.throws(()=>api.requestCoreSample('202',old.order,'404'))
+  const {order}=api.readSurvey()
+  assert.throws(()=>api.requestCoreSample('202',order,'405'))
+  const result=api.requestCoreSample('202',order,'404')
+  assert.equal(sent[0].readUInt32LE(30),opcode('requestcoresample'))
+  assert.equal(sent[0].readBigInt64LE(34),202n)
+  assert.equal(sent[0].subarray(46).toString('utf16le'),'Resource')
+  event({type:'result',kind:'say',sequence:1,result:0})
+  await result
+  assert.throws(()=>api.stopSampling())
+  api.raw(pack(3,cat(u(1,2),u(13,2),Buffer.of(1)),true))
+  const stop=api.stopSampling()
+  assert.equal(sent[1].readUInt32LE(30),opcode('stand'))
+  event({type:'result',kind:'say',sequence:2,result:0})
+  await stop
+  assert.equal(api.readSampling().sample.cancel,null)
+  api.raw(pack(3,cat(u(1,2),u(13,2),Buffer.of(0)),true))
+  for(const flags of [1,0])api.raw(cat(header('ChatSystemMessage',4),Buffer.of(flags),wide('@survey:sample_cancel'),wide('')))
+  assert.equal(rows.filter(x=>x.kind==='samplingCancelled').length,1)
+  assert.ok(api.readSampling().sample.stop.leftCrouch<api.readSampling().sample.cancel.order)
+  assert.throws(()=>api.stopSampling())
+  api.raw(pack(6,cat(u(1,2),u(21,2),u(7),u(7),Buffer.of(3),u(6,2),u(100),u(0),u(90),u(0),u(80),u(0)),true))
+  assert.deepEqual(api.readPools(),{revision:7,action:90,mind:80})
+  seen(event,'205','201')
+  api.raw(pack(3,cat(u(3,2),u(9,2),u(1),u(13,2),u(75),u(14,2),net(404)),true,'205','ONCR'))
+  assert.equal(api.readItem('205').resourceQuantity,75)
+  assert.equal(api.readItem('205').quantity,1)
+  assert.equal(rows.at(-1).after.resourceType,'404')
 })

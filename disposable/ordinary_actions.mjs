@@ -1,3 +1,4 @@
+import {sampling,resourceFields} from './ordinary_sampling.mjs'
 import {selections} from './ordinary_selection.mjs'
 // One authorized ordinary World. No timer can turn a queued command into evidence.
 import {ordinaryPages} from './ordinary_pages.mjs'
@@ -161,6 +162,7 @@ export function ordinaryActions({peer,client,current,authorize,signal,catalog,it
   const pages=ordinaryPages({actor,client,guard,submit,onPrompt,onDelivery,onGameEvent,visiblePeer:id=>peers.includes(id)&&observers.readPeer(id)})
   const extra=interactions({actor,client,guard,sequence,objects,readItem,owned,send,
     submit,complete,commandPacket,valid,onObservation,onCommandTimer,readObject,readQuest,pages})
+  const survey=sampling({actor,client,guard,send,sequence,commandPacket,complete,owned,readObject,onObservation})
   const selected=selections({actor,client,guard,submit,readObject,readQuest,onObservation})
   const inventoryRows=new Map(),children=new Map()
   function inventoryChanges(id,oldParent){
@@ -191,7 +193,7 @@ export function ordinaryActions({peer,client,current,authorize,signal,catalog,it
       if(JSON.stringify(before)===JSON.stringify(after))continue
       if(after)inventoryRows.set(key,after)
       else inventoryRows.delete(key)
-      onObservation({actor,kind:'inventory',id:key,before:before&&{...before},after:after&&{...after}})
+      onObservation({actor,kind:'inventory',order:pages.order(),id:key,before:before&&{...before},after:after&&{...after}})
     }
   }
   function readWaypoints(){
@@ -540,7 +542,9 @@ export function ordinaryActions({peer,client,current,authorize,signal,catalog,it
           if(type==='details'&&Number.isInteger(event.fields.count))row.quantity=event.fields.count
         }
       }
-      if(itemPacket&&itemInfo){
+      if(itemPacket&&objects.has(itemId)&&packet.toString('ascii',14,18)==='ONCR'){
+        resourceFields(packet,client,objects.get(itemId))
+      }else if(itemPacket&&itemInfo){
         const id=itemId,row=objects.get(id)
         if(row&&packet.toString('ascii',14,18)!=='TLCS'&&itemInfo(id,row.template)?.tangible===true){
           const count=quantity(packet,client)
@@ -550,6 +554,7 @@ export function ordinaryActions({peer,client,current,authorize,signal,catalog,it
       locate(event)
       observers.observe(event,scene,oldParent)
       pages.observe(event)
+      survey.observe(packet,event,pages.order())
       selected.observe(packet,pages.order(),event)
       extra.observe(packet,event)
       // parseWorld drops delivery flags and out-of-band data. Only emit a
@@ -630,7 +635,7 @@ export function ordinaryActions({peer,client,current,authorize,signal,catalog,it
       JSON.stringify(position())===JSON.stringify(original),'No matched rendered frame')
     return frame
   }
-  return Object.freeze({...extra.api,...selected.api,...pages.api,readObject,readQuest,readExperience,
+  return Object.freeze({...extra.api,...survey.api,...selected.api,...pages.api,readObject,readQuest,readExperience,
     readPlayer(){guard();return waypoints.facts()},
     readCollection(slot){guard();need(slot,'Missing slot');return waypoints.facts(slot)},
     requestItemAttributes:attributes.requestItemAttributes,

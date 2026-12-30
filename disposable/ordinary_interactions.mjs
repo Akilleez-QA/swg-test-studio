@@ -68,7 +68,7 @@ export function interactions({actor,client,guard,sequence,objects,readItem,owned
     const matches=pages.api.readPrompts().filter(x=>x.view?.prompt==='@spam:weapon_to_schem_prompt')
     if(matches.length!==1)return null
     const p=matches[0]
-    if(p.page!==conversion.page||p.order<=order||p.object!==item||p.template!=='Script.InputBox'||!p.view.input||
+    if(p.page!==conversion.page||p.order<=order||p.object!==item||p.template?.toLowerCase()!=='script.inputbox'||!p.view.input||
       p.view.disabled||p.view.title!=='@spam:weapon_to_schem_title')return null
     return {item,page:p.page,order:p.order,sequence:conversion.n}
   }
