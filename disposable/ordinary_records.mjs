@@ -78,6 +78,14 @@ export function records({actor,guard,client,objects,readObject,owned,waypoints,b
     const tasks=s[8].rows.map((task,index)=>({index,task,...s[9].rows[index],status:s[10].rows[index]}))
     return {actor,id,lifetime:target.lifetime,template:target.template,completed:s[14],recipe:s[15],tasks}
   }
+  function readGcwCategory(category){
+    guard()
+    if(typeof category!=='string'||!category||scores.size!==1)return null
+    const [[id,state]]=scores
+    const field=state?.[2],row=field?.rows.get(JSON.stringify([category,null]))
+    if(!row||row.value<0||row.value>100)return null
+    return {id,category,revision:field.revision,imperialPercent:row.value}
+  }
   function readGcwShare(group){
     guard()
     if(typeof group!=='string'||!group||scores.size!==1)return null
@@ -99,5 +107,5 @@ export function records({actor,guard,client,objects,readObject,owned,waypoints,b
     return {...row,permanent,clock:celestial===true?'server':celestial===false?'played':null,
       sampledTime:sample??null,secondsAtSample:seconds}
   }
-  return {observe,api:{readPlayerQuest,readGcwShare,readBuffTime}}
+  return {observe,api:{readPlayerQuest,readGcwCategory,readGcwShare,readBuffTime}}
 }

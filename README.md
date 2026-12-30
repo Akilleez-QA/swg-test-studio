@@ -2637,3 +2637,37 @@ Use the original authorized ordinaryActions receiver from scene entry.
   may then be the victim's. No volley linkage, shooter, gun selection, speed,
   seat ownership or damage attribution is inferred. These observations do
   not fire weapons or accept boarding.
+
+### Category and item observations
+
+`readGcwCategory(category)` reads the exact current GILD field 2 key,
+score object ID, revision and imperialPercent including zero. Missing,
+ambiguous or invalid data returns null. Field 3 remains available through
+`readGcwShare(group)`. Neither percentage is a regional population count.
+
+To explicitly remove a decorative item's trade restriction, supply an
+unchanged current().session and itemInfo with tangible and decorative
+both true from matching item data. Use objectMenu on the exact owned
+inventory item. After inspecting the fresh enabled notified root 157
+`@ui_radial:no_trade_removable`, authorize and call
+`removeNoTrade(item,sequence,entry.item,offer.target.lifetime)` once.
+This submits a potentially irreversible selection. Verify the resulting
+system message, current attributes and restrictions independently. Never
+treat disappearance of the root or submission alone as success.
+
+Include `disposable/swg_test_studio/combat_event.mjs` with ordinary_pages.
+The existing onGameEvent callback also receives the following observations.
+
+* `pvp` reports received faction, status and both attackability flags for
+  the owner or a configured visible peer. Compare each recipient's own
+  observations independently. Expiry, targeting and actual impacts are
+  separate.
+* `objectEffect` carries subject, current visible object lifetime where
+  known, label, effect and hardpoint or transform. `stopObjectEffect`
+  reports the label and softTerminate flag. Labels can repeat. Neither
+  message measures rendered duration or proves removal.
+* `openedContainer` preserves the received sequence, container ID, slot and
+  visible direct children when the container is known. The server packet
+  has no corpse flag or completeness marker. Keep showLootBox rows, source
+  identity and subsequent inventory updates separate. Compare exact item
+  IDs and lifetimes where available.

@@ -1193,8 +1193,12 @@ test('authored quest counters, group scores and timestamp history are separate r
   api.raw(pack(6,cat(u(1,2),u(9,2),u(1),u(2),Buffer.of(2),u(1,2),u(3),u(3)),true,'202','SOQP'))
   assert.equal(api.readPlayerQuest('202').tasks[1].current,3)
   const score=cat(Buffer.of(0),str('group'),u(45))
-  api.raw(pack(6,cat(u(8,2),Buffer.alloc(12),vec(),vec(score),vec(),
+  api.raw(pack(6,cat(u(8,2),Buffer.alloc(12),vec(cat(Buffer.of(0),str('group'),u(0))),vec(score),vec(),
     vec(cat(Buffer.of(0),str('group'),u(101),u(45))),vec(),vec()),false,'303','DLIG'))
+  assert.equal(api.readGcwCategory('missing'),null)
+  assert.deepEqual(api.readGcwCategory('group'),{id:'303',category:'group',revision:1,imperialPercent:0})
+  api.raw(pack(6,cat(u(1,2),u(2,2),u(1),u(2),Buffer.of(2),str('group'),u(100)),true,'303','DLIG'))
+  assert.equal(api.readGcwCategory('group').imperialPercent,100)
   assert.equal(api.readGcwShare('group').historyTime,101)
   api.raw(pack(6,cat(u(1,2),u(3,2),u(1),u(2),Buffer.of(2),str('group'),u(52)),true,'303','DLIG'))
   assert.equal(api.readGcwShare('group').imperialPercent,52)
@@ -1713,4 +1717,68 @@ test('projectile, hit and damage observations preserve separate identifiers',()=
   assert.equal(log[1].integrity,.25)
   assert.equal(log[2].attacker,'0')
   assert.equal(log[2].damage,12)
+})
+
+test('no-trade removal requires an exact current decorative inventory instance',async()=>{
+  let decorative=false
+  const {api,event,sent}=session({itemInfo:()=>({decorative,tangible:true})})
+  seen(event,'201',actor)
+  seen(event,'202','201')
+  const label='@ui_radial:no_trade_removable'
+  async function open(text,flags){
+    const p=api.objectMenu('202'),n=sent.at(-1).at(-1)
+    event({type:'menu',id:'202',sequence:n,entries:[{item:2,type:157,flags,label:text,parent:0}]})
+    return (await p).sequence
+  }
+  const life=api.readObject('202').lifetime
+  let n=await open(label,3)
+  assert.throws(()=>api.removeNoTrade('202',n,2,life))
+  decorative=true
+  for(const [text,flags] of [['other',3],[label,1],[label,2],[label,7]]){
+    n=await open(text,flags)
+    assert.throws(()=>api.removeNoTrade('202',n,2,life))
+  }
+  n=await open(label,3)
+  assert.throws(()=>api.removeNoTrade('202',n-1,2,life))
+  assert.throws(()=>api.removeNoTrade('202',n,2,life+1))
+  assert.equal(api.removeNoTrade('202',n,2,life).submitted,true)
+  assert.equal(sent.at(-1).readUInt16LE(14),157)
+  assert.throws(()=>api.removeNoTrade('202',n,2,life))
+})
+
+test('peer flags and labeled effect messages keep independent lifetimes and order',()=>{
+  const log=[]
+  const {api,event}=session({onGameEvent:e=>log.push(e),peers:['202']})
+  seen(event,'202','0')
+  const flags=id=>cat(header('UpdatePvpStatusMessage',4),u(17),u(42),net(id))
+  api.raw(flags(203))
+  api.raw(flags(202))
+  api.raw(cat(header('PlayClientEffectObjectMessage',5),str('fx'),str('hp'),net(202),str('name')))
+  api.raw(cat(header('PlayClientEffectObjectTransformMessage',5),str('other'),Buffer.alloc(28),net(202),str('name')))
+  event({type:'object',id:'202',present:false})
+  api.raw(flags(202))
+  api.raw(cat(header('StopClientEffectObjectByLabelMessage',4),net(202),str('name'),Buffer.of(1)))
+  assert.deepEqual(log.map(x=>x.kind),['pvp','objectEffect','objectEffect','stopObjectEffect'])
+  assert.equal(log[0].faction,42)
+  assert.equal(log[0].youCanAttack,true)
+  assert.equal(log[0].canAttackYou,false)
+  assert.equal(log[1].lifetime,log[0].lifetime)
+  assert.deepEqual(log[2].position,[0,0,0])
+  assert.equal(log[3].softTerminate,true)
+  assert.equal(log[3].lifetime,null)
+})
+
+test('an opened container snapshots only replicated direct children',()=>{
+  const log=[]
+  const {api,event}=session({onGameEvent:x=>log.push(x)})
+  seen(event,'208','0')
+  seen(event,'209','208')
+  seen(event,'210','209')
+  api.raw(cat(header('OpenedContainerMessage',2),u(23),net(208),str('inventory')))
+  event({type:'parent',id:'209',parent:actor,arrangement:1})
+  assert.equal(log[0].container,'208')
+  assert.equal(log[0].sequence,23)
+  assert.deepEqual(log[0].visible.map(r=>r.id),['209'])
+  assert.equal(log[0].visible[0].lifetime,api.readObject('209').lifetime)
+  assert.equal(log[0].complete,undefined)
 })

@@ -1,3 +1,4 @@
+import {combatEvent} from './swg_test_studio/combat_event.mjs'
 // All reads belong to one World receiver. No page supplies the script owner.
 const check=b=>{if(!b)throw Error('Unavailable ordinary page')}
 function registry(view){
@@ -9,13 +10,57 @@ function registry(view){
   return {kind:m[1].toLowerCase(),group:group?.[1]??null,options:!m[2]}
 }
 
-export function ordinaryPages({actor,client,guard,submit,onPrompt,onDelivery,onGameEvent,visiblePeer}){
+export function ordinaryPages({actor,client,guard,readObject,visibleContents,submit,onPrompt,onDelivery,onGameEvent,visiblePeer}){
   let order=0,selection
   const pages=new Map()
   function before(packet){
     order++
     if(!(onDelivery||onGameEvent)||!packet||packet.length<6)return
     const op=packet.readUInt32LE(2),{opcode,Reader}=client
+    if(onGameEvent&&op===opcode('OpenedContainerMessage')&&packet.readUInt16LE()===2){
+      const r=new Reader(packet)
+      r.take(6)
+      const sequence=r.int(),container=r.id(),slot=r.text()
+      if(r.pos!==packet.length)return
+      const target=readObject(container)
+      onGameEvent({kind:'openedContainer',order,recipient:actor,scene:guard().scene,sequence,
+        container,slot,lifetime:target?.lifetime??null,visible:target?visibleContents(container):null})
+      return
+    }
+    if(onGameEvent&&op===opcode('UpdatePvpStatusMessage')&&packet.length===22&&packet.readUInt16LE()===4){
+      const target=String(packet.readBigInt64LE(14))
+      if(target===actor||visiblePeer(target)){
+        const data=combatEvent(packet,actor)
+        if(data?.kind==='pvp')onGameEvent({...data,order,recipient:actor,scene:guard().scene,
+          lifetime:readObject(target)?.lifetime??null})
+      }
+      return
+    }
+    if(onGameEvent&&[opcode('PlayClientEffectObjectMessage'),opcode('PlayClientEffectObjectTransformMessage'),
+      opcode('StopClientEffectObjectByLabelMessage')].includes(op)){
+      const stop=op===opcode('StopClientEffectObjectByLabelMessage')
+      const r=new Reader(packet)
+      if(r.u16()!==(stop?4:5))return
+      r.take(4)
+      const data={kind:stop?'stopObjectEffect':'objectEffect'}
+      if(!stop){
+        data.effect=r.text()
+        if(op===opcode('PlayClientEffectObjectMessage'))data.hardpoint=r.text()
+        else{
+          data.rotation=[r.float(),r.float(),r.float(),r.float()]
+          data.position=[r.float(),r.float(),r.float()]
+        }
+      }
+      const subject=r.id(),label=r.text()
+      if(stop){
+        const soft=r.byte()
+        if(soft>1)return
+        data.softTerminate=!!soft
+      }
+      if(r.pos===packet.length)onGameEvent({...data,subject,label,order,recipient:actor,scene:guard().scene,
+        lifetime:readObject(subject)?.lifetime??null})
+      return
+    }
     if(onGameEvent&&op===opcode('PlayClientEffectLocMessage')&&packet.readUInt16LE()===9){
       const r=new Reader(packet)
       r.take(6)

@@ -11,7 +11,7 @@ const named=['startDance','changeDance','startMusic','changeMusic','startBand',
 const plain=['stopDance','stopMusic','pauseMusic','stopGroupDance','stopBand','stopListening','stopWatching']
 const check=(ok,msg='Unavailable ordinary interaction')=>{if(!ok)throw Error(msg)}
 
-export function interactions({actor,client,assets,guard,sequence,objects,readItem,owned,send,
+export function interactions({actor,client,assets,itemInfo,guard,sequence,objects,readItem,owned,send,
   submit,complete,commandPacket,valid,onObservation,onCommandTimer,readObject,readQuest,pages,vendorAttributes}){
   const values={cash:null,bank:null,group:null,inviter:null,weapon:null,guildId:null,pvpFaction:null,pvpType:null,inCombat:null,lookAt:null,intendedTarget:null,performanceStart:null,performanceType:null}
   const readStatus=()=>{guard();return {...values}}
@@ -44,7 +44,7 @@ export function interactions({actor,client,assets,guard,sequence,objects,readIte
     const life=visible(item)
     check(readObject(item)&&menuSequence<255)
     if(questCrc!==undefined)readQuest(questCrc)
-    const n=++menuSequence
+    const session=guard().session,n=++menuSequence
     menu=null
     let packet=client.menuRequest(actor,item,n)
     function verify(){
@@ -86,7 +86,7 @@ export function interactions({actor,client,assets,guard,sequence,objects,readIte
         return {...entry,chain,notify:!!(entry.flags&2),outOfRange:!!(entry.flags&4),enabled:state==='enabled'}
       })
       const offer={sequence:n,target,entries,quest:questCrc===undefined?null:readQuest(questCrc)}
-      menu={item,n,life,offer,buy,room:objects.get(target.cell?.id),building:objects.get(target.cell?.building)}
+      menu={item,n,life,offer,buy,session,room:objects.get(target.cell?.id),building:objects.get(target.cell?.building)}
       complete(structuredClone(offer))
     },verify)
   }
@@ -231,6 +231,27 @@ export function interactions({actor,client,assets,guard,sequence,objects,readIte
         if(kind==='rankSummary'||kind==='rankList')ranks.opened(kind,guildId)
         menu=null
       })
+  }
+  function removeNoTrade(item,n,index,lifetime){
+    const old=menu,entry=old?.offer.entries.find(x=>x.item===index)
+    check(old?.item===item&&old.n===n&&old.session&&entry?.enabled&&entry.notify&&
+      !entry.parent&&entry.type===157&&entry.label==='@ui_radial:no_trade_removable')
+    const target=old.offer.target
+    function verify(){
+      const s=guard(),meta=itemInfo?.(item,old.life.template)
+      check(old===menu&&s.session===old.session&&stackTarget(item)===old.life&&
+        old.life.arrangement===-1&&meta?.decorative===true&&meta.tangible===true&&
+        target.lifetime===lifetime&&JSON.stringify(readObject(item))===JSON.stringify(target))
+      // Only the selected inventory branch, never a datapad or equipped slot.
+      let parent=old.life.parent
+      while(parent!==s.inventory){
+        check(parent!==actor)
+        parent=visible(parent).parent
+      }
+    }
+    verify()
+    return submit(structuredClone({kind:'removeNoTrade',actor,item,sequence:n,entry,target}),
+      selectPacket(item,entry.type),()=>{verify();menu=null})
   }
   function dummyMenu(kind,item,n,index,cell){
     const old=menu,entry=old?.offer.entries.find(x=>x.item===index)
@@ -629,6 +650,7 @@ export function interactions({actor,client,assets,guard,sequence,objects,readIte
     cancelConversion:(item,page,order)=>answer('cancelConversion',item,page,order),
     consumeCollection:(id,n,index)=>chooseUse('consumeCollection',id,n,index),
     confirmCollection:(item,page,order)=>answer('confirmCollection',item,page,order),
+    removeNoTrade,
     placeController:(...args)=>dummyMenu('placeController',...args),
     reportCombatData:(...args)=>dummyMenu('reportCombatData',...args),
     convertArmor:(...args)=>chooseUse('convertArmor',...args),

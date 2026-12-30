@@ -209,8 +209,8 @@ export function ordinaryActions({peer,client,current,authorize,signal,catalog,it
   const work=ordinaryWork({actor,guard,objects,owned,client,onObservation,readObject})
   const companion=companions({actor,client,guard,objects,readObject,petId:()=>waypoints.facts()?.pet?.id})
   const buffs=ownerBuffs(actor,client,guard,onObservation)
-  const pages=ordinaryPages({actor,client,guard,submit,onPrompt,onDelivery,onGameEvent,visiblePeer:id=>peers.includes(id)&&observers.readPeer(id)})
-  const extra=interactions({actor,client,assets,guard,sequence,objects,readItem,owned,send,
+  const pages=ordinaryPages({actor,client,guard,readObject,visibleContents,submit,onPrompt,onDelivery,onGameEvent,visiblePeer:id=>peers.includes(id)&&observers.readPeer(id)})
+  const extra=interactions({actor,client,assets,itemInfo,guard,sequence,objects,readItem,owned,send,
     submit,complete,commandPacket,valid,onObservation,onCommandTimer,readObject,readQuest,pages,vendorAttributes:(...args)=>attributes.vendor(...args)})
   const seller=sellerActions({actor,guard,authorize,idle:()=>!pending,pages,readObject,readStatus:extra.api.readStatus})
   const survey=sampling({actor,client,guard,send,sequence,commandPacket,complete,owned,readObject,onObservation})
@@ -442,6 +442,16 @@ export function ordinaryActions({peer,client,current,authorize,signal,catalog,it
     const range=same&&location.pose&&pose?Math.hypot(...pose.position.map((n,i)=>n-location.pose.position[i])):null
     return structuredClone({actor,scene,id,lifetime,template:pathFor(row)??row.template,
       parent,cell,pose,range,location})
+  }
+  function visibleContents(container){
+    const rows=[]
+    for(const row of objects.values()){
+      if(row.parent!==container)continue
+      const child=readObject(row.id)
+      if(child?.parent===container)rows.push({id:row.id,lifetime:child.lifetime,
+        template:child.template,arrangement:row.arrangement??null,quantity:row.quantity})
+    }
+    return rows
   }
   function readTemplate(id){
     const target=readObject(id)
