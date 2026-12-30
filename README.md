@@ -2729,3 +2729,31 @@ Compare `sceneRemoval` by subject and lifetime. The ground missile marker
 uses `object/tangible/space/content_infrastructure/shared_ground_missile_marker.iff`.
 The missile message carries no marker ID. Keep the marker, missile and
 victim observations separate even if their locations match.
+
+### Additional owned items and scene state
+
+Supply `noTradeTable` as the matching decoded no_trade_removable.tab
+text to ordinaryActions. For a nondecorative inventory item provide
+`itemInfo.tangible` and first await `requestItemAttributes(id)` for the
+actual static name. For template-keyed items without a static name,
+itemInfo must supply the exact serverTemplate and sharedTemplate from
+matching game data. Verify that mapping independently for the selected
+instance. An intangible device must be directly held in the observed
+owner datapad. Resolve template CRCs with matching assets.
+
+`noTradeEligibility(id,lifetime)` checks the current item and returns
+the matched key, legacyOnly flag and containment for table matches.
+Unverified items are rejected. A legacy entry can lack a current restriction.
+Use the same separately authorized `removeNoTrade` only on the current
+enabled, notified root. Neither eligibility nor a message proves tradeability
+of a containing object or acceptance by a seller. Check item attributes,
+menu changes, and any actual transaction result independently.
+
+`onGameEvent` emits `lifeDaySnow` with the received 0 or 1 value, order,
+surface and scene for a matching supported ground scene. This is a
+scene-state notification. It does not establish visible weather.
+
+For DNA collection, `readGrants()` and `readTargets()` can report owner
+command counts and currently observed target lifetimes. The game uses
+look-at before intended target. The command requires native toolbar input.
+The protocol-only client does not submit it.

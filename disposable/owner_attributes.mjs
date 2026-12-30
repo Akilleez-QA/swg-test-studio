@@ -4,7 +4,7 @@ export function ownerAttributes({actor,client,guard,objects,owned,valid,pathFor,
   const {opcode,Reader}=client
   const check=b=>{if(!b)throw Error('Invalid owner attribute selection')}
   const lives=new WeakMap()
-  const revisions=new WeakMap()
+  const revisions=new WeakMap(),names=new WeakMap()
   let next=0,time=null,epoch=null,session
   function clock(packet,event){
     if(!packet||packet.length<6)return
@@ -47,6 +47,7 @@ export function ownerAttributes({actor,client,guard,objects,owned,valid,pathFor,
     check(s.session&&(!session||s.session===session))
     session=s.session
     const item=select(id),life=objects.get(id),n=sequence(),last=revisions.get(life)
+    if(kind==='requestItemAttributes')names.delete(life)
     const request={kind,actor,sequence:n,item:Object.freeze(item)}
     let reply=null,sample=null,invalid=null
     const same=()=>JSON.stringify(select(id))===JSON.stringify(item)
@@ -85,6 +86,7 @@ export function ownerAttributes({actor,client,guard,objects,owned,valid,pathFor,
       if(status==='observed')revisions.set(life,sample.revision)
       const result={...request,reply,status,sample:status==='observed'?sample:null}
       if(status==='observed'&&kind==='requestItemAttributes'){
+        if(sample.staticName)names.set(life,{key:sample.staticName,revision:sample.revision,parent:item.parent})
         const value=key=>{
           const matches=sample.rows.filter(([k])=>k===key)
           return matches.length===1?matches[0][1]:null
@@ -106,5 +108,11 @@ export function ownerAttributes({actor,client,guard,objects,owned,valid,pathFor,
       complete(result)
     },()=>check(same()))
   }
-  return {clock,readServerTime,requestItemAttributes,vendor:(id,select)=>request(id,select,'requestTokenQuote')}
+  function staticIdentity(row){
+    const entry=names.get(row)
+    if(entry&&entry.parent===row.parent&&guard().session===session&&revisions.get(row)===entry.revision)
+      return {...entry}
+    return null
+  }
+  return {clock,readServerTime,requestItemAttributes,staticIdentity,vendor:(id,select)=>request(id,select,'requestTokenQuote')}
 }

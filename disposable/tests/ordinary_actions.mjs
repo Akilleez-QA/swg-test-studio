@@ -19,13 +19,13 @@ function session(opts={}){
   const controller=new AbortController(),sent=[]
   let n=0
   const peer={actor,get stamp(){return n+20},nextCommand:()=>++n,send:p=>{sent.push(p)}}
-  const current=()=>({actor,scene,connected:true,ordinary:true,current:true,inventory:'201',
+  const current=()=>({actor,scene:opts.testScene??scene,connected:true,ordinary:true,current:true,inventory:'201',
     exterior:true,parent:'0',mounted:false,posture:0,walkSpeed:2,roadmap:'example',level:2,session:'ordinary'})
   const api=ordinaryActions({client,peer,current,catalog,signal:controller.signal,authorize:()=>true,
     itemInfo:id=>({tangible:true,transferable:true,container:['201','202'].includes(id),
       category:id==='203'?'armor':'misc',arrangements:[['chest'],['hold_r']]}),ground:()=>true,...opts})
   const event=e=>api.raw(null,e)
-  event({type:'scene',scene,position:[0,2,0],yaw:0})
+  event({type:'scene',scene:opts.testScene??scene,position:[0,2,0],yaw:0})
   return {api,sent,controller,event}
 }
 test('equipment selects ordinary command by arrangement and waits for both receipts',async()=>{
@@ -1868,4 +1868,53 @@ test('selected tangible scene objects keep distinct lifetimes independent of mis
   assert.notEqual(log[2].lifetime,log[1].lifetime)
   assert.notEqual(log[2].lifetime,log[3].lifetime)
   assert.equal(log[0].missileId,undefined)
+})
+
+test('no-trade table requires a current exact static key or matched template and fresh offer',async()=>{
+  const table='Object Template\tlegacyOnly\tComment\ns\ti[0]\tc\nexample\t1\nobject/intangible/vehicle/example.iff\t0'
+  const shared='object/intangible/vehicle/shared_example.iff'
+  const log=[]
+  const {api,event}=session({noTradeTable:table,authorize:x=>{log.push(x);return true},
+    itemInfo:id=>id==='304'?{serverTemplate:'object/intangible/vehicle/example.iff',sharedTemplate:shared}:{tangible:true}})
+  seen(event,'201',actor)
+  seen(event,'202','201')
+  const life=api.readObject('202').lifetime
+  assert.throws(()=>api.noTradeEligibility('202',life))
+  const query=api.requestItemAttributes('202')
+  api.raw(cat(header('AttributeListMessage',5),net(202),str('example'),u(0),u(6)))
+  api.raw(cat(header('ObjControllerMessage',5),u(11),u(279),net(actor),u(0),u(1),u(0),u(0),u(0)))
+  await query
+  assert.equal(api.noTradeEligibility('202',life).legacyOnly,true)
+  assert.throws(()=>api.removeNoTrade('202',1,1,life))
+  function create(id,parent,template){
+    event({type:'object',id,template,present:true})
+    event({type:'parent',id,parent,arrangement:parent===actor?1:-1})
+    event({type:'baselines',id})
+  }
+  create('303',actor,'object/tangible/datapad/shared_character_datapad.iff')
+  create('304','303',shared)
+  for(const [i,item] of ['202','304'].entries()){
+    const pending=api.objectMenu(item)
+    event({type:'menu',id:item,sequence:i+1,entries:[{item:1,type:157,flags:3,label:'@ui_radial:no_trade_removable',parent:0}]})
+    const offer=await pending
+    api.removeNoTrade(item,offer.sequence,1,offer.target.lifetime)
+    assert.equal(log.at(-1).eligibility.containment,i?'datapad':'inventory')
+  }
+  seen(event,'202','201')
+  assert.throws(()=>api.noTradeEligibility('202',api.readObject('202').lifetime))
+  event({type:'parent',id:'304',parent:'201',arrangement:-1})
+  assert.throws(()=>api.noTradeEligibility('304',api.readObject('304').lifetime))
+})
+
+test('LifeDaySnow retains ordered flags on the exact current surface only',()=>{
+  for(const surface of ['tatooine','talus','corellia']){
+    const log=[],{api}=session({testScene:'terrain/'+surface+'.trn',onGameEvent:e=>log.push(e)})
+    const snow=(name,value)=>cat(header('LifeDaySnow',2),str(name),u(value))
+    api.raw(snow(surface,0))
+    api.raw(snow(surface==='talus'?'corellia':'talus',1))
+    api.raw(snow(surface,2))
+    api.raw(snow(surface,1))
+    assert.deepEqual(log.map(x=>x.value),[0,1])
+    assert.ok(log[1].order>log[0].order)
+  }
 })

@@ -53,6 +53,14 @@ export function ordinaryPages({actor,client,guard,readObject,tangibleLife,visibl
     if(!(onDelivery||onGameEvent)||!packet||packet.length<6)return
     const op=packet.readUInt32LE(2),{opcode,Reader}=client
     if(onGameEvent&&shipFrames.has(op))return shipEvent(packet,shipFrames.get(op))
+    if(onGameEvent&&op===opcode('LifeDaySnow')&&packet.readUInt16LE()===2){
+      if(packet.length<12||packet.readUInt16LE(6)!==packet.length-12)return
+      const surface=packet.toString('utf8',8,packet.length-4),value=packet.readInt32LE(packet.length-4)
+      const scene=guard().scene
+      if(['tatooine','talus','corellia'].includes(surface)&&scene==='terrain/'+surface+'.trn'&&
+        (value===0||value===1))onGameEvent({order,recipient:actor,scene,kind:'lifeDaySnow',surface,value})
+      return
+    }
     if(onGameEvent&&op===opcode('OpenedContainerMessage')&&packet.readUInt16LE()===2){
       const r=new Reader(packet)
       r.take(6)

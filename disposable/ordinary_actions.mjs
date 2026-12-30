@@ -111,7 +111,7 @@ function quantity(packet,client){
   }
 }
 
-export function ordinaryActions({peer,client,current,authorize,signal,catalog,itemInfo,ground,readPose,renderer,onWaypoint,onImpact,onObservation,onCommandTimer,onMail,onPersonalText,onDelivery,onGameEvent,onPrompt,assets,peers=[],onPeer,tangibleTemplates=[],creatureTemplates=[],onCreature,onGrants,onDefenseSample,collectionSlots=[]}){
+export function ordinaryActions({peer,client,current,authorize,signal,catalog,itemInfo,noTradeTable,ground,readPose,renderer,onWaypoint,onImpact,onObservation,onCommandTimer,onMail,onPersonalText,onDelivery,onGameEvent,onPrompt,assets,peers=[],onPeer,tangibleTemplates=[],creatureTemplates=[],onCreature,onGrants,onDefenseSample,collectionSlots=[]}){
   const actor=peer.actor,fields=actorFields(actor,client),objects=new Map()
   need(valid(actor)&&typeof authorize==='function'&&signal,'Missing ordinary session')
   const tangible=new Set(tangibleTemplates)
@@ -230,7 +230,7 @@ export function ordinaryActions({peer,client,current,authorize,signal,catalog,it
     onObservation?.(event)
   }:onObservation)
   const pages=ordinaryPages({actor,client,guard,readObject,tangibleLife,visibleContents,submit,onPrompt,onDelivery,onGameEvent,visiblePeer:id=>peers.includes(id)&&observers.readPeer(id)})
-  const extra=interactions({actor,client,assets,itemInfo,guard,sequence,objects,readItem,owned,send,
+  const extra=interactions({actor,client,assets,itemInfo,noTradeTable,staticIdentity:row=>attributes.staticIdentity(row),guard,sequence,objects,readItem,owned,send,
     submit,complete,commandPacket,valid,onObservation,onCommandTimer,readObject,readQuest,pages,vendorAttributes:(...args)=>attributes.vendor(...args)})
   const seller=sellerActions({actor,guard,authorize,idle:()=>!pending,pages,readObject,readStatus:extra.api.readStatus})
   const survey=sampling({actor,client,guard,send,sequence,commandPacket,complete,owned,readObject,onObservation})

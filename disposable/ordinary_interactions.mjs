@@ -11,7 +11,7 @@ const named=['startDance','changeDance','startMusic','changeMusic','startBand',
 const plain=['stopDance','stopMusic','pauseMusic','stopGroupDance','stopBand','stopListening','stopWatching']
 const check=(ok,msg='Unavailable ordinary interaction')=>{if(!ok)throw Error(msg)}
 
-export function interactions({actor,client,assets,itemInfo,guard,sequence,objects,readItem,owned,send,
+export function interactions({actor,client,assets,itemInfo,noTradeTable,staticIdentity,guard,sequence,objects,readItem,owned,send,
   submit,complete,commandPacket,valid,onObservation,onCommandTimer,readObject,readQuest,pages,vendorAttributes}){
   const values={cash:null,bank:null,group:null,inviter:null,weapon:null,guildId:null,pvpFaction:null,pvpType:null,inCombat:null,lookAt:null,intendedTarget:null,performanceStart:null,performanceType:null}
   const readStatus=()=>{guard();return {...values}}
@@ -232,25 +232,59 @@ export function interactions({actor,client,assets,itemInfo,guard,sequence,object
         menu=null
       })
   }
+  // Matching no_trade_removable.tab is an eligibility list, not live restriction state.
+  const removable=new Map()
+  if(noTradeTable!==undefined){
+    check(typeof noTradeTable==='string')
+    const [header,types,...rows]=noTradeTable.trimEnd().split(/\r?\n/)
+    check(header.split('\t')[0]==='Object Template'&&header.split('\t')[1]==='legacyOnly'&&
+      types?.split('\t')[1]==='i[0]')
+    for(const row of rows){
+      const [key,legacy]=row.split('\t')
+      check(/^[a-zA-Z0-9_./-]+$/.test(key)&&!key.includes('..')&&!removable.has(key)&&['0','1'].includes(legacy))
+      removable.set(key,legacy==='1')
+    }
+  }
+  function noTradeEligibility(item,lifetime){
+    const s=guard(),target=readObject(item),life=visible(item),meta=itemInfo?.(item,life.template)
+    check(s.session&&target&&target.lifetime===lifetime&&life.arrangement===-1)
+    const parent=readObject(life.parent)
+    const pad=parent?.parent===actor&&parent.template==='object/tangible/datapad/shared_character_datapad.iff'
+    if(!pad){
+      stackTarget(item)
+      let id=life.parent
+      while(id!==s.inventory){
+        check(id!==actor)
+        id=visible(id).parent
+      }
+      check(meta?.tangible===true)
+      if(meta.decorative===true)return {source:'decorative',parent:life.parent}
+    }
+    const identity=staticIdentity(life)
+    let key=identity?.key
+    if(!identity){
+      key=meta?.serverTemplate
+      check(typeof key==='string'&&removable.has(key)&&typeof target.template==='string'&&
+        key.startsWith(pad?'object/intangible/':'object/tangible/')&&
+        meta.sharedTemplate===target.template&&target.template.startsWith(pad?'object/intangible/':'object/tangible/'))
+    }
+    check(removable.has(key))
+    return {source:'no_trade_removable',key,legacyOnly:removable.get(key),
+      revision:key===identity?.key?identity.revision:null,parent:life.parent,parentLifetime:parent?.lifetime??null,
+      containment:pad?'datapad':'inventory'}
+  }
   function removeNoTrade(item,n,index,lifetime){
     const old=menu,entry=old?.offer.entries.find(x=>x.item===index)
     check(old?.item===item&&old.n===n&&old.session&&entry?.enabled&&entry.notify&&
       !entry.parent&&entry.type===157&&entry.label==='@ui_radial:no_trade_removable')
-    const target=old.offer.target
+    const target=old.offer.target,eligibility=noTradeEligibility(item,lifetime)
     function verify(){
-      const s=guard(),meta=itemInfo?.(item,old.life.template)
-      check(old===menu&&s.session===old.session&&stackTarget(item)===old.life&&
-        old.life.arrangement===-1&&meta?.decorative===true&&meta.tangible===true&&
-        target.lifetime===lifetime&&JSON.stringify(readObject(item))===JSON.stringify(target))
-      // Only the selected inventory branch, never a datapad or equipped slot.
-      let parent=old.life.parent
-      while(parent!==s.inventory){
-        check(parent!==actor)
-        parent=visible(parent).parent
-      }
+      check(old===menu&&guard().session===old.session&&visible(item)===old.life&&
+        JSON.stringify(noTradeEligibility(item,lifetime))===JSON.stringify(eligibility)&&
+        JSON.stringify(readObject(item))===JSON.stringify(target))
     }
     verify()
-    return submit(structuredClone({kind:'removeNoTrade',actor,item,sequence:n,entry,target}),
+    return submit(structuredClone({kind:'removeNoTrade',actor,item,sequence:n,entry,target,eligibility}),
       selectPacket(item,entry.type),()=>{verify();menu=null})
   }
   function dummyMenu(kind,item,n,index,cell){
@@ -650,7 +684,7 @@ export function interactions({actor,client,assets,itemInfo,guard,sequence,object
     cancelConversion:(item,page,order)=>answer('cancelConversion',item,page,order),
     consumeCollection:(id,n,index)=>chooseUse('consumeCollection',id,n,index),
     confirmCollection:(item,page,order)=>answer('confirmCollection',item,page,order),
-    removeNoTrade,
+    noTradeEligibility,removeNoTrade,
     placeController:(...args)=>dummyMenu('placeController',...args),
     reportCombatData:(...args)=>dummyMenu('reportCombatData',...args),
     convertArmor:(...args)=>chooseUse('convertArmor',...args),
