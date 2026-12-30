@@ -1,3 +1,4 @@
+import {pairGroup} from './ordinary_pair_group.mjs'
 import {collectionFirsts} from './ordinary_firsts.mjs'
 import {itemCustomization} from './ordinary_customization.mjs'
 import {collectionCoverage,playerFacts} from './ordinary_player.mjs'
@@ -127,7 +128,7 @@ function quantity(packet,client,appearance){
 }
 
 const responseObservers=new WeakMap()
-export function ordinaryActions({peer,client,current,authorize,signal,catalog,itemInfo,noTradeTable,performanceTable,ground,readPose,renderer,onWaypoint,onImpact,onObservation,onCommandTimer,onMail,onPersonalText,onDelivery,onGameEvent,onPrompt,assets,peers=[],onPeer,tangibleTemplates=[],sceneTemplates=[],creatureTemplates=[],onCreature,onGrants,onDefenseSample,collectionSlots=[],collectionFirstKeys=[]}){
+export function ordinaryActions({peer,client,current,authorize,signal,catalog,itemInfo,noTradeTable,performanceTable,ground,readPose,renderer,onWaypoint,onImpact,onObservation,onCommandTimer,onMail,onPersonalText,onDelivery,onGameEvent,onPrompt,assets,peers=[],onPeer,tangibleTemplates=[],sceneTemplates=[],creatureTemplates=[],onCreature,onGrants,onDefenseSample,collectionSlots=[],collectionFirstKeys=[],groupPartner}){
   const actor=peer.actor,fields=actorFields(actor,client),objects=new Map()
   need(valid(actor)&&typeof authorize==='function'&&signal,'Missing ordinary session')
   const tangible=new Set(tangibleTemplates)
@@ -242,6 +243,7 @@ export function ordinaryActions({peer,client,current,authorize,signal,catalog,it
     need(authorize(Object.freeze(request))===true,'Action not authorized')
     guard()
     recheck?.()
+    pair.forming(request)
     return new Promise((resolve,reject)=>{
       pending={resolve,reject,observe,request,progress}
       try{
@@ -403,6 +405,9 @@ export function ordinaryActions({peer,client,current,authorize,signal,catalog,it
   }
   const attributes=ownerAttributes({actor,client,guard,objects,owned,valid,pathFor,sequence,send,complete})
   const observers=peerViews({actor,peers,objects,onPeer,guard,valid,arrangements,pathFor})
+  need(groupPartner===undefined||peers.includes(groupPartner),'Unselected group partner')
+  const pair=pairGroup({actor,partner:groupPartner,client,guard,readStatus:extra.api.readStatus,
+    readPeer:observers.readPeer,objects,sequence,send,complete,commandPacket,valid})
   function readInventory(){
     guard()
     let result=null
@@ -917,6 +922,7 @@ export function ordinaryActions({peer,client,current,authorize,signal,catalog,it
       }
       selected.observe(packet,pages.order(),event)
       extra.observe(packet,event)
+      pair.observe(packet,event,pages.order())
       // parseWorld drops delivery flags and out-of-band data. Only emit a
       // fully framed PERSONAL literal from this actor's original receiver.
       if(onPersonalText&&scene&&event?.type==='chat'&&event.kind==='system'&&
@@ -1011,7 +1017,7 @@ export function ordinaryActions({peer,client,current,authorize,signal,catalog,it
       preview:readDraftPreview,order:pages.order}),
     readCustomization:customization.readCustomization,
     readPlayer(){guard();return waypoints.facts()},
-    readCollectionFirsts:firsts.readCollectionFirsts,
+    ...pair.api,readCollectionFirsts:firsts.readCollectionFirsts,
     readCollectionCoverage(slot){guard();return collectionCoverage(waypoints.progressSource(),slot)},
     readCollection(slot){guard();need(slot,'Missing slot');return waypoints.facts(slot)},
     requestItemAttributes:attributes.requestItemAttributes,

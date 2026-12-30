@@ -1860,6 +1860,30 @@ The existing current-session and action authorization checks apply.
   readback of the participation setting. Keep it unknown and never retry
   a toggle on silence.
 
+### End an exclusive ordinary pair group
+
+Set `groupPartner` to the selected other actor ID and include it in
+`peers` before the ordinary invite or join. Each receiver needs both
+actors observed solo, the accepted formation command, matching group
+IDs and a complete GRUP membership vector for just this pair. The first
+member is the leader. A solo-leader baseline can accept one partner append.
+Changed membership, lost visibility or a replaced peer invalidates selection.
+
+Use the exact object returned by `actions.readPairGroup()` (null when
+unavailable). Choose one sender across both sessions. The leader can call
+`await actions.disband(selection)` or the other member can call
+`await actions.leaveGroup(selection)`. The existing host authorizer must
+check both current dedicated sessions and their matching pair selections,
+and reserve one exclusive use across both senders. Check kind, actor,
+partner, group, leader, membership revision, receipt order, sequence,
+exclusive true, zero target and empty params. The stock command has no
+server-side expected roster parameter. Keep membership exclusive during
+dispatch. Each receiver consumes its local selection before sending.
+
+The result reports only the sender's matching command queue response.
+Observe each owner's own `readStatus().group` returning to `'0'` independently.
+A disconnect or a missing peer supplies no proof of departure.
+
 ### Observe a refused ordinary container transfer
 
 Use `actions.transferObserved(item,destination,{exclusive:true})` only when

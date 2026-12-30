@@ -2555,3 +2555,66 @@ test('groupdance is an explicit self toggle independent of performance, notices 
   assert.equal(sent.length,1)
   assert.equal(api.readStatus().performanceType,7)
 })
+
+test('ordinary exclusive pair cleanup needs fresh solo formation, exact GRUP roster and current role',async()=>{
+  const group='333',partner='202',member=id=>cat(net(id),str(''))
+  const baseline=members=>pack(6,cat(u(11,2),Buffer.alloc(12),u(members.length),u(7),...members.map(member),
+    Buffer.alloc(8+2+2+4+8+4+8+2+12)),false,group,'PURG')
+  const append=(id,index)=>pack(6,cat(u(1,2),u(2,2),u(1),u(8),Buffer.of(1),u(index,2),member(id)),true,group,'PURG')
+  async function setup(leader,members,authorize=()=>true){
+    const {api,event,sent}=session({peers:[partner],groupPartner:partner,authorize})
+    const set=(id,g)=>api.raw(pack(6,cat(u(1,2),u(13,2),net(g)),true,id))
+    seen(event,partner,'0')
+    set(actor,0)
+    set(partner,0)
+    if(!leader)api.raw(pack(6,cat(u(1,2),u(14,2),net(partner),str(''),net(0)),true))
+    const forming=leader?api.invite(partner):api.join(partner)
+    event({type:'result',kind:'say',sequence:1,result:0})
+    await forming
+    seen(event,group)
+    set(actor,group)
+    set(partner,group)
+    assert.equal(api.readPairGroup(),null)
+    api.raw(baseline(members))
+    return {api,event,sent,set}
+  }
+  for(const leader of [true,false]){
+    const requests=[]
+    const {api,event,sent,set}=await setup(leader,leader?[actor]:[partner,actor],r=>{requests.push(r);return true})
+    if(leader)api.raw(append(partner,1))
+    const scope=api.readPairGroup()
+    assert.equal(scope.leader,leader?actor:partner)
+    const end=leader?api.disband:api.leaveGroup
+    assert.throws(()=>(leader?api.leaveGroup:api.disband)(scope))
+    assert.throws(()=>end({...scope}))
+    const reply=end(scope)
+    assert.throws(()=>end(scope))
+    assert.equal(requests[1].exclusive,true)
+    assert.equal(sent[1].readUInt32LE(30),opcode(leader?'disband':'leavegroup'))
+    assert.equal(sent[1].readBigInt64LE(34),0n)
+    assert.equal(sent[1].length,46)
+    const ack=id=>api.raw(cat(header('ObjControllerMessage',5),u(11),u(279),net(id),u(0),u(2),u(0),u(0),u(0)))
+    ack(partner)
+    ack(actor)
+    assert.equal((await reply).result,0)
+    assert.equal(api.readStatus().group,group)
+    set(actor,0)
+    assert.equal(api.readStatus().group,'0')
+    assert.equal(api.readPeer(partner).group,group)
+    assert.throws(()=>end(scope))
+    assert.equal(sent.length,2)
+  }
+  const over=await setup(true,[actor,partner,'404'])
+  assert.equal(over.api.readPairGroup(),null)
+  const denied=await setup(true,[actor,partner],r=>r.kind==='invite')
+  assert.throws(()=>denied.api.disband(denied.api.readPairGroup()))
+  assert.equal(denied.sent.length,1)
+  const race=await setup(true,[actor,partner],r=>{
+    if(r.kind==='disband')race.api.raw(append('404',2))
+    return true
+  })
+  const original=race.api.readPairGroup()
+  assert.ok(original)
+  assert.throws(()=>race.api.disband(original))
+  assert.equal(race.sent.length,1)
+})
