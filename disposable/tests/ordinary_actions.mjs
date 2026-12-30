@@ -1290,8 +1290,10 @@ test('token quote binds the vendor chain, observed denomination text, credits an
   seen(event,'303','302')
   await assert.rejects(api.requestTokenQuote('303','401'))
   let cost='Cost\n[2] Coin\n3 credits'
-  for(const n of [1,2,3]){
-    if(n===3)cost='Cost:\n12 credits.'
+  const justify=Buffer.from('5c5e3030310a','hex').toString()
+  const prefixes=['Cost:\n',justify,justify+justify,'\\^002\n','\\^001\r\n',justify+'+',justify+'-',justify+'1','\\^\n']
+  for(let n=1;n<=2+prefixes.length;n++){
+    if(n>=3)cost=prefixes[n-3]+'12 credits.'
     const answer=cat(header('AttributeListMessage',5),net(303),str('example'),
       u(1),str('@set_bonus:vendor_cost'),wide(cost),u(n))
     const q=api.requestTokenQuote('303','301')
@@ -1303,9 +1305,16 @@ test('token quote binds the vendor chain, observed denomination text, credits an
       Buffer.of(2,0,7,0,1),wide(''),Buffer.of(n)))
     event({type:'menu',id:'303',sequence:n,entries:[{item:1,parent:0,flags:3,type:69,label}]})
     await menu
-    if(n===3){
-      const price={prefix:'Cost:\n',tokens:[],credits:12,creditSuffix:' credits.'}
+    if(n>=3){
+      const price={prefix:prefixes[n-3],tokens:[],credits:12,creditSuffix:' credits.'}
       const confirm=patch=>api.confirmTokenPurchase('303',n,1,{...price,...patch})
+      if(n>4){
+        const count=sent.length
+        assert.throws(()=>confirm({}))
+        assert.equal(sent.length,count)
+        api.discardTokenQuote()
+        continue
+      }
       for(const patch of [{prefix:'Cost\n'},{credits:0},{credits:11},{creditSuffix:' credits'},
           {prefix:'Cost:\n1',credits:2},{creditSuffix:'2 credits.',credits:1}])
         assert.throws(()=>confirm(patch))

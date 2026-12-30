@@ -198,10 +198,12 @@ export function interactions({actor,client,assets,itemInfo,noTradeTable,performa
     check(typeof prefix==='string'&&!/\[\d+\]/.test(prefix)&&Array.isArray(tokens)&&
       Number.isSafeInteger(credits)&&credits>=0&&(!credits||typeof creditSuffix==='string'&&creditSuffix&&!/^[0-9]|[\r\n]/.test(creditSuffix)))
     if(!tokens.length){
-      // The host supplies the original, untrimmed localized price fragments.
+      // Ignore only the stock leading justification escape during validation.
+      // Equality and authorization below retain both original fragments.
+      const justify='\\^001\n'
+      const plain=prefix.startsWith(justify)?prefix.slice(justify.length):prefix
       check(old.buy&&credits>0&&credits<=2147483647&&prefix&&prefix.isWellFormed()&&
-        creditSuffix.isWellFormed()&&creditSuffix.trim()&&!/[0-9]/.test(prefix+creditSuffix)&&
-        !/[+-]\s*$/.test(prefix)&&!(prefix+creditSuffix).includes('\0'))
+        creditSuffix.isWellFormed()&&creditSuffix.trim()&&!/[0-9+\-\\^\0]/.test(plain+creditSuffix))
     }
     let cost=prefix
     const keys=new Set(),labels=new Set()
