@@ -1,3 +1,4 @@
+import {recipientMail} from './ordinary_mail.mjs'
 import {records} from './ordinary_records.mjs'
 import {ordinaryWork} from './ordinary_work.mjs'
 import {ownerBuffs} from './ordinary_creature.mjs'
@@ -106,7 +107,7 @@ function quantity(packet,client){
   }
 }
 
-export function ordinaryActions({peer,client,current,authorize,signal,catalog,itemInfo,ground,readPose,renderer,onWaypoint,onObservation,onCommandTimer,onPersonalText,onDelivery,onGameEvent,onPrompt,assets,peers=[],onPeer,collectionSlots=[]}){
+export function ordinaryActions({peer,client,current,authorize,signal,catalog,itemInfo,ground,readPose,renderer,onWaypoint,onObservation,onCommandTimer,onMail,onPersonalText,onDelivery,onGameEvent,onPrompt,assets,peers=[],onPeer,collectionSlots=[]}){
   const actor=peer.actor,fields=actorFields(actor,client),objects=new Map()
   need(valid(actor)&&typeof authorize==='function'&&signal,'Missing ordinary session')
   const waypoints=waypointList(actor,client)
@@ -174,6 +175,7 @@ export function ordinaryActions({peer,client,current,authorize,signal,catalog,it
       return {submitted:true}
     }catch(error){close(error);throw error}
   }
+  const mail=recipientMail(actor,client,guard,onMail)
   const work=ordinaryWork({actor,guard,objects,owned,client,onObservation,readObject})
   const buffs=ownerBuffs(actor,client,guard,onObservation)
   const pages=ordinaryPages({actor,client,guard,submit,onPrompt,onDelivery,onGameEvent,visiblePeer:id=>peers.includes(id)&&observers.readPeer(id)})
@@ -435,10 +437,11 @@ export function ordinaryActions({peer,client,current,authorize,signal,catalog,it
       contents:[...objects.values()].filter(o=>o.parent===destination)
         .map(({id,quantity,arrangement})=>({id,quantity,arrangement})).sort((a,b)=>a.id.localeCompare(b.id))
     })
+    const notices=[]
     const before=observation?snapshot():null
     if(equip&&observation)need(before.lifetime,'Missing item lifetime')
     const changed=()=>JSON.stringify(snapshot())!==JSON.stringify(before)
-    const evidence=()=>({actor,sequence:seq,reply,notice,before,after:snapshot()})
+    const evidence=()=>({actor,sequence:seq,reply,notice,...(equip?{notices}:{}),before,after:snapshot()})
     const mode=observation?{observeRefusal:true,exclusive:observation.exclusive}:{}
     return send({kind:equip?'equip':'transfer',actor,item,destination,arrangement,sequence:seq,...mode},
       transferPacket(actor,seq,item,destination,arrangement,kind,client.opcode),(event,_changes,_capacity,packet)=>{
@@ -448,6 +451,7 @@ export function ordinaryActions({peer,client,current,authorize,signal,catalog,it
             if(equip){
               if(notice||!incoming.itemMatched)ambiguous=true
               notice={...incoming,order:pages.order()}
+              notices.push(notice)
             }else if(!incoming.full||notice||!['0',destination].includes(incoming.target))ambiguous=true
             if(incoming.full)notice=incoming
           }
@@ -618,6 +622,7 @@ export function ordinaryActions({peer,client,current,authorize,signal,catalog,it
       pages.observe(event)
       survey.observe(packet,event,pages.order())
       replicated.observe(packet,event)
+      mail.observe(packet,pages.order())
       work.observe(packet,pages.order())
       buffs.observe(packet,pages.order())
       selected.observe(packet,pages.order(),event)
@@ -709,7 +714,7 @@ export function ordinaryActions({peer,client,current,authorize,signal,catalog,it
       JSON.stringify(position())===JSON.stringify(original),'No matched rendered frame')
     return frame
   }
-  return Object.freeze({...extra.api,...replicated.api,...work.api,readBuffs:buffs.readBuffs,readProgress,readTemplate,readQuestFlags:questId=>{guard();return waypoints.flags(questId)},...seller,...survey.api,...selected.api,...pages.api,readObject,readQuest,readExperience,
+  return Object.freeze({...extra.api,...replicated.api,...work.api,selectMail:mail.selectMail,readBuffs:buffs.readBuffs,readProgress,readTemplate,readQuestFlags:questId=>{guard();return waypoints.flags(questId)},...seller,...survey.api,...selected.api,...pages.api,readObject,readQuest,readExperience,
     readPlayer(){guard();return waypoints.facts()},
     readCollection(slot){guard();need(slot,'Missing slot');return waypoints.facts(slot)},
     requestItemAttributes:attributes.requestItemAttributes,

@@ -2408,3 +2408,18 @@ heroic token box entries. Preserve exact static keys across snapshots.
 Missing counts remain unknown. Observe inventory, wallet, refusal and
 delivered object independently. A listed cost cannot prove the actual
 discount or debit. Partial inventory cannot establish a total.
+
+### Recipient observations
+
+Include ordinary_mail.mjs. With optional onMail, retain the original
+header object on this session. Call selectMail(header) before the
+separately authorized stock read action. Studio never requests mail.
+Only the matching returned body emits header false with original, order,
+body, raw out-of-band bytes and ordered rows. Unsupported packing leaves
+rows null. Preserve privacy and use the actual key and arguments to
+interpret any standings. Header and body status can differ. Packed
+spam guild_member_login and guild_member_logoff also retain the literal
+personalProse roles.target.text.
+
+equipObserved includes notices in receiver order up to settlement.
+Prop skill and combat messages without an item link stay ambiguous.

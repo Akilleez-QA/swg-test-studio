@@ -41,7 +41,8 @@ export function selections({actor,client,guard,submit,readObject,readQuest,onObs
         const id=r.id(),label=ref()
         const bytes=r.take(2*r.u32())
         roles[role]={id,label}
-        if(role==='target'&&message.table==='set_bonus'&&message.key==='vendor_item_purchased'){
+        if(role==='target'&&(message.table==='set_bonus'&&message.key==='vendor_item_purchased'||
+            message.table==='spam'&&['guild_member_login','guild_member_logoff'].includes(message.key))){
           const literal=bytes.toString('utf16le')
           if(!literal.isWellFormed())return
           roles.target.text=literal||null
@@ -132,7 +133,7 @@ export function selections({actor,client,guard,submit,readObject,readQuest,onObs
     if(n){
       if(packet.length!==15+n*2||packet.readUInt32LE(packet.length-4)!==0)return
       const key=packet.toString('utf16le',11,11+2*n)
-      if(/^@(base_player:species_cannot_equip|ep3\/cybernetic:cannot_equip|container_error_message:container(?!00)\d\d)$/.test(key))
+      if(/^@(error_message:prop_(no_prop_skill|no_dual_skill|not_in_combat)|base_player:(species_cannot_equip|bio_link_wrong_faction|bio_link_wrong_overt_faction|must_equip_from_inventory)|ep3\/cybernetic:cannot_equip|container_error_message:container(?!00)\d\d)$/.test(key))
         return {key:key.slice(1),itemMatched:false}
       return
     }
@@ -141,6 +142,8 @@ export function selections({actor,client,guard,submit,readObject,readQuest,onObs
     const {message,roles}=data,key=message.table+':'+message.key
     if(!['0',actor].includes(roles.actor.id))return
     const target=roles.target.id,other=roles.other.id
+    if(/^error_message:prop_(no_prop_skill|no_dual_skill|not_in_combat)$/.test(key))
+      return {key,target,other,itemMatched:false}
     if(['spam:armor_no_cert','spam:weapon_no_cert'].includes(key))
       return {key,target,other,itemMatched:target===item}
     if(/^container_error_message:container(?!00)\d\d(_prose)?$/.test(key))

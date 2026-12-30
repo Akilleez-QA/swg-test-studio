@@ -1274,3 +1274,48 @@ test('observed loose and boxed denominations keep zero separate from missing',as
     else assert.deepEqual(result.boxCounts,[{key:'coin',count:0},{key:'other',count:5}])
   }
 })
+
+test('only selected original recipient mail exposes ordered prose with an empty body',()=>{
+  const rows=[],notices=[]
+  const {api,sent}=session({onMail:m=>rows.push(m),onObservation:m=>notices.push(m)})
+  const role=text=>cat(net(0),str(''),u(0),str(''),wide(text))
+  const part=n=>{
+    const b=cat(Buffer.of(1),u(0xffffffff),str('spam'),u(0),str('guild_member_login'),
+      role(''),role('Name'),role(''),u(n),Buffer.alloc(5))
+    return cat(u(b.length%2,2),b,Buffer.alloc(b.length%2))
+  }
+  const send=(h,from='system',data=Buffer.alloc(0))=>api.raw(cat(header('ChatPersistentMessageToClient',2),
+    str(from),str('game'),str('server'),u(44),Buffer.of(h),wide(''),wide('subject'),
+    u(data.length/2),data,Buffer.of(78),u(100)))
+  send(1)
+  send(0)
+  assert.equal(rows.length,1)
+  assert.throws(()=>api.selectMail({...rows[0]}))
+  api.selectMail(rows[0])
+  send(0,'different')
+  assert.equal(rows.length,1)
+  send(1)
+  api.selectMail(rows[1])
+  send(0,'system',cat(part(3),part(1)))
+  assert.equal(rows[2].original,rows[1])
+  assert.equal(rows[2].body,'')
+  assert.deepEqual(rows[2].rows.map(r=>r.integer),[3,1])
+  assert.equal(sent.length,0)
+  api.raw(cat(header('ChatSystemMessage',4),Buffer.of(0),wide(''),u(part(1).length/2),part(1)))
+  assert.equal(notices.at(-1).roles.target.text,'Name')
+})
+
+test('unlinked prop notices stay ambiguous in original order',async()=>{
+  const {api,event}=session()
+  seen(event,'201',actor)
+  seen(event,'204','201')
+  event({type:'details',id:'204',fields:{count:1}})
+  const result=api.equipObserved('204',1,{exclusive:true})
+  const keys=['prop_no_dual_skill','prop_not_in_combat','prop_no_prop_skill'].map(x=>'error_message:'+x)
+  for(const key of keys)api.raw(cat(header('ChatSystemMessage',4),Buffer.of(0),wide('@'+key),u(0)))
+  event({type:'result',sequence:1,result:0})
+  const row=await result
+  assert.equal(row.status,'ambiguous')
+  assert.deepEqual(row.notices.map(x=>x.key),keys)
+  assert.deepEqual(row.before,row.after)
+})
