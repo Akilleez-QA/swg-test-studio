@@ -99,7 +99,7 @@ function quantity(packet,client){
   }
 }
 
-export function ordinaryActions({peer,client,current,authorize,signal,catalog,itemInfo,ground,readPose,renderer,onWaypoint,onObservation,onPersonalText,onDelivery,onPrompt,assets,peers=[],onPeer}){
+export function ordinaryActions({peer,client,current,authorize,signal,catalog,itemInfo,ground,readPose,renderer,onWaypoint,onObservation,onCommandTimer,onPersonalText,onDelivery,onPrompt,assets,peers=[],onPeer}){
   const actor=peer.actor,fields=actorFields(actor,client),objects=new Map()
   need(valid(actor)&&typeof authorize==='function'&&signal,'Missing ordinary session')
   const waypoints=waypointList(actor,client)
@@ -159,7 +159,7 @@ export function ordinaryActions({peer,client,current,authorize,signal,catalog,it
   }
   const pages=ordinaryPages({actor,client,guard,submit,onPrompt,onDelivery})
   const extra=interactions({actor,client,guard,sequence,objects,readItem,owned,send,
-    submit,complete,commandPacket,valid,onObservation,readObject,readQuest})
+    submit,complete,commandPacket,valid,onObservation,onCommandTimer,readObject,readQuest})
   const inventoryRows=new Map(),children=new Map()
   function inventoryChanges(id,oldParent){
     if(!onObservation||!id)return
@@ -627,7 +627,10 @@ export function ordinaryActions({peer,client,current,authorize,signal,catalog,it
       JSON.stringify(position())===JSON.stringify(original),'No matched rendered frame')
     return frame
   }
-  return Object.freeze({...extra.api,...pages.api,readObject,readQuest,readExperience,requestItemAttributes:attributes.requestItemAttributes,
+  return Object.freeze({...extra.api,...pages.api,readObject,readQuest,readExperience,
+    readPlayer(){guard();return waypoints.facts()},
+    readCollection(slot){guard();need(slot,'Missing slot');return waypoints.facts(slot)},
+    requestItemAttributes:attributes.requestItemAttributes,
     readServerTime:attributes.readServerTime,readPeer:observers.readPeer,raw,close,readItem,readInventory,readEquipment,readLocation,transfer:(item,dest,slot)=>transfer(item,dest,slot),transferObserved,readWaypoints,readWaypointProgress,
     createWaypoint:input=>waypoint('createWaypoint','0',input),
     deleteWaypoint:id=>waypoint('deleteWaypoint',id),equip:(item,slot)=>transfer(item,actor,slot),

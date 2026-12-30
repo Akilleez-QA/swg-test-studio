@@ -745,3 +745,48 @@ test('matched category enumeration and attribute inheritance use canonical CRCs'
   assert.equal(result[1].category,257)
   assert.deepEqual(result[1].attributes.map(x=>x.attributeCrc),[opcode('Own'),opcode('name')])
 })
+
+test('owner player views retain actual counters, draft references, pet bar and separate owner timers',()=>{
+  const timers=[],{api,event}=session({onCommandTimer:t=>timers.push(t)})
+  const frame=(view,data,d=false)=>api.raw(pack(view,data,d,'111','YALP'))
+  event({type:'object',present:true,id:'111',template:'object/player/shared_player.iff'})
+  event({type:'parent',id:'111',parent:actor})
+  frame(3,cat(u(20,2),u(0),str(''),u(0),str(''),Buffer.alloc(20),str(''),Buffer.alloc(12),str('example'),
+    u(12),u(2),net(99),u(7),u(2),u(10),Buffer.of(128,2),Buffer.alloc(10)))
+  frame(6,cat(u(17,2),u(0),str(''),u(0),str(''),Buffer.of(0),u(4),Buffer.alloc(12),u(44),
+    str(''),Buffer.of(0),Buffer.alloc(8+8),str(''),Buffer.alloc(8),str('')))
+  const draft=cat(u(14),u(15),u(2))
+  frame(9,cat(u(29,2),Buffer.alloc(16),u(1),u(5),Buffer.of(0),draft,Buffer.alloc(16+16+28+16+8),
+    net(78),u(1),u(1),str('first'),Buffer.alloc(8+16+1+20)))
+  assert.equal(api.readPlayer(),null)
+  event({type:'baselines',id:'111'})
+  event({type:'baselines',id:actor})
+  const slot={counterTypeSlot:true,slotIdIndex:0,beginSlotId:7,endSlotId:10}
+  assert.equal(api.readCollection(slot),5)
+  const before=api.readPlayer()
+  assert.equal(before.gcw.lifetimePoints,'99')
+  assert.equal(before.rank.actualCalcTime,44)
+  assert.equal(before.drafts.rows[0].references,2)
+  assert.equal(before.pet.id,'78')
+  frame(9,cat(u(2,2),u(3,2),u(1),u(6),Buffer.of(1),draft,u(21,2),u(3),u(4),
+    Buffer.of(3),u(2,2),str('second'),str('third')),true)
+  assert.deepEqual(api.readPlayer().pet.commands.rows,['second','third'])
+  assert.deepEqual(api.readPlayer().drafts.rows,[])
+  frame(9,cat(u(1,2),u(21,2),u(1),u(6),Buffer.of(4)),true)
+  assert.equal(api.readPlayer().pet,null)
+  assert.equal(api.readCollection(slot),5)
+  for(const id of ['202',actor])api.raw(cat(header('ObjControllerMessage',5),u(11),u(1096),net(id),
+    u(0),Buffer.of(4),u(0),u(0),u(11),u(0),u(0)))
+  assert.equal(timers.length,1)
+  assert.equal(timers[0].values.cooldown.groupCRC,11)
+})
+
+test('owner guild reply and observed weapon and target fields remain independent',()=>{
+  const rows=[]
+  const {api}=session({onObservation:e=>rows.push(e)})
+  api.raw(pack(6,cat(u(4,2),u(12,2),net(201),u(15,2),u(9),u(16,2),net(202),u(17,2),net(203)),true))
+  assert.equal(api.readStatus().guildId,9)
+  assert.equal(api.readStatus().intendedTarget,'203')
+  for(const who of ['202',actor])api.raw(cat(header('GuildResponseMessage',4),net(who),str('example'),str('member')))
+  assert.deepEqual(rows.filter(x=>x.kind==='guildResponse'),[{actor,kind:'guildResponse',guildName:'example',memberTitle:'member'}])
+})

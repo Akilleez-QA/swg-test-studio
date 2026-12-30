@@ -1,3 +1,4 @@
+import {updatePlayer,playerFacts} from './ordinary_player.mjs'
 // Owner-only PLAY view 8. A partial list must never authorize destruction.
 const need=ok=>{if(!ok)throw Error('Incomplete waypoint stream')}
 const template='object/player/shared_player.iff'
@@ -98,11 +99,12 @@ export function waypointList(actor,{Reader,opcode}){
         }
       }
       if(player&&event.type==='baselines')player.ready=true
-      if(!packet||packet.length<19||packet[18]!==8)return
+      if(!packet||packet.length<19)return
       const op=packet.readUInt32LE(2)
       if(op!==base&&op!==delta)return
       const key=String(packet.readBigInt64LE(6)),p=players.get(key)
       if(!p)return
+      if(packet[18]!==8)return updatePlayer(p,packet,Reader,op===delta)
       need(packet.readUInt16LE()===5&&packet.toString('latin1',14,18)==='YALP'&&
         packet.readUInt32LE(19)===packet.length-23&&!!p.state===(op===delta))
       const {state,changes}=view(new Reader(packet.subarray(23)),op===delta,p.state,p)
@@ -116,5 +118,9 @@ export function waypointList(actor,{Reader,opcode}){
     if(invalid||!data||!actorReady||!players.get(owner)?.ready)return null
     return {key,revision:data.revision,value:structuredClone(data.rows.get(key)??null)}
   }
-  return {read,receive,query}
+  function facts(slot){
+    const p=players.get(owner)
+    return invalid||!actorReady||!p?.ready?null:playerFacts(p,slot)
+  }
+  return {read,receive,query,facts}
 }

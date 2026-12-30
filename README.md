@@ -2121,3 +2121,32 @@ Only the original successful reply object permits a separate authorized
 include numeric result and independent before and atReply balance samples.
 Observe inventory changes and later readStatus updates separately. Neither
 reply proves item arrival or a specific balance change. No automatic retries.
+
+### Additional owner observations
+
+Include `disposable/ordinary_player.mjs` alongside `waypoints.mjs`. Attach
+the ordinary receiver before the scene. After the actor and its attached
+PlayerObject finish baselines, `readPlayer()` returns the following observations.
+Missing or discontinuous views return null independently.
+
+* `gcw` contains points, kills and lifetime totals (64-bit points as a decimal
+  string). `rank` includes progress, faction maxima and actualCalcTime. The
+  next calculation timestamp is server-only.
+* `drafts.rows` contains serverCRC, sharedCRC and grant references. Check
+  actual item containment and attributes separately for consumption or uses.
+* `pet.id`, `pet.commands.rows` and `pet.toggled.rows` preserve the current
+  pet field and ordered bar strings. A command label supplies no training,
+  device binding or activation proof.
+* Call `readCollection({slotIdIndex, beginSlotId, endSlotId, counterTypeSlot})`
+  with the matched CollectionsDataTable slot metadata (boolean counter flag).
+  A bit slot uses the first bit. Counters use the inclusive range. Native
+  out-of-length bits read as zero only with a complete observed BitArray.
+  These values do not identify a grant source or remaining eligibility.
+
+`readStatus()` and status changes also expose weapon, lookAt, intendedTarget
+and guildId. `onObservation` reports an owner-targeted `guildResponse` when
+received. This is a single response, without a roster subscription.
+The optional `onCommandTimer` receives all owner CM_commandTimer records,
+including both group CRCs when present. Preserve zero fields. Correlate only
+when independent command and sequence evidence exists. Read current values
+again on a new World after reconnect. No prior snapshot carries over.

@@ -11,8 +11,8 @@ const plain=['stopDance','stopMusic','pauseMusic','stopGroupDance','stopBand','s
 const check=(ok,msg='Unavailable ordinary interaction')=>{if(!ok)throw Error(msg)}
 
 export function interactions({actor,client,guard,sequence,objects,readItem,owned,send,
-  submit,complete,commandPacket,valid,onObservation,readObject,readQuest}){
-  const values={cash:null,bank:null,group:null,inviter:null,performanceStart:null,performanceType:null}
+  submit,complete,commandPacket,valid,onObservation,onCommandTimer,readObject,readQuest}){
+  const values={cash:null,bank:null,group:null,inviter:null,weapon:null,guildId:null,lookAt:null,intendedTarget:null,performanceStart:null,performanceType:null}
   const readStatus=()=>{guard();return {...values}}
   let menu,question,unstack,menuSequence=0
   const emit=event=>onObservation?.(Object.freeze({actor,...event}))
@@ -309,7 +309,23 @@ export function interactions({actor,client,guard,sequence,objects,readItem,owned
     })
   }
   function observe(packet,e){
+    if(onCommandTimer&&ownerFrame(packet,1096)){
+      guard()
+      const r=new client.Reader(packet)
+      r.take(26)
+      onCommandTimer({actor,...timer(r,client.opcode,{})})
+    }
     observePackup(packet)
+    if(onObservation&&packet?.length>=14&&packet.readUInt32LE(2)===client.opcode('GuildResponseMessage')&&
+       String(packet.readBigInt64LE(6))===actor){
+      guard()
+      const r=new client.Reader(packet)
+      check(r.u16()===4)
+      r.take(12)
+      const guildName=r.text(),memberTitle=r.text()
+      check(r.pos===packet.length)
+      emit({kind:'guildResponse',guildName,memberTitle})
+    }
     if(packet?.length>=6&&packet.readUInt32LE(2)===client.opcode('EnterTicketPurchaseModeMessage')){
       const r=new client.Reader(packet)
       check(r.u16()===4)

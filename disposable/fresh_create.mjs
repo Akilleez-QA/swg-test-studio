@@ -66,10 +66,13 @@ export async function load(library,{ordinaryWorld=false}={}) {
       source=replace(source,'else if (creature && [9,15,19,20].includes(field)) body.int();',`
       else if (creature && field===20) fields.performanceType=body.int();
       else if (creature && field===19) fields.performanceStart=body.int();
-      else if (creature && [9,15].includes(field)) body.int();`)
+      else if (creature && field===15) fields.guildId=body.int();
+      else if (creature && field===9) body.int();`)
       source=replace(source,'else if (creature && [12,13,16,17].includes(field)) body.take(8);',`
       else if (creature && field===13) fields.group=body.id();
-      else if (creature && [12,16,17].includes(field)) body.take(8);`)
+      else if (creature && field===12) fields.weapon=body.id();
+      else if (creature && field===16) fields.lookAt=body.id();
+      else if (creature && field===17) fields.intendedTarget=body.id();`)
       source=replace(source,'else if (creature && field===14) { body.take(8); body.text(); body.take(8); }',
         'else if (creature && field===14) { fields.inviter=body.id(); body.text(); body.take(8); }')
     }
