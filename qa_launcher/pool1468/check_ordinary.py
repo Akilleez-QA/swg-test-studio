@@ -64,6 +64,34 @@ def exercise(root, state, routes, rejects):
     rejects(reserve)
     rejects(lambda: accounts.reserve(root,seed,'W5','another',key='separate',approval=approval,
         expires=200,username=login,live=[],verify=lambda _:approval))
+    renewal = deepcopy(seed)
+    def renew(**overrides):
+        args = dict(options,expected=b.fingerprint(reserved),expires=300,unused=lambda old: receipt)
+        return accounts.renew(root,renewal,attempt,**dict(args,**overrides))
+    rejects(renew)
+    renewal['now']=200
+    frozen=deepcopy(renewal)
+    rejects(lambda:renew(expected=b.fingerprint('other')))
+    rejects(lambda:renew(unused=lambda _:True))
+    rejects(lambda:renew(username='qa'+'b'*13))
+    rejects(lambda:renew(live=[(attempt,1)]))
+    rejects(lambda:renew(live=[('other',10)]))
+    rejects(lambda:renew(expires=200))
+    assert renewal==frozen
+    successor=renew()
+    new=successor['attempt']
+    assert new!=attempt and renewal[accounts.RENEWALS][attempt]['original']==reserved
+    assert op.charged(renewal,[])==1 and renewal['holds'][new]['locks']==seed['holds'][attempt]['locks']
+    rejects(renew)
+    with patch.dict(os.environ,{'CODEX_THREAD_ID':routes['W4']},clear=True):
+        rejects(lambda:accounts.claim(root,renewal,attempt,**options))
+        accounts.claim(root,renewal,new,**options)
+        rejects(lambda:accounts.claim(root,renewal,new,**options))
+    renewal['now']=300
+    consumed=deepcopy(renewal)
+    rejects(lambda:accounts.renew(root,renewal,new,expected=b.fingerprint(renewal[accounts.FIELD][new]),
+                                  expires=400,unused=lambda _:receipt,**options))
+    assert renewal==consumed
     assert pull.occupied(seed)[0]['attempt']==attempt
     with patch.dict(os.environ,{'CODEX_THREAD_ID':routes['W4']},clear=True):
         rejects(lambda:accounts.claim(root,seed,attempt,**dict(options,username='qa'+'b'*13)))

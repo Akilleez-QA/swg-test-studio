@@ -10,6 +10,7 @@ import ordinary_profiles as profiles
 from ordinary_profiles import _check, pin, board, parity, pull, queue
 
 FIELD = 'ordinary_accounts'
+RENEWALS = 'ordinary_account_renewals'
 
 
 def account(username):
@@ -74,11 +75,56 @@ def reserve(root, state, tester, slot, *, key, username, approval, expires, live
                approval=deepcopy(approval), account=account(username), role=board.name(role),
                roster=pin(state['setup']['slots']), status='reserved')
     attempt = row['attempt']
-    _check(attempt not in state.get(FIELD, {}))
+    _check(attempt not in state.get(FIELD, {}) and attempt not in state.get(RENEWALS, {}))
     row['source'] = _validate(root, state, row, username, live, verify)
     state.setdefault(FIELD, {})[attempt] = row
     state['holds'][attempt] = _hold(row)
     return deepcopy(row)
+
+
+def renew(root, state, attempt, *, expected, username, expires, live, verify, unused):
+    """Replace an expired unused reservation atomically under the manager's driver gate."""
+    profiles._manager(root, state)
+    old = state[FIELD][attempt]
+    now = state['now']
+    _check(expected == pin(old) and old['attempt'] == attempt and old['status'] == 'reserved'
+           and attempt not in state.get(RENEWALS, {}) and state['holds'].get(attempt) == _hold(old))
+    _check(type(old['issued']) is int and type(old['expires']) is int
+           and old['issued'] < old['expires'] <= old['issued'] + pull.TTL and old['expires'] <= now
+           and type(expires) is int and now < expires <= now + pull.TTL)
+    live = tuple(live)
+    _check(not any(a == attempt for a,_ in live) and callable(unused))
+    _check(not any(j.get('attempt') == attempt for table in ('jobs','fresh766','fresh_actors')
+                   for j in state.get(table, {}).values()))
+    scope = profiles._scope(root, state, old['tester'])
+    scope.update(key=old['key'], slot=old['slot'], account=account(username), role=old['role'],
+                 roster=pin(state['setup']['slots']), approval=deepcopy(old['approval']),
+                 issued=old['issued'], expires=old['expires'], attempt=attempt)
+    _check(old == dict(scope, status='reserved', source=old['source']))
+    board.verify(root, scope['approval'], {'approvals'})
+    board.verify(root, old['source'], {'results','approvals','evidence'})
+    _check(verify(deepcopy(scope)) == old['source'])
+    evidence = deepcopy(unused(deepcopy(old)))
+    _check(type(evidence) is dict)
+    board.verify(root, evidence, {'results','evidence'})
+
+    # Only the private candidate view excludes the exact old hold. The
+    # transaction never exposes a free slot, account, tester or client seat.
+    candidate = dict(state, holds=dict(state['holds']), ordinary_accounts=dict(state[FIELD]),
+                     ordinary_account_renewals=dict(state.get(RENEWALS, {})))
+    del candidate[FIELD][attempt]
+    del candidate['holds'][attempt]
+    history = dict(original=deepcopy(old), digest=expected, evidence=evidence, renewed_at=now)
+    candidate[RENEWALS][attempt] = history
+    replacement = reserve(root, candidate, old['tester'], old['slot'], key=old['key'],
+                          username=username, approval=scope['approval'], expires=expires,
+                          live=live, verify=verify, role=old['role'])
+    new = replacement['attempt']
+    _check(all(a != new for a,_ in live) and pin(old) == expected
+           and state['holds'].get(attempt) == _hold(old))
+    history.update(successor=new, successor_digest=pin(replacement))
+    state.update({k:candidate[k] for k in (FIELD, 'holds', RENEWALS)})
+    return replacement
 
 
 def _tester(root, state, attempt, status, username, live, verify):

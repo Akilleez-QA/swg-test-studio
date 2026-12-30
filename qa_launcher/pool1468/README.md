@@ -164,3 +164,19 @@ through exit, all before expiry. This administrative conversion uses the
 verified historical closure instead of current session freshness. All other
 checks remain, including generation and the original verified source.
 Claim, current and World access cannot use this proof.
+
+### Renew an expired unused reservation
+
+Only the manager inside the original authenticated transaction and shared
+driver gate calls `ordinary_accounts.renew(root,state,attempt,expected=digest,
+username=username,expires=expiry,live=live,verify=verify,unused=unused)`.
+Supply the independently retained fingerprint of the complete original
+reserved row. The trusted host's `unused(original)` must verify exact issue,
+uninterrupted unclaimed history, absence of driver, session and creation
+in every ledger through the current gate, and return the pinned results or
+evidence reference. Raise if any fact is unknown. The normal `verify` callback
+authenticates historical issuance and the new reservation separately.
+The replacement preserves the original approval, tester, case, role, slot,
+account and deployment. Commit before returning the new attempt to the
+tester. Only that attempt can be claimed. The predecessor and evidence
+remain in ordinary_account_renewals. Consumed or bound rows cannot renew.
