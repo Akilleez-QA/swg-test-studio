@@ -1480,3 +1480,60 @@ test('Bio-Link ownership refusal requires the actual native target for attributi
     assert.equal(result.notice.target,String(target))
   }
 })
+
+test('guild summary uses Other, member Add and held self removal require fresh separate rows',async()=>{
+  let edit=true
+  const current=()=>({actor,scene,session:'example',current:true,ordinary:true,connected:true,inventory:'201',
+    guildMemberName:'Member',canEditRanks:edit})
+  const {api,event,sent}=session({current})
+  api.raw(pack(6,cat(u(1,2),u(15,2),u(9)),true))
+  seen(event,'205','0')
+  const field=(w,k,v)=>({code:3,narrow:[w,k],wide:[v]})
+  const sub=(handler,...props)=>({code:5,narrow:['','\t',handler,...props],wide:[]})
+  async function open(summary){
+    const p=api.objectMenu('205'),sequence=sent.at(-1).at(-1)
+    event({type:'menu',id:'205',sequence,entries:[
+      {item:1,parent:0,type:276,flags:1,label:'@guild:menu_guild_management'},
+      {item:2,parent:1,type:summary?127:126,flags:3,label:summary?'@guild:menu_rank_summary':'@guild:menu_rank_list'}]})
+    await p
+    api[summary?'rankSummary':'rankList']('205',sequence,2)
+  }
+  function table(page,handler,title,prompt,labels,rows,other=false){
+    const root='comp.TablePage.dataTable',t='comp.TablePage.table'
+    const commands=[sub(handler,...(other?['this','otherPressed']:[]),t,'LogicalRowIndex',t,'SelectedRow'),
+      field('btnOk','Text','@ok'),field('bg.caption.lblTitle','Text',title),
+      field('comp.Prompt.lblPrompt','Text',prompt),{code:1,narrow:[root],wide:[]}]
+    if(other)commands.push(field('btnOther','Visible','true'),field('btnOther','Text','Add/Remove Members'))
+    labels.forEach((name,i)=>commands.push({code:8,narrow:[root,'Name'],wide:[String(i)]},field(root+'.'+i,'Label',name)))
+    labels.forEach((_,i)=>rows.forEach((row,j)=>commands.push({code:4,narrow:[root+'.'+i,'Name'],wide:['data'+j]},
+      field(root+'.'+i+'.data'+j,'Value',row[i]))))
+    event({type:'page',page,object:'0',template:'Script.tablePage',commands})
+    return api.readRanks()
+  }
+  await open(true)
+  const summary=table(10,'onGuildRankSummaryResponse','Guild Rank Summary','@guild:guild_rank_summary_prompt_with_add_remove',
+    ['Rank','Count','Show'],[['First','1','X'],['Second','0','']],true)
+  api.rankMembers(10,summary.order,1,'Second')
+  assert.deepEqual(sent.at(-1),client.pageResponse(10,0,['true','1','1']))
+  const members=table(11,'onRankMembersResponse','Second','Select a member to add or remove.',
+    ['Name','Action'],[['Other','Remove'],['Member','Add']])
+  assert.throws(()=>api.addRankMember(11,members.order,0,'Other'))
+  api.addRankMember(11,members.order,1,'Member')
+  assert.deepEqual(sent.at(-1),client.pageResponse(11,0,['1','1']))
+  edit=false
+  await open(false)
+  const matrix=table(12,'onGuildRankListResponse','Guild Ranks','',['Name','Second'],[['Other',''],['Member','X']])
+  assert.equal(matrix.rows[1][1],'X')
+  assert.throws(()=>api.ownRanks(12,matrix.order,0,'Other'))
+  api.ownRanks(12,matrix.order,1,'Member')
+  event({type:'page',object:'0',page:13,template:'Script.listBox',commands:[
+    sub('onRemoveOwnRank','List.lstList','SelectedRow'),field('btnOk','Text','@ok'),
+    field('bg.caption.lblTitle','Text','@guild:member_rank_title'),
+    field('Prompt.lblPrompt','Text','Select a rank to remove from yourself.'),
+    {code:4,narrow:['List.dataList','Name'],wide:['0']},field('List.dataList.0','Text','Second')]})
+  const own=api.readRanks()
+  assert.throws(()=>api.removeOwnRank(13,own.order,0,'First'))
+  api.removeOwnRank(13,own.order,0,'Second')
+  assert.deepEqual(sent.at(-1),client.pageResponse(13,0,['0']))
+  assert.equal(api.readRanks(),null)
+})

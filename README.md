@@ -2516,3 +2516,27 @@ Authorize requestTokenMenu only for the current public stock chain. Its
 request puts notified Buy before Examine. Only the actual returned
 enabled notified root with the matching label can be confirmed via
 confirmTokenPurchase. No purchase follows automatically.
+
+### Guild rank workflow
+
+Include ordinary_ranks.mjs. Use one exclusive current guild window.
+The host supplies current session, guildMemberName and independently
+verified boolean canEditRanks to current(), and authorizes each action.
+The guild ID must be replicated. Start from an enabled notified entry
+under Guild Management via objectMenu(terminal).
+
+* rankSummary(terminal,sequence,entry.item) opens the summary. Read the
+  current readRanks() page, order, columns and rows. rankMembers(page,
+  order,row,rankLabel) uses the offered Add/Remove Members action with
+  otherPressed true. It never toggles Show. On the resulting members
+  page addRankMember(page,order,row,memberName) requires an Add row.
+* rankList(terminal,sequence,entry.item) opens an independent membership
+  matrix. Read the actual rows again after any operation. Only displayed
+  columns are available. An ordinary member without rank management
+  may use ownRanks(page,order,row,memberName) on their own row and
+  removeOwnRank(page,order,row,rankLabel) on the subsequent held list.
+
+Use zero-based original unsorted logical indices and exact unique labels.
+Inspect closures via onPrompt. Do not mix local UI changes or concurrent
+guild windows with this workflow. A submission or summary preference
+does not establish a membership change.

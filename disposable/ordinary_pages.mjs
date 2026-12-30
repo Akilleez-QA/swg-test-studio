@@ -169,5 +169,14 @@ export function ordinaryPages({actor,client,guard,submit,onPrompt,onDelivery,onG
     return page?.data.order===order&&page.state?.subscriptions[event]?.props.some(
       prop=>prop==='txtinput.localtext'||prop==='txtinput.text')
   }
-  return {before,bioLink,answerLink,guildPage,observe,acceptsText,answerItem,order:()=>order,api:{readPrompts,downloadWaypoint}}
+  function listAnswer(page,event,row){
+    const result=client.pageValues(pages.get(page).state,{event,row})
+    check(result.close)
+    return client.pageResponse(page,result.index,result.values)
+  }
+  function consume(page,order){
+    check(pages.get(page)?.data.order===order)
+    pages.delete(page)
+  }
+  return {before,consume,listAnswer,bioLink,answerLink,guildPage,observe,acceptsText,answerItem,order:()=>order,api:{readPrompts,downloadWaypoint}}
 }

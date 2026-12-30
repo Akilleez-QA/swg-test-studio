@@ -1,3 +1,4 @@
+import {rankControls} from './ordinary_ranks.mjs'
 // Stock menu numbers have multiple meanings. Match the server label as well.
 import {timer} from './command_timer.mjs'
 import {radial} from './swg_test_studio/radial.mjs'
@@ -206,12 +207,16 @@ export function interactions({actor,client,assets,guard,sequence,objects,readIte
     return submit(structuredClone({kind,actor,item,sequence:n,entry,target:old.offer.target}),
       selectPacket(item,entry.type),()=>{current();menu=null})
   }
+  const ranks=rankControls({actor,guard,readGuild:()=>values.guildId,pages,submit,client})
   function guildMenu(kind,item,n,index){
     const old=menu,entry=old?.offer.entries.find(x=>x.item===index)
     const guildId=values.guildId
     check(guildId>0&&old?.item===item&&old.n===n&&entry?.enabled&&entry.notify&&
       entry.chain.length===1&&entry.chain[0].type===276&&entry.chain[0].label==='@guild:menu_guild_management')
-    check(kind==='permissionList'?entry.type===128&&entry.label==='@guild:menu_permission_list':
+    if(kind==='rankSummary'||kind==='rankList'){
+      check(guard().session&&(kind==='rankSummary'?entry.type===127&&entry.label==='@guild:menu_rank_summary':
+        entry.type===126&&entry.label==='@guild:menu_rank_list'))
+    }else check(kind==='permissionList'?entry.type===128&&entry.label==='@guild:menu_permission_list':
       entry.type===135&&entry.label==='@guild:menu_member_motd')
     function current(){
       check(menu===old&&visible(item)===old.life&&guildId===values.guildId&&
@@ -219,7 +224,11 @@ export function interactions({actor,client,assets,guard,sequence,objects,readIte
     }
     current()
     return submit(structuredClone({kind,actor,guildId,item,sequence:n,entry,target:old.offer.target}),
-      selectPacket(item,entry.type),()=>{current();menu=null})
+      selectPacket(item,entry.type),()=>{
+        current()
+        if(kind==='rankSummary'||kind==='rankList')ranks.opened(kind,guildId)
+        menu=null
+      })
   }
   function chooseUse(kind,item,n,index){
     const old=menu,offer=old?.offer
@@ -591,6 +600,9 @@ export function interactions({actor,client,assets,guard,sequence,objects,readIte
     requestTokenMenu,requestTokenQuote,discardTokenQuote,confirmTokenPurchase,
     storeCompanion:(...args)=>companionMenu('storeCompanion',...args),
     recallCompanion:(...args)=>companionMenu('recallCompanion',...args),
+    ...ranks.api,
+    rankSummary:(...args)=>guildMenu('rankSummary',...args),
+    rankList:(...args)=>guildMenu('rankList',...args),
     permissionList:(...args)=>guildMenu('permissionList',...args),
     editGuildMessage:(...args)=>guildMenu('editGuildMessage',...args),
     requestMembership:(page,order,title)=>pages.guildPage('requestMembership',page,order,title,()=>values.guildId),
