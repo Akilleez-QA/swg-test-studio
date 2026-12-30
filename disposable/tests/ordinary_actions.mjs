@@ -310,3 +310,39 @@ test('direct vendor list is scoped to one loaded vendor and correlated page',asy
   assert.equal(result.rows[0].buyNow,3)
   assert.equal(result.more,true)
 })
+
+test('personal full-container prose and queue acknowledgement settle only the observed transfer',async()=>{
+  const {api,event}=session()
+  seen(event,'201',actor)
+  seen(event,'202',actor)
+  seen(event,'203','201')
+  event({type:'details',id:'203',fields:{count:7}})
+  const part=id=>cat(net(id),str(''),u(0),str(''),wide(''))
+  function notice(owner){
+    const body=cat(Buffer.of(1),u(0xffffffff),str('container_error_message'),u(0),str('container03'),
+      part(owner),part(0),part(0),Buffer.alloc(9))
+    const pad=body.length%2
+    return cat(header('ChatSystemMessage',4),Buffer.of(0),wide(''),u(1+(body.length+pad)/2),
+      u(pad,2),body,Buffer.alloc(pad))
+  }
+  const result=n=>event({type:'result',kind:'say',sequence:n,result:0})
+  const observing=api.transferObserved('203','202',{exclusive:true})
+  result(1)
+  api.raw(notice(999))
+  api.raw(notice(actor).subarray(0,-1))
+  api.raw(cat(header('ChatSystemMessage',4),Buffer.of(0),wide('@container_error_message:container03'),wide('')))
+  assert.throws(()=>api.transfer('203','202'))
+  api.raw(notice(actor))
+  const refusal=await observing
+  assert.equal(refusal.status,'refusal-observed')
+  assert.equal(refusal.notice.key,'container_error_message:container03')
+  assert.deepEqual(refusal.before,refusal.after)
+  const second=api.transferObserved('203','202')
+  api.raw(notice(actor))
+  result(2)
+  assert.equal((await second).status,'ambiguous')
+  const moved=api.transfer('203','202')
+  event({type:'parent',id:'203',parent:'202',arrangement:-1})
+  result(3)
+  assert.equal((await moved).quantity,7)
+})

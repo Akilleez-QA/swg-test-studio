@@ -1849,3 +1849,23 @@ The existing current-session and action authorization checks apply.
   stopGroupDance, stopBand, stopListening or stopWatching without arguments.
   These return correlated command results. Check actual owner status
   independently for membership and performance effects.
+
+### Observe a refused ordinary container transfer
+
+Use `actions.transferObserved(item,destination,{exclusive:true})` only when
+the host has independently established that this is the sole container
+operation with no earlier outstanding notice. Authorize the exact transfer
+with observeRefusal and exclusive included. Omit exclusive when uncertain.
+
+The result includes sequence, queue reply, notice and before/after snapshots
+of the item, source parent, destination and visible direct contents.
+`placed` requires the usual successful queue and containment observations.
+`queue-rejected` preserves the command error without assigning it a cause.
+`refusal-observed` requires a matching queue reply and one personal packed
+container03 notice for the owner, unchanged observed values and exclusive
+input. The notice carries no sequence and can lack a target. Without
+exclusivity or with competing observations the status is `ambiguous`.
+Snapshots report client observations only. Plain chat, another player's
+notice and silence cannot establish refusal. An unresolved operation
+requires further observations or explicit cancellation. A settled result
+clears the pending action and leaves the World connected.

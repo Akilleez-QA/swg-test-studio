@@ -1,4 +1,5 @@
 // One authorized ordinary World. No timer can turn a queued command into evidence.
+import {containerNotice} from './transfer_notice.mjs'
 import {interactions} from './ordinary_interactions.mjs'
 import {waypointList} from './waypoints.mjs'
 import {actorFields} from './actor_fields.mjs'
@@ -268,7 +269,12 @@ export function ordinaryActions({peer,client,current,authorize,signal,catalog,it
       id=row.parent
     }
   }
-  function transfer(item,destination,arrangement=-1){
+  function transferObserved(item,destination,{exclusive=false}={}){
+    need(typeof exclusive==='boolean'&&destination!==actor,'Expected a container')
+    return transfer(item,destination,-1,{exclusive})
+  }
+  function transfer(item,destination,arrangement=-1,observation){
+    need(!pending,'Another action is pending')
     const {inventory}=guard(),equip=destination===actor
     need(valid(inventory)&&valid(item)&&valid(destination)&&item!==inventory&&item!==actor&&
       destination!==item,'Invalid item or destination')
@@ -287,10 +293,31 @@ export function ordinaryActions({peer,client,current,authorize,signal,catalog,it
       need(arrangement===-1&&itemInfo(destination,dest.template)?.container===true,'Invalid destination')
     }
     const seq=sequence()
-    let accepted=false,placed=false
-    return send({kind:equip?'equip':'transfer',actor,item,destination,arrangement,sequence:seq},
-      transferPacket(actor,seq,item,destination,arrangement,kind,client.opcode),event=>{
+    let accepted=false,placed=false,reply,notice,ambiguous=false
+    const snapshot=()=>({
+      item:readItem(item),parent:row.parent===actor?actor:readItem(row.parent),
+      destination:readItem(destination),
+      contents:[...objects.values()].filter(o=>o.parent===destination)
+        .map(({id,quantity,arrangement})=>({id,quantity,arrangement})).sort((a,b)=>a.id.localeCompare(b.id))
+    })
+    const before=observation?snapshot():null
+    const changed=()=>JSON.stringify(snapshot())!==JSON.stringify(before)
+    const evidence=()=>({sequence:seq,reply,notice,before,after:snapshot()})
+    const mode=observation?{observeRefusal:true,exclusive:observation.exclusive}:{}
+    return send({kind:equip?'equip':'transfer',actor,item,destination,arrangement,sequence:seq,...mode},
+      transferPacket(actor,seq,item,destination,arrangement,kind,client.opcode),(event,_changes,_capacity,packet)=>{
+        if(observation){
+          const incoming=containerNotice(packet,client,actor)
+          if(incoming){
+            if(!incoming.full||notice||!['0',destination].includes(incoming.target))ambiguous=true
+            if(incoming.full)notice=incoming
+          }
+          if(event?.type==='result'&&event.sequence!==seq)ambiguous=true
+          if(!placed&&changed())ambiguous=true
+        }
         if(event?.type==='result'&&(!event.kind||event.kind==='say')&&event.sequence===seq){
+          reply={result:event.result,detail:event.detail??null}
+          if(observation&&event.result!==0)return complete({status:'queue-rejected',...evidence()})
           need(event.result===0,'Transfer rejected: '+event.result)
           accepted=true
         }
@@ -303,9 +330,15 @@ export function ordinaryActions({peer,client,current,authorize,signal,catalog,it
           const result=readItem(item)
           need(result?.parent===destination&&result.arrangement===arrangement&&
             result.quantity===row.quantity,'Transfer readback changed')
-          complete(result)
+          complete(observation?{status:'placed',...evidence()}:result)
+        }else if(observation&&accepted&&notice){
+          owned(item,inventory)
+          owned(destination,inventory,item)
+          const unchanged=!changed()
+          const status=observation.exclusive&&unchanged&&!ambiguous?'refusal-observed':'ambiguous'
+          complete({status,unchanged,...evidence()})
         }
-      })
+      },observation?()=>need(!changed(),'Transfer selection changed'):undefined)
   }
   const samples=new WeakMap()
   function readCharacter(observation,options,previous){
@@ -474,7 +507,7 @@ export function ordinaryActions({peer,client,current,authorize,signal,catalog,it
       JSON.stringify(position())===JSON.stringify(original),'No matched rendered frame')
     return frame
   }
-  return Object.freeze({...extra.api,raw,close,readItem,transfer,readWaypoints,readWaypointProgress,
+  return Object.freeze({...extra.api,raw,close,readItem,transfer:(item,dest,slot)=>transfer(item,dest,slot),transferObserved,readWaypoints,readWaypointProgress,
     createWaypoint:input=>waypoint('createWaypoint','0',input),
     deleteWaypoint:id=>waypoint('deleteWaypoint',id),equip:(item,slot)=>transfer(item,actor,slot),
     readCharacter,expertise,purchase,position,view,walk(point,speed){
