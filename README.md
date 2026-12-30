@@ -1663,11 +1663,31 @@ Use one integration path. Neither modifies the installed web client.
 preserves the original close code and final phase. Logout starts as
 `notRequested`. A submitted request stays `pending` even after a zero
 command result or loss of transport. A correlated nonzero logout result
-reports `refused`. Only a server LogoutMessage after the request yields
+reports `refused`. A personal stock `@logout:aborted` also reports `refused`,
+even after queue success. Only a server LogoutMessage after the request yields
 `confirmed`. An unrelated LogoutMessage is `unsolicited`. The optional
 `sitResult` and `logoutResult` carry sequence, numerical result and available
 detail. Refusal does not force a disconnect or a retry. If the game stays
 silent, the host can explicitly cancel and retain the pending state.
+
+The ordinary World emits `{type:'lifecycle',snapshot}` on owner posture,
+leave command replies and recognized personal logout notices. The last
+observed `posture` is null until measured in this scene, then `{code,name}`
+(including `incapacitated` and `dead`). A separate `sitRefusal` records
+`{result,detail,locomotion}` on rejection. Missing or unknown labels stay
+null. `mustBeSitting` and `logoutAborted` record independent system notices
+during leave. Neither posture nor a refusal establishes a cause of death,
+save or disconnect. For a stock `closed` error, `transportReason` distinguishes
+`terminate` and `unreachable` when observed, otherwise null. Custom loaders
+must apply `ordinaryTransportSource(path,source)` to manifest-checked
+`lib/udp.js` and `lib/game-peer.js` for that distinction.
+
+For a game-offered clone list while ready, use the existing World with
+matching assets. Inspect the current `window` event and its enabled list.
+Send `world.action({kind:'pageEvent',token,event:change,row})` for the
+chosen offered row when subscribed. After the prompt update use the
+latest token and enabled OK button's event for that row. No choice is
+automatic. A page response alone cannot establish revival.
 
 ### Owner-only progression notifications for QA builds
 

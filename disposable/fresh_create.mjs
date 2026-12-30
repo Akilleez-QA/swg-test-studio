@@ -51,6 +51,10 @@ export async function load(library,{ordinaryWorld=false}={}) {
     const url=new URL(path,base), bytes=readFileSync(url)
     need(hash(bytes)===h)
     let source=bytes.toString('utf8')
+    if(ordinaryWorld&&(path==='lib/game-peer.js'||path==='lib/udp.js')){
+      const {ordinaryTransportSource}=await import('../swg_test_studio/ordinary_world.mjs')
+      source=ordinaryTransportSource(path,source)
+    }
     if(ordinaryWorld&&path==='lib/world.js'){
       const {ordinaryWorldSource}=await import('../swg_test_studio/ordinary_world.mjs')
       const {install1596}=await import('../swg_test_studio/sync1596.mjs')
