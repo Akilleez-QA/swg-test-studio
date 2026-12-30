@@ -45,17 +45,36 @@ export function sellerActions({actor,guard,authorize,idle,pages,readObject,readS
       typeof reference==='string'&&/^[a-zA-Z0-9_]+$/.test(reference)&&
       Number.isSafeInteger(unitPrice)&&unitPrice>=0&&unitPrice<=2147483647&&
       Number.isSafeInteger(maxCharges)&&maxCharges>=0&&(maxCharges===1||purchaseOnSelection===true))
+    const {unit,title,rowText,token,currency}=selection
+    const direct=unit!==undefined
+    check(!direct||['prop','npc','holoshroud'].includes(unit))
+    const suffix=' (Cost: '+unitPrice+(direct?' per '+unit:'')+')'
+    const raw='@static_item_n:'+reference+suffix
     const {p,event}=page(id,order,seller,lifetime,window)
-    const raw='@static_item_n:'+reference+' (Cost: '+unitPrice+')'
-    check(p.template?.toLowerCase()==='script.listbox'&&window.layout==='list'&&window.list&&
-      p.view.list&&window.rows.length===p.view.rows.length&&p.view.rows[row]===raw&&
-      p.view.rows.filter(x=>x===raw).length===1)
+    const rawTitle=p.view.title
+    function verify(){
+      const current=page(id,order,seller,lifetime,window)
+      const {view}=current.p
+      check(current.event===event&&current.p.template?.toLowerCase()==='script.listbox'&&
+        window.layout==='list'&&window.list&&view.list&&window.rows.length===view.rows.length&&
+        view.rows[row]===raw&&view.rows.filter(x=>x===raw).length===1)
+      if(!direct)return
+      check(maxCharges===1&&unitPrice>0&&currency==='credits'&&token===window.token&&
+        typeof title==='string'&&title.trim()&&window.title===title&&rawTitle===view.title&&
+        typeof rowText==='string'&&rowText.length>suffix.length&&rowText.endsWith(suffix)&&
+        window.rows[row]===rowText&&window.rows.filter(x=>x===rowText).length===1)
+      check(unit==='prop'&&rawTitle==='@storyteller:token_type_prop'||
+        unit==='npc'&&['@storyteller:token_type_combat_npc','@storyteller:token_type_flavor_npc'].includes(rawTitle)||
+        unit==='holoshroud'&&reference==='item_costume_kit'&&rawTitle==='@storyteller:token_type_costume')
+    }
+    verify()
     const listing=Object.freeze({seller,lifetime,page:id,order,row,reference,unitPrice,maxCharges,
-      purchaseOnSelection:purchaseOnSelection===true,token:window.token,raw})
+      purchaseOnSelection:direct||purchaseOnSelection===true,token:window.token,raw,
+      ...(direct?{unit,title,rawTitle,rowText}:{})})
     const request=Object.freeze({kind:'purchaseSellerRow',actor,listing,total:unitPrice,currency:'credits'})
     check(idle()&&authorize(request)===true)
-    check(idle()&&!pending&&!spent&&guard().session===session)
-    check(window.token===listing.token&&page(id,order,seller,lifetime,window).event===event)
+    check(idle()&&!pending&&!spent&&guard().session===session&&window.token===listing.token)
+    verify()
     const before=readStatus()
     spent=true
     world.action({kind:'pageEvent',token:listing.token,event,row})

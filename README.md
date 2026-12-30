@@ -2329,6 +2329,17 @@ For a verified bare-cost Storyteller row use **purchaseSellerRow** with
 Selection itself purchases. The authorized host must confirm maxCharges
 is one or explicitly verify purchaseOnSelection from the matching handler.
 This uses the same one-use seller session and never enters the quantity flow.
+For a verified one-charge row with a unit suffix, use the same method
+with maxCharges 1 and additional selection fields `unit` (prop, npc or
+holoshroud), `title` and `rowText` (exact expected localized window
+strings), `currency` (credits) and `token` (current window token).
+Require matching effective item data and independently verify the offered
+row and title before authorization. A blank max_charges uses the table
+default, which can exceed one. The suffix alone never establishes a
+one-charge listing. The holoshroud wording is specific to item_costume_kit.
+The approved listing includes raw, rawTitle and the localized values.
+Verify inventory and debit separately.
+
 For set_bonus/vendor_item_purchased only, personalProse preserves
 `roles.target.text` as the exact UTF-16 literal or null for no text.
 IDs remain separate. No other role literal is copied by this decoder.
@@ -2710,3 +2721,11 @@ Successful combat spam preserves `damage.blockingArmor` as the wire object
 ID (including zero). Neither this ID nor blockedDamage measures armor
 absorption. rawDamage is the game's reported field. It cannot reconstruct
 the individual stages of bonuses, mitigation, armor or the original roll.
+
+For selected world markers, supply `tangibleTemplates` with exact shared
+tangible paths and the matching CRC resolver. `onGameEvent` emits
+`tangibleCreated` with subject ID, lifetime, template and observed pose.
+Compare `sceneRemoval` by subject and lifetime. The ground missile marker
+uses `object/tangible/space/content_infrastructure/shared_ground_missile_marker.iff`.
+The missile message carries no marker ID. Keep the marker, missile and
+victim observations separate even if their locations match.

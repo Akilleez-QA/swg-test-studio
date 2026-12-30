@@ -111,9 +111,13 @@ function quantity(packet,client){
   }
 }
 
-export function ordinaryActions({peer,client,current,authorize,signal,catalog,itemInfo,ground,readPose,renderer,onWaypoint,onImpact,onObservation,onCommandTimer,onMail,onPersonalText,onDelivery,onGameEvent,onPrompt,assets,peers=[],onPeer,creatureTemplates=[],onCreature,onGrants,onDefenseSample,collectionSlots=[]}){
+export function ordinaryActions({peer,client,current,authorize,signal,catalog,itemInfo,ground,readPose,renderer,onWaypoint,onImpact,onObservation,onCommandTimer,onMail,onPersonalText,onDelivery,onGameEvent,onPrompt,assets,peers=[],onPeer,tangibleTemplates=[],creatureTemplates=[],onCreature,onGrants,onDefenseSample,collectionSlots=[]}){
   const actor=peer.actor,fields=actorFields(actor,client),objects=new Map()
   need(valid(actor)&&typeof authorize==='function'&&signal,'Missing ordinary session')
+  const tangible=new Set(tangibleTemplates)
+  need(Array.isArray(tangibleTemplates)&&tangible.size===tangibleTemplates.length&&tangible.size<=256&&
+    tangibleTemplates.every(x=>typeof x==='string'&&/^object\/tangible\/[a-z0-9_/-]+\.iff$/.test(x)),
+    'Invalid tangible templates')
   const watched=new Set(creatureTemplates),visible=new Map(),commands={}
   need(Array.isArray(creatureTemplates)&&watched.size===creatureTemplates.length&&watched.size<=256&&
     creatureTemplates.every(x=>typeof x==='string'&&/^object\/(mobile|creature)\/[a-z0-9_/-]+\.iff$/.test(x)&&
@@ -225,7 +229,7 @@ export function ordinaryActions({peer,client,current,authorize,signal,catalog,it
     sampleDefense('buffs')
     onObservation?.(event)
   }:onObservation)
-  const pages=ordinaryPages({actor,client,guard,readObject,visibleContents,submit,onPrompt,onDelivery,onGameEvent,visiblePeer:id=>peers.includes(id)&&observers.readPeer(id)})
+  const pages=ordinaryPages({actor,client,guard,readObject,tangibleLife,visibleContents,submit,onPrompt,onDelivery,onGameEvent,visiblePeer:id=>peers.includes(id)&&observers.readPeer(id)})
   const extra=interactions({actor,client,assets,itemInfo,guard,sequence,objects,readItem,owned,send,
     submit,complete,commandPacket,valid,onObservation,onCommandTimer,readObject,readQuest,pages,vendorAttributes:(...args)=>attributes.vendor(...args)})
   const seller=sellerActions({actor,guard,authorize,idle:()=>!pending,pages,readObject,readStatus:extra.api.readStatus})
@@ -458,6 +462,11 @@ export function ordinaryActions({peer,client,current,authorize,signal,catalog,it
     const range=same&&location.pose&&pose?Math.hypot(...pose.position.map((n,i)=>n-location.pose.position[i])):null
     return structuredClone({actor,scene,id,lifetime,template:pathFor(row)??row.template,
       parent,cell,pose,range,location})
+  }
+  function tangibleLife(id){
+    const row=objects.get(id)
+    if(!row||!tangible.size||!tangible.has(pathFor(row)))return null
+    return places.get(row)?.lifetime??null
   }
   function visibleContents(container){
     const rows=[]
@@ -754,6 +763,13 @@ export function ordinaryActions({peer,client,current,authorize,signal,catalog,it
         }
       }
       locate(event)
+      if(scene&&onGameEvent&&event?.type==='object'&&event.present&&event.id!==actor&&
+        packet?.length>=6&&[client.opcode('SceneCreateObjectByName'),client.opcode('SceneCreateObjectByCrc')].includes(packet.readUInt32LE(2))){
+        const lifetime=tangibleLife(event.id)
+        if(lifetime!==null)onGameEvent({kind:'tangibleCreated',recipient:actor,scene:guard().scene,
+          order:pages.order(),subject:event.id,lifetime,template:pathFor(objects.get(event.id)),
+          pose:structuredClone(places.get(objects.get(event.id)).pose)})
+      }
       observeCreature(packet,event)
       observers.observe(event,scene,oldParent,pages.order())
       pages.observe(event)

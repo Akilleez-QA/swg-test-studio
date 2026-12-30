@@ -1819,3 +1819,53 @@ test('missiles, collision corrections, destruction and loss remain separate obse
   assert.equal(log[7].severity,1)
   assert.equal(log[8].lifetime,life)
 })
+
+test('one-charge priced seller selection preserves exact localized wording, title and token',async()=>{
+  const {Dialogues}=await import(process.env.STUDIO_TEST_LIBRARY+'/lib/dialogues.js')
+  for(const [category,unit] of [['prop','prop'],['combat_npc','npc'],['flavor_npc','npc'],['costume','holoshroud']]){
+    const windows=[],sent=[],allowed=[]
+    const {api,event}=session({authorize:r=>{allowed.push(r);return true}})
+    const reference=unit==='holoshroud'?'item_costume_kit':'example'
+    const prefix='@static_item_n:'+reference,rawTitle='@storyteller:token_type_'+category
+    const suffix=' (Cost: 23 per '+unit+')'
+    const world=new Dialogues({id:actor},{strings:{text:t=>t.replace(rawTitle,'Stock').replace(prefix,'Example')},
+      contact:()=>({id:'202',life:3,range:2})},null,e=>windows.push(e),p=>sent.push(p),()=>1)
+    seen(event,'202','0')
+    const page={type:'page',object:'202',page:8,template:'Script.listbox',commands:[
+      {code:3,wide:[rawTitle],narrow:['bg.caption.lblTitle','Text']},
+      {code:4,wide:['0'],narrow:['List.dataList','Name']},
+      {code:3,wide:[prefix+suffix],narrow:['List.dataList.0','Text']},
+      {code:5,wide:[],narrow:['',String.fromCharCode(9),'callback','List.lstList','SelectedRow','bg.caption.lblTitle','Text']}]}
+    event(page)
+    world.receive(page)
+    const choice={seller:'202',lifetime:api.readObject('202').lifetime,page:8,order:api.readPrompts()[0].order,
+      row:0,reference,unitPrice:23,maxCharges:1,unit,title:'Stock',rowText:'Example'+suffix,
+      token:windows[0].token,currency:'credits'}
+    const buy=opts=>api.purchaseSellerRow(world,windows[0],{...choice,...opts})
+    for(const bad of [{unit:undefined},{unit:'piece'},{maxCharges:100,purchaseOnSelection:true},
+      {rowText:'Example'},{title:'Other'},{currency:'tokens'},{order:0},{token:0},{unitPrice:24},{lifetime:0}])
+      assert.throws(()=>buy(bad))
+    assert.equal(allowed.length,0)
+    assert.equal(buy().request.listing.raw,prefix+suffix)
+    assert.equal(allowed[0].listing.rowText,choice.rowText)
+    assert.equal(sent.length,1)
+    assert.throws(()=>buy())
+    assert.throws(()=>api.sellerQuantity(allowed[0].listing,windows[0],8,choice.order,1))
+  }
+})
+
+test('selected tangible scene objects keep distinct lifetimes independent of missile messages',()=>{
+  const path='object/tangible/shared_example.iff',log=[]
+  const {api}=session({onGameEvent:e=>log.push(e),tangibleTemplates:[path]})
+  const create=(id,name)=>api.raw(cat(header('SceneCreateObjectByName',5),net(id),Buffer.alloc(28),str(name),Buffer.of(0)))
+  create(211,path)
+  create(212,path)
+  create(213,'object/tangible/shared_other.iff')
+  api.raw(cat(header('SceneDestroyObject',3),net(211),Buffer.of(0)))
+  create(211,path)
+  assert.deepEqual(log.map(x=>x.kind),['tangibleCreated','tangibleCreated','sceneRemoval','tangibleCreated'])
+  assert.equal(log[2].lifetime,log[0].lifetime)
+  assert.notEqual(log[2].lifetime,log[1].lifetime)
+  assert.notEqual(log[2].lifetime,log[3].lifetime)
+  assert.equal(log[0].missileId,undefined)
+})

@@ -10,7 +10,7 @@ function registry(view){
   return {kind:m[1].toLowerCase(),group:group?.[1]??null,options:!m[2]}
 }
 
-export function ordinaryPages({actor,client,guard,readObject,visibleContents,submit,onPrompt,onDelivery,onGameEvent,visiblePeer}){
+export function ordinaryPages({actor,client,guard,readObject,tangibleLife,visibleContents,submit,onPrompt,onDelivery,onGameEvent,visiblePeer}){
   let order=0,selection
   const pages=new Map()
   const shipFrames=new Map([
@@ -34,7 +34,7 @@ export function ordinaryPages({actor,client,guard,readObject,visibleContents,sub
       data={kind:'missileUpdate',missileId,ship,lifetime:life(ship),countermeasureType,updateType,
         outcome:['miss','hit','countermeasured','countermeasureFailed'][updateType]??null}
     }else{
-      const subject=r.id(),lifetime=life(subject)
+      const subject=r.id(),lifetime=life(subject)??tangibleLife(subject)
       if(name==='SceneDestroyObject'){
         const hyperspace=r.byte()
         if(lifetime===null||hyperspace>1)return
