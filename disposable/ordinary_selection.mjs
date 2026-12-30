@@ -1,3 +1,4 @@
+import {randomUUID} from 'node:crypto'
 // Owner commands on the current ordinary receiver. Submissions are not replies.
 const check=v=>{if(!v)throw Error('Unavailable ordinary selection')}
 export function selections({actor,client,guard,submit,readObject,readQuest,onObservation}){
@@ -54,24 +55,48 @@ export function selections({actor,client,guard,submit,readObject,readQuest,onObs
       if(r.pos===packet.length)return {kind:'personalProse',order,message,roles,integer,decimal}
     }catch{} // Mixed or unsupported records remain available as raw system data.
   }
-  let speaker
-  function npc(event,order){
+  let speaker,boundSession,sessionId
+  function npc(packet,event,order){
+    const session=guard().session
     if(event.type==='npcStart'){
-      speaker={id:event.id,lifetime:readObject(event.id)?.lifetime??null,startOrder:order}
+      if(boundSession!==session||!sessionId){
+        boundSession=session
+        sessionId=randomUUID() // Local receiver label. Never expose the host session.
+      }
+      speaker={id:event.id,lifetime:readObject(event.id)?.lifetime??null,startOrder:order,sessionId}
       return
     }
     if(!speaker)return
-    const current=speaker
-    if(event.type==='npcInvalid'||event.type==='npcStop'&&event.id===current.id)speaker=null
-    if(!current.lifetime||readObject(current.id)?.lifetime!==current.lifetime){speaker=null;return}
-    const inputs=event.type==='npcText'?[event.value]:event.type==='npcChoices'?event.choices:
-      event.type==='npcStop'&&event.id===current.id?[event.prose]:[]
-    const rows=[]
+    const current=speaker,stop=event.type==='npcStop'
+    if(event.type==='npcInvalid'||session!==boundSession||!current.lifetime||
+        readObject(current.id)?.lifetime!==current.lifetime){speaker=null;return}
+    if(stop&&event.id!==current.id)return
+    if(stop)speaker=null
+    const choices=event.type==='npcChoices'
+    if(!stop&&!choices&&event.type!=='npcText')return
+    const inputs=stop?[event.prose,event.response??'']:choices?event.choices:[event.value]
+    const rows=[],lines=[]
+    let final=null
     try{
+      if(stop){
+        // Stock stringId drops the numeric index. Keep it from the original frame.
+        if(packet){
+          const r=new client.Reader(packet)
+          r.take(26)
+          if(r.id()!==current.id)return
+          final={table:r.text(),index:r.u32(),key:r.text()}
+          if(final.table!==event.final.table||final.key!==event.final.key||
+             r.wide()!==event.prose||r.wide()!==event.response||r.pos!==packet.length)return
+        }else if(event.final)final={table:event.final.table,index:null,key:event.final.key}
+      }
       for(const [index,value] of inputs.entries()){
-        if(!value||value.length>32768)continue
-        const start=event.type==='npcStop'?0:value.indexOf('\0')+1
-        if(!start&&event.type!=='npcStop')continue
+        if(typeof value!=='string'||value.length>32768)return
+        const start=stop?0:value.indexOf('\0')+1
+        const text=stop?'':start?value.slice(0,start-1):value
+        if(!text.isWellFormed())return
+        const choice=choices?index:null,parts=[]
+        lines.push({choice,text,parts,source:stop?(index?'response':'prose'):event.type})
+        if(!start&&!stop)continue
         const r=new client.Reader(Buffer.from(value.slice(start),'utf16le'))
         const ref=()=>({table:r.text(),index:r.u32(),key:r.text()})
         while(r.pos<r.packet.length){
@@ -82,19 +107,23 @@ export function selections({actor,client,guard,submit,readObject,readQuest,onObs
             for(let i=0;i<3;i++){r.id();ref();r.take(r.u32()*2)}
             const digitInteger=r.int(),digitFloat=r.float()
             r.byte()
-            rows.push({message,position,digitInteger,digitFloat,
-              choice:event.type==='npcChoices'?index:null})
-          }else if(type===5)ref()
-          else if(type===6)r.text()
+            parts.push({type,message,position,digitInteger,digitFloat})
+            if(!stop||index===0)rows.push({message:{...message},position,digitInteger,digitFloat,choice})
+          }else if(type===5)parts.push({type,position,message:ref()})
+          else if(type===6)parts.push({type,position,text:r.text()})
           else return
           r.take(pad)
         }
       }
     }catch{return}
-    if(rows.length){guard();emit({kind:'npcProse',order,source:event.type,...current,rows})}
+    const context={order,source:event.type,...current}
+    if(rows.length)emit({kind:'npcProse',...context,rows})
+    if(session)emit({kind:'npcDialogue',...context,lines,final})
   }
   function observe(packet,order,event){
-    if(onObservation&&event?.type?.startsWith('npc'))npc(event,order)
+    if(speaker&&event?.id===speaker.id&&(event.type==='object'||event.type==='details'&&event.fields.visible===false))
+      speaker=null
+    if(onObservation&&event?.type?.startsWith('npc'))npc(packet,event,order)
     if(onObservation&&packet?.length>=22&&packet.readUInt16LE()===4&&packet[6]===0&&
        packet.readUInt32LE(2)===client.opcode('ChatSystemMessage')){
       const data=personalProse(packet,order)

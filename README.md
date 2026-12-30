@@ -2793,3 +2793,24 @@ cannot identify the container. Silence leaves the result unknown.
 and return the matching owner queue reply. Observe onPrompt,
 onGameEvent and readStatus() separately for any delivered page,
 message or performance change. No command confirms continuous playback.
+
+### Observed creature weapons and conversation lines
+
+For allowlisted creatureTemplates, onCreature and readCreature expose
+`fields.weapon` only after a CREO6 field 12 observation. Its value is a
+decimal ID string including explicit "0", with the original receive order.
+`weaponObject` holds the visible object's ID, lifetime and template
+(path or supplied CRC) when available. Missing visibility gives null.
+Reuse of a removed ID requires fresh equipment evidence. CM204 animation
+messages never set this field.
+
+With a stable current().session, onObservation kind `npcDialogue` retains
+the speaker id, lifetime, receiver-local sessionId, startOrder, source and
+order. sessionId is an opaque local label. Each entry in lines has the
+original plain text, zero-based choice or null, and ordered binary parts.
+Type 5 preserves table, numeric index and key. Type 6 preserves text.
+Type 1 also continues through npcProse. npcStop retains the separate
+final string ID, prose and response. Keep each revision, including empty
+choice lists. These observations do not create interaction tokens or
+send replies. The current stock conversation window supplies its own
+response token and localized labels.

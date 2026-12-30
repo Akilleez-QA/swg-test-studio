@@ -407,12 +407,36 @@ export function ordinaryActions({peer,client,current,authorize,signal,catalog,it
     guard()
     const row=visible.get(id),target=readObject(id)
     if(!row?.reported||row.lifetime!==lifetime||target?.lifetime!==lifetime)return null
-    return {target,fields:structuredClone(row.fields)}
+    const weapon=row.fields.weapon
+    const result={target,fields:structuredClone(row.fields)}
+    if(weapon){
+      const object=weapon.value!=='0'&&readObject(weapon.value)
+      result.weaponObject=object&&object.lifetime===row.weaponLife?
+        {id:object.id,lifetime:object.lifetime,template:object.template}:null
+    }
+    return result
+  }
+  function reportCreature(id,row){
+    const current=readCreature(id,row.lifetime)
+    if(!current)return
+    const digest=JSON.stringify([current.target.parent,current.target.pose,current.fields,current.weaponObject])
+    if(row.digest===digest)return
+    row.digest=digest
+    onCreature?.({actor,scene,id,lifetime:row.lifetime,order:pages.order(),current})
   }
   function observeCreature(packet,e){
     if(!scene||!watched.size)return
     const id=e?.id
     if(!valid(id)||id===actor)return
+    // Weapon objects may enter or leave visibility independently of CREO6.
+    if(['object','baselines','details'].includes(e.type)){
+      for(const [subject,owner] of visible){
+        if(owner.fields.weapon?.value!==id)continue
+        if(e.type==='object'&&!e.present)owner.weaponLife=null
+        else if(owner.weaponLife===undefined)owner.weaponLife=places.get(objects.get(id))?.lifetime
+        if(owner.reported)reportCreature(subject,owner)
+      }
+    }
     let row=visible.get(id)
     if(row&&(e.type==='object'||e.type==='details'&&e.fields.visible===false)){
       lost(id,row)
@@ -427,16 +451,17 @@ export function ordinaryActions({peer,client,current,authorize,signal,catalog,it
     if(e.type==='details'&&packet?.length>=23&&packet.toString('ascii',14,18)==='OERC'&&
         String(packet.readBigInt64LE(6))===id&&[client.opcode('BaselinesMessage'),client.opcode('DeltasMessage')].includes(packet.readUInt32LE(2))){
       row.creature=true
+      if(packet[18]===6&&Object.hasOwn(e.fields,'weapon')){
+        const value=e.fields.weapon
+        row.fields.weapon={value,order:pages.order()}
+        row.weaponLife=places.get(objects.get(value))?.lifetime
+      }
       for(const key of ['level','posture','inCombat','intendedTarget','lookAt','group','states','pvpType','pvpFaction'])
         if(Object.hasOwn(e.fields,key))row.fields[key]={value:e.fields[key],order:pages.order()}
     }
     if(!obj.ready||!row.creature)return
     row.reported=true
-    const current=readCreature(id,row.lifetime)
-    const digest=JSON.stringify([current.target.parent,current.target.pose,current.fields])
-    if(row.digest===digest)return
-    row.digest=digest
-    onCreature?.({actor,scene,id,lifetime:row.lifetime,order:pages.order(),current})
+    reportCreature(id,row)
   }
   function locate(e){
     const row=objects.get(e?.id)

@@ -2017,3 +2017,73 @@ test('visitor Open separates a personal permission error from an actual opened c
   assert.equal(events.at(-1).kind,'openedContainer')
   assert.equal(events.at(-1).sequence,sequence)
 })
+
+test('allowlisted CREO6 weapon field is distinct from weapon object visibility and ID reuse',()=>{
+  const template='object/mobile/shared_example.iff',rows=[]
+  const {api,event,sent}=session({creatureTemplates:[template],onCreature:x=>rows.push(x)})
+  event({type:'object',present:true,id:'222',template})
+  api.raw(pack(6,cat(u(1,2),u(8,2),u(10,2)),true,'222'))
+  event({type:'baselines',id:'222'})
+  const life=rows[0].lifetime
+  assert.equal(Object.hasOwn(rows[0].current.fields,'weapon'),false)
+  const update=id=>api.raw(pack(6,cat(u(1,2),u(12,2),net(id)),true,'222'))
+  update(303)
+  const field=rows.at(-1).current.fields.weapon
+  assert.equal(field.value,'303')
+  assert.equal(rows.at(-1).current.weaponObject,null)
+  const show=()=>{
+    event({type:'object',id:'303',present:true,template:'object/weapon/shared_example.iff'})
+    event({type:'baselines',id:'303'})
+  }
+  show()
+  const weapon=api.readObject('303')
+  assert.deepEqual(rows.at(-1).current.weaponObject,{id:'303',template:weapon.template,lifetime:weapon.lifetime})
+  assert.ok(rows.at(-1).order>field.order)
+  event({type:'object',id:'303',present:false})
+  assert.equal(rows.at(-1).current.weaponObject,null)
+  show()
+  assert.equal(api.readCreature('222',life).weaponObject,null)
+  update(303)
+  assert.notEqual(rows.at(-1).current.weaponObject.lifetime,weapon.lifetime)
+  update(0)
+  assert.equal(rows.at(-1).current.fields.weapon.value,'0')
+  assert.equal(rows.at(-1).current.weaponObject,null)
+  assert.equal(sent.length,0)
+})
+
+test('NPC dialogue retains received text, choice order and exact message references per speaker session',()=>{
+  let identity='first'
+  const rows=[]
+  const {api,event,sent}=session({current:()=>({actor,scene,connected:true,current:true,ordinary:true,session:identity}),
+    onObservation:r=>{if(r.kind==='npcDialogue')rows.push(r)}})
+  seen(event,'303','0')
+  const send=(code,data)=>api.raw(cat(header('ObjControllerMessage',5),u(11),u(code),net(actor),u(0),data))
+  const start=()=>send(221,cat(net(303),Buffer.of(1),str(''),u(0)))
+  const record=(type,data)=>{
+    const body=cat(Buffer.of(type),u(0xffffffff),data),pad=body.length%2
+    return cat(u(pad,2),body,Buffer.alloc(pad)).toString('utf16le')
+  }
+  const key=cat(str('npc'),u(17),str('reply'))
+  start()
+  send(223,wide('  Hello!'))
+  send(224,cat(Buffer.of(3),wide('@npc:choice'),wide('\0'+record(5,key)),wide('Other')))
+  send(222,cat(net(303),key,wide(''),wide(record(6,str('End')))))
+  send(223,wide('discard'))
+  assert.deepEqual(rows.map(x=>x.source),['npcText','npcChoices','npcStop'])
+  assert.equal(rows[0].lines[0].text,'  Hello!')
+  assert.deepEqual(rows[1].lines.map(x=>[x.choice,x.text]),[[0,'@npc:choice'],[1,''],[2,'Other']])
+  assert.deepEqual(rows[1].lines[1].parts[0].message,{table:'npc',index:17,key:'reply'})
+  assert.deepEqual(rows[2].final,rows[1].lines[1].parts[0].message)
+  assert.equal(rows[2].lines[1].parts[0].text,'End')
+  assert.ok(rows.every(x=>x.sessionId===rows[0].sessionId&&x.id==='303'&&x.lifetime===api.readObject('303').lifetime))
+  assert.ok(rows[0].startOrder<rows[0].order&&rows[0].order<rows[1].order&&rows[1].order<rows[2].order)
+  start()
+  identity='next'
+  send(223,wide('stale'))
+  start()
+  event({type:'object',id:'303',present:false})
+  seen(event,'303','0')
+  send(223,wide('reused'))
+  assert.equal(rows.length,3)
+  assert.equal(sent.length,0)
+})
