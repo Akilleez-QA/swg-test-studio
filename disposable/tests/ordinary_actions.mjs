@@ -654,3 +654,59 @@ test('unknown page inspection and explicit Download on the current page only',as
     assert.deepEqual(api.readPrompts(),[])
   }
 })
+
+test('explicit use binds the full menu chain, coordinates and original object',async()=>{
+  const changes=[]
+  const {api,event,sent}=session({onObservation:e=>changes.push(e)})
+  event({type:'parent',id:actor,parent:'0'})
+  const place=x=>event({type:'motion',id:'302',sequence:x,parent:'0',position:[x,2,0],rotation:[0,0,0,1]})
+  seen(event,'302','0')
+  place(2)
+  async function menu(id,type,label,flags=3){
+    const p=api.objectMenu(id),sequence=sent.at(-1).at(-1)
+    const root=type===121
+    event({type:'menu',id,sequence,entries:[
+      ...root?[]:[{item:1,type:111,flags:1,label:'Group',parent:0}],
+      {item:2,type,flags,label,parent:root?0:1}]})
+    return p
+  }
+  const first=await menu('302',21,'')
+  assert.equal(first.target.range,2)
+  assert.equal(first.entries[1].chain[0].type,111)
+  place(3)
+  assert.throws(()=>api.useObject('302',first.sequence,2))
+  for(const flags of [1,7]){
+    const m=await menu('302',21,'',flags)
+    assert.throws(()=>api.useObject('302',m.sequence,2))
+  }
+  const use=await menu('302',21,'@travel:purchase_ticket')
+  api.useObject('302',use.sequence,2)
+  assert.equal(sent.at(-1).readUInt16LE(14),21)
+  assert.throws(()=>api.useObject('302',use.sequence,2))
+  api.raw(cat(header('EnterTicketPurchaseModeMessage',4),str('planet'),str('point'),Buffer.of(0)))
+  assert.equal(changes.at(-1).kind,'ticketPurchaseMode')
+  seen(event,'201',actor)
+  seen(event,'303','201')
+  const learn=await menu('303',21,'@loot_schematic:use_schematic')
+  assert.throws(()=>api.useObject('303',learn.sequence,2))
+  api.learnSchematic('303',learn.sequence,2)
+  const add=await menu('303',121,'@saga_system:relic_consume')
+  api.addRelic('303',add.sequence,2)
+  assert.equal(sent.at(-1).readUInt16LE(14),121)
+})
+
+test('actor PLAY experience and selected packed quest follow the original waypoint receiver',()=>{
+  const {api,event}=session()
+  seen(event,'111',actor)
+  event({type:'object',present:true,id:'111',template:'object/player/shared_player.iff'})
+  event({type:'parent',id:'111',parent:actor})
+  event({type:'baselines',id:'111'})
+  event({type:'baselines',id:actor})
+  api.raw(pack(8,cat(u(9,2),u(1),u(1),Buffer.of(0),str('example'),u(27),Buffer.alloc(8+12+16),
+    u(1),u(2),Buffer.of(0),u(55),net(0),u(1,2),u(0,2),Buffer.of(0),u(3),Buffer.of(0),str('')),false,'111','YALP'))
+  assert.equal(api.readExperience('example').value,27)
+  assert.equal(api.readQuest(55).value.active,1)
+  api.raw(pack(8,cat(u(1,2),u(7,2),u(0),u(3)),true,'111','YALP'))
+  assert.equal(api.readQuest(55).value,null)
+  assert.deepEqual(api.readWaypoints().rows,[])
+})

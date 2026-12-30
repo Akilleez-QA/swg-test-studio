@@ -2080,3 +2080,23 @@ submits a selected enabled Download (zero-based index). Options, removal,
 travel and management actions are unavailable. A submission gives no
 proof of download. Observe the normal server membership and capacity
 responses and `readWaypoints()` changes separately.
+
+### Explicit object interactions
+
+Use `readObject(id)` for the current replicated lifetime, template,
+pose, parent, loaded cell and owner location. Range is geometric distance
+between last observations in a common frame. Only the server can establish
+actual reachability. Await `objectMenu(id, optionalQuestCrc)` to obtain the
+target snapshot, current menu sequence and entries including parent chains,
+notify, enabled and outOfRange. Pass the selected entry's item number to
+`useObject(id, sequence, item)`, `learnSchematic(id, sequence, item)` or
+`addRelic(id, sequence, item)`. The latter two require the owned object and
+matching server labels. Add uses one relic. External Use requires common
+coordinates within six meters. A changed snapshot invalidates selection.
+Ticket terminals can report a separate ticketPurchaseMode observation
+with planet, point and instant. No ticket purchase is automatic.
+
+`readQuest(unsignedCrc)` and `readExperience(name)` project one owner
+journal entry or XP count. A null result indicates unavailable data. A
+null value within a revision indicates absence from that map. Active and
+done fields are raw task masks. The caller supplies the matching game keys.

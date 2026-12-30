@@ -159,7 +159,7 @@ export function ordinaryActions({peer,client,current,authorize,signal,catalog,it
   }
   const pages=ordinaryPages({actor,client,guard,submit,onPrompt,onDelivery})
   const extra=interactions({actor,client,guard,sequence,objects,readItem,owned,send,
-    submit,complete,commandPacket,valid,onObservation})
+    submit,complete,commandPacket,valid,onObservation,readObject,readQuest})
   const inventoryRows=new Map(),children=new Map()
   function inventoryChanges(id,oldParent){
     if(!onObservation||!id)return
@@ -307,6 +307,40 @@ export function ordinaryActions({peer,client,current,authorize,signal,catalog,it
     return {actor,scene,parent,source:containment?.source??null,
       cell:index?{id:parent,index,building:building?.ready?building.id:null}:null,
       pose:pose&&pose.parent===parent?structuredClone(pose):null}
+  }
+  const places=new WeakMap()
+  let life=0
+  function locate(e){
+    const row=objects.get(e?.id)
+    if(!row||e.id===actor)return
+    if(e.type==='object')places.set(row,{lifetime:++life,pose:null,visible:true})
+    const place=places.get(row)
+    if(!place)return
+    if(e.type==='details'&&e.fields.visible!==undefined)place.visible=!!e.fields.visible
+    if(e.type==='parent'&&place.parent!==undefined&&e.parent!==place.parent)place.pose=null
+    if(e.type==='parent')place.parent=e.parent
+    if(!['motion','transform','object'].includes(e.type)||!e.position||!e.rotation)return
+    if(e.type==='transform'&&e.sequence<0)return
+    if(e.type==='motion'){
+      const advance=(e.sequence-place.sequence)>>>0
+      if(place.sequence!==undefined&&(!advance||advance>=0x80000000))return
+      place.sequence=e.sequence
+    }
+    place.parent=e.parent??row.parent
+    place.pose={position:[...e.position],rotation:[...e.rotation],source:e.type}
+  }
+  function readQuest(crc){guard();return waypoints.query('journal',crc)}
+  function readExperience(key){guard();return waypoints.query('xp',key)}
+  function readObject(id){
+    const location=readLocation(),row=objects.get(id),place=places.get(row)
+    if(!row?.ready||!place?.visible)return null
+    const {parent=null,pose,lifetime}=place
+    const room=objects.get(parent)
+    const cell=room?.ready&&room.index>0?{id:parent,index:room.index,building:room.parent??null}:null
+    const same=location.parent===parent&&(parent==='0'||cell)
+    const range=same&&location.pose&&pose?Math.hypot(...pose.position.map((n,i)=>n-location.pose.position[i])):null
+    return structuredClone({actor,scene,id,lifetime,template:pathFor(row)??row.template,
+      parent,cell,pose,range,location})
   }
   function readItem(id){
     guard()
@@ -511,6 +545,7 @@ export function ordinaryActions({peer,client,current,authorize,signal,catalog,it
           if(Number.isInteger(count))row.quantity=count
         }
       }
+      locate(event)
       observers.observe(event,scene,oldParent)
       pages.observe(event)
       extra.observe(packet,event)
@@ -592,7 +627,7 @@ export function ordinaryActions({peer,client,current,authorize,signal,catalog,it
       JSON.stringify(position())===JSON.stringify(original),'No matched rendered frame')
     return frame
   }
-  return Object.freeze({...extra.api,...pages.api,requestItemAttributes:attributes.requestItemAttributes,
+  return Object.freeze({...extra.api,...pages.api,readObject,readQuest,readExperience,requestItemAttributes:attributes.requestItemAttributes,
     readServerTime:attributes.readServerTime,readPeer:observers.readPeer,raw,close,readItem,readInventory,readEquipment,readLocation,transfer:(item,dest,slot)=>transfer(item,dest,slot),transferObserved,readWaypoints,readWaypointProgress,
     createWaypoint:input=>waypoint('createWaypoint','0',input),
     deleteWaypoint:id=>waypoint('deleteWaypoint',id),equip:(item,slot)=>transfer(item,actor,slot),

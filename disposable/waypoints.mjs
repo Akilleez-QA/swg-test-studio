@@ -2,7 +2,7 @@
 const need=ok=>{if(!ok)throw Error('Incomplete waypoint stream')}
 const template='object/player/shared_player.iff'
 
-function view(r,delta,prior){
+function view(r,delta,prior,player){
   const fields=r.u16(),seen=new Set(),changes=[]
   need(delta?fields>0&&fields<=9:fields===9)
   let state=prior
@@ -31,14 +31,31 @@ function view(r,delta,prior){
         changes.push({kind:['add','erase','set'][op],row})
       }
       state={rows,revision}
-    }else if(f===0||f===7){
-      const count=r.u32()
-      r.u32()
+    }else if(f===0){
+      const count=r.u32(),revision=r.u32(),xp=new Map(player.xp?.rows)
+      const advance=delta?(revision-player.xp.revision)>>>0:count
+      need(advance<=count)
       for(let j=0;j<count;j++){
-        need(r.byte()<=(f===0&&delta?2:0))
-        if(f===0){r.text();r.int()}
-        else r.take(22)
+        const op=r.byte(),key=r.text(),value=r.int()
+        need(op<=(delta?2:0))
+        if(j<count-advance)continue
+        if(op===1)xp.delete(key)
+        else xp.set(key,value)
       }
+      player.xp={revision,rows:xp}
+    }else if(f===7){
+      const count=r.u32(),revision=r.u32(),rows=new Map()
+      for(let j=0;j<count;j++){
+        need(r.byte()===0)
+        const crc=r.u32()
+        need(!rows.has(crc))
+        r.id()
+        const active=r.u16(),done=r.u16(),completed=r.byte(),age=r.u32(),reward=r.byte()
+        need(completed<2&&reward<2)
+        rows.set(crc,{active,done,completed:!!completed,age,reward:!!reward})
+      }
+      need(!player.journal||revision>=player.journal.revision)
+      player.journal={revision,rows}
     }else if(f===4||f===5){
       const bytes=r.u32()
       need(bytes===Math.ceil(r.u32()/8))
@@ -88,10 +105,16 @@ export function waypointList(actor,{Reader,opcode}){
       if(!p)return
       need(packet.readUInt16LE()===5&&packet.toString('latin1',14,18)==='YALP'&&
         packet.readUInt32LE(19)===packet.length-23&&!!p.state===(op===delta))
-      const {state,changes}=view(new Reader(packet.subarray(23)),op===delta,p.state)
+      const {state,changes}=view(new Reader(packet.subarray(23)),op===delta,p.state,p)
       p.state=state
       if(key===owner&&op===delta&&changes.length)return structuredClone(changes)
     }catch{invalid=true}
   }
-  return {read,receive}
+  function query(kind,key){
+    need(kind==='xp'?typeof key==='string'&&key.length>0:Number.isInteger(key)&&key>=0&&key<=0xffffffff)
+    const data=players.get(owner)?.[kind]
+    if(invalid||!data||!actorReady||!players.get(owner)?.ready)return null
+    return {key,revision:data.revision,value:structuredClone(data.rows.get(key)??null)}
+  }
+  return {read,receive,query}
 }

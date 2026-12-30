@@ -11,7 +11,7 @@ const plain=['stopDance','stopMusic','pauseMusic','stopGroupDance','stopBand','s
 const check=(ok,msg='Unavailable ordinary interaction')=>{if(!ok)throw Error(msg)}
 
 export function interactions({actor,client,guard,sequence,objects,readItem,owned,send,
-  submit,complete,commandPacket,valid,onObservation}){
+  submit,complete,commandPacket,valid,onObservation,readObject,readQuest}){
   const values={cash:null,bank:null,group:null,inviter:null,performanceStart:null,performanceType:null}
   const readStatus=()=>{guard();return {...values}}
   let menu,question,unstack,menuSequence=0
@@ -27,6 +27,55 @@ export function interactions({actor,client,guard,sequence,objects,readItem,owned
     owned(id,bag)
     check(row.parent===bag||row.arrangement===-1)
     return row
+  }
+  function objectMenu(item,questCrc){
+    const life=visible(item)
+    check(readObject(item)&&menuSequence<255)
+    if(questCrc!==undefined)readQuest(questCrc)
+    const n=++menuSequence
+    menu=null
+    return send({kind:'objectMenu',actor,item,sequence:n,questCrc},client.menuRequest(actor,item,n),e=>{
+      if(e?.type!=='menu'||e.sequence!==n||e.id!==item)return
+      check(visible(item)===life)
+      const target=readObject(item)
+      check(target)
+      const entries=e.entries.map(entry=>{
+        const state=radial(e.entries,entry.type)
+        const chain=[]
+        if(state!=='invalid'){
+          let node=entry
+          while(node.parent){
+            node=e.entries.find(x=>x.item===node.parent)
+            chain.push({...node})
+          }
+        }
+        return {...entry,chain,notify:!!(entry.flags&2),outOfRange:!!(entry.flags&4),enabled:state==='enabled'}
+      })
+      const offer={sequence:n,target,entries,quest:questCrc===undefined?null:readQuest(questCrc)}
+      menu={item,n,life,offer}
+      complete(structuredClone(offer))
+    },()=>check(visible(item)===life&&readObject(item)))
+  }
+  function chooseUse(kind,item,n,index){
+    const old=menu,offer=old?.offer
+    check(offer&&old.item===item&&old.n===n)
+    const entry=offer.entries.find(x=>x.item===index)
+    check(entry?.notify&&entry.enabled)
+    if(kind==='addRelic')check(entry.type===121&&!entry.parent&&entry.label==='@saga_system:relic_consume')
+    else check(entry.type===21)
+    const schematic=['@loot_schematic:learn_schematic','@loot_schematic:use_schematic'].includes(entry.label)
+    check(schematic===(kind==='learnSchematic'))
+    function confirm(){
+      check(old===menu&&visible(item)===old.life)
+      const target=readObject(item)
+      check(target&&JSON.stringify(target)===JSON.stringify(offer.target))
+      if(offer.quest)check(JSON.stringify(readQuest(offer.quest.key))===JSON.stringify(offer.quest))
+      if(kind!=='useObject'||target.parent!=='0'&&!target.cell)owned(item,guard().inventory)
+      else check(Number.isFinite(target.range)&&target.range<=6)
+    }
+    confirm()
+    return submit(structuredClone({kind,actor,item,sequence:n,entry,target:offer.target,quest:offer.quest}),
+      selectPacket(item,entry.type),()=>{confirm();menu=null})
   }
   function stackMenu(item){
     const life=stackTarget(item)
@@ -211,6 +260,14 @@ export function interactions({actor,client,guard,sequence,objects,readItem,owned
   }
   function observe(packet,e){
     observePackup(packet)
+    if(packet?.length>=6&&packet.readUInt32LE(2)===client.opcode('EnterTicketPurchaseModeMessage')){
+      const r=new client.Reader(packet)
+      check(r.u16()===4)
+      r.take(4)
+      const planet=r.text(),point=r.text(),instant=r.byte()
+      check(instant<2&&r.pos===packet.length)
+      emit({kind:'ticketPurchaseMode',planet,point,instant:!!instant})
+    }
     if(!e)return
     if(registration){
       const item=registration.item
@@ -274,6 +331,8 @@ export function interactions({actor,client,guard,sequence,objects,readItem,owned
   }
   return {observe,api:{readStatus,dismissStack,stackMenu,stack:(id,n)=>chooseStack(id,n,'stack'),
     unstack:(id,n)=>chooseStack(id,n,'unstack'),quantityOffer,splitQuantity,vendorInventory,
+    objectMenu,useObject:(...args)=>chooseUse('useObject',...args),
+    addRelic:(...args)=>chooseUse('addRelic',...args),learnSchematic:(...args)=>chooseUse('learnSchematic',...args),
     guildWaypoints:()=>command('guildWaypoints'),cityWaypoints:()=>command('cityWaypoints'),
     remoteCityHousePackup,vendorMenu,registerVendor,vendorCategories,selectVendorCategory,planetMap,
     invite:id=>{visible(id);return command('invite',id)},join,perform,
