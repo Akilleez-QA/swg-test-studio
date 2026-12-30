@@ -13,10 +13,46 @@ function registry(view){
 export function ordinaryPages({actor,client,guard,readObject,visibleContents,submit,onPrompt,onDelivery,onGameEvent,visiblePeer}){
   let order=0,selection
   const pages=new Map()
+  const shipFrames=new Map([
+    ['CreateMissileMessage',10,66],['UpdateMissileMessage',5,26],
+    ['ShipUpdateTransformCollisionMessage',5,58],['DestroyShipMessage',3,18],
+    ['DestroyShipComponentMessage',4,22],['SceneDestroyObject',3,15]
+  ].map(([name,count,size])=>[client.opcode(name),{name,count,size}]))
+  function shipEvent(packet,{name,count,size}){
+    if(packet.length!==size||packet.readUInt16LE()!==count)return
+    const r=new client.Reader(packet.subarray(6))
+    const vector=()=>[r.float(),r.float(),r.float()]
+    const life=id=>id==='0'?null:readObject(id)?.lifetime??null
+    let data
+    if(name==='CreateMissileMessage'){
+      const missileId=r.int(),source=r.id(),target=r.id()
+      data={kind:'missileCreated',missileId,source,target,sourceLifetime:life(source),targetLifetime:life(target),
+        sourcePosition:vector(),targetPosition:vector(),impactTime:r.int(),missileType:r.int(),
+        weaponIndex:r.int(),targetComponent:r.int()}
+    }else if(name==='UpdateMissileMessage'){
+      const missileId=r.int(),ship=r.id(),countermeasureType=r.int(),updateType=r.int()
+      data={kind:'missileUpdate',missileId,ship,lifetime:life(ship),countermeasureType,updateType,
+        outcome:['miss','hit','countermeasured','countermeasureFailed'][updateType]??null}
+    }else{
+      const subject=r.id(),lifetime=life(subject)
+      if(name==='SceneDestroyObject'){
+        const hyperspace=r.byte()
+        if(lifetime===null||hyperspace>1)return
+        data={kind:'sceneRemoval',subject,lifetime,hyperspace:!!hyperspace}
+      }else if(name==='ShipUpdateTransformCollisionMessage'){
+        data={kind:'shipCollisionUpdate',subject,lifetime,rotation:[...vector(),r.float()],
+          position:vector(),velocity:vector(),syncStamp:r.u32()}
+      }else if(name==='DestroyShipComponentMessage'){
+        data={kind:'shipComponentDestruction',subject,lifetime,chassisSlot:r.int(),severity:r.float()}
+      }else data={kind:'shipDestruction',subject,lifetime,severity:r.float()}
+    }
+    if(r.pos===r.packet.length)onGameEvent({order,recipient:actor,scene:guard().scene,...data})
+  }
   function before(packet){
     order++
     if(!(onDelivery||onGameEvent)||!packet||packet.length<6)return
     const op=packet.readUInt32LE(2),{opcode,Reader}=client
+    if(onGameEvent&&shipFrames.has(op))return shipEvent(packet,shipFrames.get(op))
     if(onGameEvent&&op===opcode('OpenedContainerMessage')&&packet.readUInt16LE()===2){
       const r=new Reader(packet)
       r.take(6)

@@ -2671,3 +2671,27 @@ The existing onGameEvent callback also receives the following observations.
   has no corpse flag or completeness marker. Keep showLootBox rows, source
   identity and subsequent inventory updates separate. Compare exact item
   IDs and lifetimes where available.
+
+### Missile and destruction messages
+
+The ordinary `onGameEvent` receiver keeps these incoming observations
+separate, with receipt order and visible object lifetimes where available.
+
+* `missileCreated` supplies missileId, source and target IDs and positions,
+  integer impactTime, missileType, weaponIndex and targetComponent.
+  The weapon index is a slot. Neither an inventory item ID nor the
+  acquisition target is established. A target ID of zero can occur.
+* `missileUpdate` carries its own missileId, ship, countermeasureType,
+  updateType and known outcome. The ship can be zero. A failed
+  countermeasure is not a final impact.
+* `shipCollisionUpdate` supplies a transform, velocity and syncStamp.
+  This correction provides no pre-impact speed, terrain cause, mass or
+  measured hull loss. Observe shipDamage separately.
+* `shipDestruction` and `shipComponentDestruction` preserve explicit
+  server notifications with severity and, for components, chassisSlot.
+  `sceneRemoval` reports a known visible object's prior lifetime and
+  hyperspace flag. It cannot establish destruction or identify a killer.
+
+The persisted weapon.original_max_range object variable has no independent
+ordinary readback here. Keep it unknown even when a displayed or effective
+range is available.
