@@ -2166,3 +2166,108 @@ test('owner PLAY6 rank observations are independent of PLAY3 and retain explicit
   assert.equal(api.readProgress(),null)
   assert.equal(api.readPlayer().rank.rank,0)
 })
+
+test('owned reward roots require exact item and independent choice mapping',async()=>{
+  const rewardChoices={111:'first',112:'second',113:'third'}
+  let lifetime
+  const {api,event,sent}=session({itemInfo:()=>({lifetime,rewardChoices})})
+  event({type:'object',id:'201',template:'object/tangible/inventory/shared_character_inventory.iff',present:true})
+  event({type:'parent',id:'201',parent:actor,arrangement:0})
+  event({type:'baselines',id:'201'})
+  seen(event,'202','201')
+  lifetime=api.readObject('202').lifetime
+  for(const type of [111,112,113]){
+    const request=api.objectMenu('202'),sequence=sent.at(-1).at(-1)
+    const key=rewardChoices[type]
+    event({type:'menu',id:'202',sequence,entries:[{type,item:1,parent:0,flags:3,label:'@static_item_n:'+key}]})
+    await request
+    const choose=(name,life=lifetime)=>api.chooseReward('202',sequence,1,life,name)
+    assert.throws(()=>choose('other'))
+    assert.throws(()=>choose(key,lifetime+1))
+    choose(key)
+    assert.equal(sent.at(-1).readUInt16LE(14),type)
+    assert.throws(()=>choose(key))
+  }
+})
+
+test('idle held pole selection binds synthetic bait wear and invalidates a detached offer',async()=>{
+  let lifetime,condition,active=false
+  const {api,event,sent}=session({
+    current:()=>({actor,scene,session:'one',ordinary:true,connected:true,current:true,fishingIdle:!active}),
+    itemInfo:()=>({arrangements:[['hold_r']],lifetime,baitCondition:condition,
+      serverTemplate:'object/tangible/fishing/bait/bait_synthetic.iff'})})
+  for(const [id,parent,name] of [['201',actor,'shared_fishing_pole'],['202','201','bait/shared_bait_synthetic']]){
+    event({type:'object',id,present:true,template:'object/tangible/fishing/'+name+'.iff'})
+    event({type:'parent',id,parent,arrangement:0})
+    event({type:'baselines',id})
+  }
+  lifetime=api.readObject('202').lifetime
+  event({type:'details',id:'202',fields:{count:3}})
+  for(const wear of [2,3,2]){
+    condition=wear
+    const request=api.requestBaitMenu('201','202',wear),sequence=sent.at(-1).at(-1)
+    const type=wear===2?114:115,label='@fishing:mnu_discard_'+(wear===2?'worn':'shredded')+'_synthetic_bait'
+    event({type:'menu',id:'201',sequence,entries:[
+      {item:1,type:112,flags:3,parent:0,label:'@fishing:mnu_start_fishing'},
+      {item:2,type,flags:3,parent:1,label}]})
+    await request
+    const choose=()=>api.discardSyntheticBait('201',sequence,2,'202',wear)
+    active=true
+    assert.throws(choose)
+    active=false
+    condition=1
+    assert.throws(choose)
+    condition=wear
+    if(sequence===3){
+      for(const parent of [actor,'201'])event({type:'parent',id:'202',parent,arrangement:0})
+    }else{
+      choose()
+      assert.equal(sent.at(-1).readUInt16LE(14),type)
+    }
+    assert.throws(choose)
+  }
+})
+
+test('owner and selected dancer animation strings are distinct from music and dance commands',async()=>{
+  const {emptyOwner}=await import('./owner103.mjs')
+  const log=[]
+  const performanceTable='performanceName\tinstrumentAudioId\trequiredSong\trequiredInstrument\trequiredDance\tdanceVisualId\tactionPointsPerLoop\tloopDuration\ttype\ns\ti\ts\ts\ts\ti\ti\tf\th\nexample\t0\t\t\tstartDance+example\t1\t1\t1\tdance'
+  const {api,event,sent}=session({onGameEvent:e=>log.push(e),peers:['202'],performanceTable})
+  const action=who=>api.raw(cat(header('ObjControllerMessage',5),u(27),u(242),net(who),u(0),str('Mistake_01')))
+  event({type:'object',id:actor,present:true,template:1})
+  action(actor)
+  action('202')
+  seen(event,'202','0')
+  action('202')
+  action('203')
+  event({type:'object',id:'202',present:false})
+  action('202')
+  assert.deepEqual(log.map(r=>[r.kind,r.subject,r.action]),[
+    ['animationAction',actor,'Mistake_01'],['animationAction','202','Mistake_01']])
+  assert.ok(log[0].lifetime&&log[1].lifetime&&log[0].order<log[1].order)
+  api.raw(pack(4,emptyOwner()))
+  assert.throws(()=>api.bandDanceFlourish(1,'example'))
+  api.raw(pack(4,cat(u(1,2),u(14,2),u(1),u(1),Buffer.of(0),str('bandflourish+1'),u(1)),true))
+  assert.throws(()=>api.bandDanceFlourish(1,'unknown'))
+  assert.throws(()=>api.bandDanceFlourish(2,'example'))
+  const result=api.bandDanceFlourish(1,'example')
+  assert.equal(sent.length,1)
+  assert.equal(sent[0].subarray(46).toString('utf16le'),'1 example')
+  event({type:'result',kind:'say',sequence:1,result:0})
+  assert.equal((await result).result,0)
+})
+
+test('owner display restrictions preserve pending, unknown and supplied names without private IDs',async()=>{
+  const {api,event}=session()
+  seen(event,'201',actor)
+  seen(event,'202','201')
+  const samples=[['@obj_attr_n:bio_link_pending',{state:'pending'}],['@obj_attr_n:bio_link_unknown',{state:'unknown'}],
+    ['First Last',{state:'named',name:'First Last'}],[null,null]]
+  for(const [i,[value,expected]] of samples.entries()){
+    const p=api.requestItemAttributes('202')
+    api.raw(cat(header('AttributeListMessage',5),net(202),str('example'),u(value?2:0),
+      value?cat(str('bio_link'),wide(value),str('no_trade'),wide('')):Buffer.alloc(0),u(i+1)))
+    api.raw(cat(header('ObjControllerMessage',5),u(11),u(279),net(actor),u(0),u(i+1),u(0),u(0),u(0)))
+    assert.deepEqual((await p).restrictions,{noTradeLabel:value?true:null,removableLabel:null,sharedLabel:null,bioLink:expected})
+  }
+})

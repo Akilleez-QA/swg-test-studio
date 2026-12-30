@@ -111,7 +111,7 @@ function quantity(packet,client){
   }
 }
 
-export function ordinaryActions({peer,client,current,authorize,signal,catalog,itemInfo,noTradeTable,ground,readPose,renderer,onWaypoint,onImpact,onObservation,onCommandTimer,onMail,onPersonalText,onDelivery,onGameEvent,onPrompt,assets,peers=[],onPeer,tangibleTemplates=[],sceneTemplates=[],creatureTemplates=[],onCreature,onGrants,onDefenseSample,collectionSlots=[]}){
+export function ordinaryActions({peer,client,current,authorize,signal,catalog,itemInfo,noTradeTable,performanceTable,ground,readPose,renderer,onWaypoint,onImpact,onObservation,onCommandTimer,onMail,onPersonalText,onDelivery,onGameEvent,onPrompt,assets,peers=[],onPeer,tangibleTemplates=[],sceneTemplates=[],creatureTemplates=[],onCreature,onGrants,onDefenseSample,collectionSlots=[]}){
   const actor=peer.actor,fields=actorFields(actor,client),objects=new Map()
   need(valid(actor)&&typeof authorize==='function'&&signal,'Missing ordinary session')
   const tangible=new Set(tangibleTemplates)
@@ -247,8 +247,8 @@ export function ordinaryActions({peer,client,current,authorize,signal,catalog,it
     sampleDefense('buffs')
     onObservation?.(event)
   }:onObservation)
-  const pages=ordinaryPages({actor,client,guard,readObject,tangibleLife,visibleContents,submit,onPrompt,onDelivery,onGameEvent,visiblePeer:id=>peers.includes(id)&&observers.readPeer(id)})
-  const extra=interactions({actor,client,assets,itemInfo,noTradeTable,staticIdentity:row=>attributes.staticIdentity(row),guard,sequence,objects,readItem,owned,send,
+  const pages=ordinaryPages({actor,client,guard,ownerLifetime:()=>ownerLife,readObject,tangibleLife,visibleContents,submit,onPrompt,onDelivery,onGameEvent,visiblePeer:id=>peers.includes(id)&&observers.readPeer(id)})
+  const extra=interactions({actor,client,assets,itemInfo,noTradeTable,performanceTable,readGrants,readInventory,handState,staticIdentity:row=>attributes.staticIdentity(row),guard,sequence,objects,readItem,owned,send,
     submit,complete,commandPacket,valid,onObservation,onCommandTimer,readObject,readQuest,pages,vendorAttributes:(...args)=>attributes.vendor(...args)})
   const seller=sellerActions({actor,guard,authorize,idle:()=>!pending,pages,readObject,readStatus:extra.api.readStatus})
   const survey=sampling({actor,client,guard,send,sequence,commandPacket,complete,owned,readObject,onObservation})
@@ -402,7 +402,7 @@ export function ordinaryActions({peer,client,current,authorize,signal,catalog,it
       pose:pose&&pose.parent===parent?structuredClone(pose):null}
   }
   const places=new WeakMap()
-  let life=0
+  let life=0,ownerLife=null
   function lost(id,row){
     visible.delete(id)
     if(row.reported)onCreature?.({actor,scene,id,lifetime:row.lifetime,order:pages.order(),current:null})
@@ -797,6 +797,7 @@ export function ordinaryActions({peer,client,current,authorize,signal,catalog,it
             else pose=null
           }
         }
+        if(event.type==='object'&&event.present)ownerLife=++life
         if(event.type==='object'&&event.present===false)throw Error('Actor removed')
         if(['transform','motion','object'].includes(event.type)&&event.rotation){
           const [x,y,z,w]=event.rotation

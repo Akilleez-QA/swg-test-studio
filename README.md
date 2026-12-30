@@ -2843,3 +2843,34 @@ Neither event establishes a change to any permission.
   must validate both fragments during authorization. Ambiguous prices
   with additional digits are rejected. A submitted Buy spends the quote.
   Observe wallet changes, shortage messages and item delivery separately.
+
+### Ordinary reward, bait and performance selections
+
+* After objectMenu, use `chooseReward(item, sequence, entry.item, lifetime, key)`.
+  Supply the item's current readObject lifetime and an independent
+  itemInfo.rewardChoices mapping from stock root number to static item
+  key, with itemInfo.lifetime set to that lifetime. Studio checks the
+  current owner inventory and exact enabled, notified root label.
+  Observe grants, inventory and container loss separately.
+* Set current().fishingIdle only from independent current evidence.
+  Provide the actual hold_r arrangement, resolved pole and bait templates,
+  replicated positive bait count, and itemInfo for the attached bait with
+  lifetime, serverTemplate and independently observed baitCondition
+  (2 worn or 3 shredded). Use `requestBaitMenu(pole, bait, condition)`
+  and separately authorize
+  `discardSyntheticBait(pole, sequence, entry.item, bait, condition)`.
+  The child selection is single-use. Missing wear or idle evidence blocks
+  selection. Never derive wear from the offered label. Inspect consumption
+  and exhaustion separately. Studio does not cast or replace bait.
+* Pass decoded matching performance.tab text as performanceTable.
+  `bandDanceFlourish(index, dance)` checks the numeric owner grant and
+  unique stock dance row. Authorize the exact bandFlourish parameters.
+  Its queue reply is independent of onGameEvent animationAction (CM242)
+  for the owner or a visible selected peer. The latter preserves action,
+  subject, observed lifetime and order. An unobserved owner lifetime is
+  null. CM358 musicFlourish remains separate. Neither confirms playback.
+* Successful requestItemAttributes returns restrictions alongside the
+  original sample. Display labels and Bio-Link pending, unknown or named
+  values come from that item revision. Null means unavailable. No label
+  proves the exact noTrade variable, no-drop test, attached script or
+  linked object ID. A missing label cannot establish an unlinked item.

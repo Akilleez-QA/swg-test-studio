@@ -11,7 +11,7 @@ function registry(view){
   return {kind:m[1].toLowerCase(),group:group?.[1]??null,options:!m[2]}
 }
 
-export function ordinaryPages({actor,client,guard,readObject,tangibleLife,visibleContents,submit,onPrompt,onDelivery,onGameEvent,visiblePeer}){
+export function ordinaryPages({actor,client,guard,ownerLifetime,readObject,tangibleLife,visibleContents,submit,onPrompt,onDelivery,onGameEvent,visiblePeer}){
   let order=0,selection
   const pages=new Map()
   const shipFrames=new Map([
@@ -129,7 +129,7 @@ export function ordinaryPages({actor,client,guard,readObject,tangibleLife,visibl
       return
     }
     const comm=op===opcode('CommPlayerMessage')
-    if(onGameEvent&&op===opcode('ObjControllerMessage')&&packet.length>=30&&packet.readUInt16LE()===5){
+    if(onGameEvent&&op===opcode('ObjControllerMessage')&&packet.length>=28&&packet.readUInt16LE()===5){
       const flags=packet.readUInt32LE(6),code=packet.readUInt32LE(10)
       const subject=String(packet.readBigInt64LE(14))
       if(packet.readFloatLE(22)!==0)return
@@ -141,10 +141,17 @@ export function ordinaryPages({actor,client,guard,readObject,tangibleLife,visibl
         const r=new Reader(packet.subarray(26))
         data={kind:'shipHit',subject,upWorld:[r.float(),r.float(),r.float()],hitLocal:[r.float(),r.float(),r.float()],
           type:r.int(),integrity:r.float(),previousIntegrity:r.float()}
+      }else if(code===242&&flags===27){
+        const lifetime=subject===actor?ownerLifetime():visiblePeer(subject)&&readObject(subject)?.lifetime
+        if(subject!==actor&&!lifetime)return
+        if(packet.readUInt16LE(26)!==packet.length-28)return
+        const action=packet.toString('utf8',28)
+        if(!Buffer.from(action).equals(packet.subarray(28)))return
+        data={kind:'animationAction',subject,lifetime,action}
       }else if(code===358&&flags===27&&packet.length===30){
         if(subject!==actor&&!visiblePeer(subject))return
         data={kind:'musicFlourish',subject,index:packet.readInt32LE(26)}
-      }else if((code===1211||code===1212)&&flags===11&&subject===actor){
+      }else if((code===1211||code===1212)&&packet.length>=30&&flags===11&&subject===actor){
         const r=new Reader(packet)
         r.take(26)
         const count=r.u32()

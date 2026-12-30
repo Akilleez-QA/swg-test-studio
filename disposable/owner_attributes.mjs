@@ -91,6 +91,15 @@ export function ownerAttributes({actor,client,guard,objects,owned,valid,pathFor,
           const matches=sample.rows.filter(([k])=>k===key)
           return matches.length===1?matches[0][1]:null
         }
+        // TangibleObject display attributes can have several server-side causes.
+        const link=value('bio_link')
+        result.restrictions={
+          noTradeLabel:value('no_trade')===''?true:null,
+          removableLabel:value('no_trade_removable')===''?true:null,
+          sharedLabel:value('no_trade_shared')===''?true:null,
+          bioLink:link==='@obj_attr_n:bio_link_pending'?{state:'pending'}:
+            link==='@obj_attr_n:bio_link_unknown'?{state:'unknown'}:
+            link&&!link.startsWith('@')?{state:'named',name:link}:null}
         result.crafting={qualityBonus:value('quality_bonus'),stationModifier:value('@obj_attr_n:experiment_bonus_eff'),
           powerBitPower:value('@crafting:power_bit_power')}
       }

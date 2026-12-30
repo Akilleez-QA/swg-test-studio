@@ -11,7 +11,7 @@ const named=['startDance','changeDance','startMusic','changeMusic','startBand',
 const plain=['stopDance','stopMusic','pauseMusic','stopGroupDance','stopBand','stopListening','stopWatching']
 const check=(ok,msg='Unavailable ordinary interaction')=>{if(!ok)throw Error(msg)}
 
-export function interactions({actor,client,assets,itemInfo,noTradeTable,staticIdentity,guard,sequence,objects,readItem,owned,send,
+export function interactions({actor,client,assets,itemInfo,noTradeTable,performanceTable,readGrants,readInventory,handState,staticIdentity,guard,sequence,objects,readItem,owned,send,
   submit,complete,commandPacket,valid,onObservation,onCommandTimer,readObject,readQuest,pages,vendorAttributes}){
   const values={cash:null,bank:null,group:null,inviter:null,weapon:null,guildId:null,pvpFaction:null,pvpType:null,inCombat:null,lookAt:null,intendedTarget:null,performanceStart:null,performanceType:null}
   const readStatus=()=>{guard();return {...values}}
@@ -40,19 +40,43 @@ export function interactions({actor,client,assets,itemInfo,noTradeTable,staticId
     check(label&&label.trim()&&label.length<=256&&label.isWellFormed()&&!label.includes('\0'))
     return requestMenu(item,undefined,{q,label,ref})
   }
-  function requestMenu(item,questCrc,buy){
+  let attachment
+  function baitState(item,bait,condition){
+    const pole=readItem(item),child=readItem(bait),held=handState().hold_r
+    const p=readObject(item),b=readObject(bait),session=guard()
+    check(session.session&&session.fishingIdle===true&&[2,3].includes(condition)&&
+      p?.template==='object/tangible/fishing/shared_fishing_pole.iff'&&
+      pole?.parent===actor&&held.length===1&&held[0]===item&&
+      b?.template==='object/tangible/fishing/bait/shared_bait_synthetic.iff'&&
+      child?.parent===item&&Number.isInteger(child.quantity)&&child.quantity>0&&
+      [...objects.values()].filter(x=>x.parent===item).length===1)
+    const meta=itemInfo?.(bait,child.template)
+    check(meta?.lifetime===b.lifetime&&meta.baitCondition===condition&&
+      meta.serverTemplate==='object/tangible/fishing/bait/bait_synthetic.iff')
+    return {item,bait,condition,lifetime:p.lifetime,baitLifetime:b.lifetime,quantity:child.quantity,
+      arrangement:pole.arrangement,baitArrangement:child.arrangement}
+  }
+  function requestBaitMenu(item,bait,condition){
+    return requestMenu(item,undefined,undefined,baitState(item,bait,condition))
+  }
+  function requestMenu(item,questCrc,buy,bound){
     const life=visible(item)
     check(readObject(item)&&menuSequence<255)
     if(questCrc!==undefined)readQuest(questCrc)
     const session=guard().session,n=++menuSequence
+    const bag=guard().inventory,bagLife=valid(bag)?readObject(bag)?.lifetime:null
     menu=null
+    attachment=bound
     let packet=client.menuRequest(actor,item,n)
     function verify(){
       check(visible(item)===life&&readObject(item))
+      if(bound)check(attachment===bound&&guard().session===session&&
+        JSON.stringify(baitState(item,bound.bait,bound.condition))===JSON.stringify(bound))
       if(buy)check(quote===buy.q&&guard().session===quote.session&&
         JSON.stringify(stock(item,quote.prior.owner.id))===JSON.stringify(quote.prior))
     }
     const request={kind:'objectMenu',actor,item,sequence:n,questCrc}
+    if(bound)Object.assign(request,{kind:'requestBaitMenu',...bound})
     if(buy){
       verify()
       const {label,ref,q}=buy
@@ -86,7 +110,7 @@ export function interactions({actor,client,assets,itemInfo,noTradeTable,staticId
         return {...entry,chain,notify:!!(entry.flags&2),outOfRange:!!(entry.flags&4),enabled:state==='enabled'}
       })
       const offer={sequence:n,target,entries,quest:questCrc===undefined?null:readQuest(questCrc)}
-      menu={item,n,life,offer,buy,session,room:objects.get(target.cell?.id),building:objects.get(target.cell?.building)}
+      menu={item,n,life,offer,buy,bound,session,bag,bagLife,room:objects.get(target.cell?.id),building:objects.get(target.cell?.building)}
       complete(structuredClone(offer))
     },verify)
   }
@@ -200,6 +224,41 @@ export function interactions({actor,client,assets,itemInfo,noTradeTable,staticId
         current()
         menu=quote=null
       })
+  }
+  function discardSyntheticBait(item,n,index,bait,condition){
+    const old=menu,bound=old?.bound,entry=old?.offer?.entries.find(x=>x.item===index)
+    check(bound&&bound.bait===bait&&bound.condition===condition&&old.item===item&&old.n===n&&
+      entry?.enabled&&entry.notify&&entry.chain.length===1&&entry.chain[0].type===112&&
+      entry.chain[0].label==='@fishing:mnu_start_fishing'&&entry.type===(condition===2?114:115)&&
+      entry.label==='@fishing:mnu_discard_'+(condition===2?'worn':'shredded')+'_synthetic_bait'&&
+      old.offer.entries.filter(x=>x.parent===entry.parent&&[114,115].includes(x.type)).length===1)
+    function verify(){
+      check(old===menu&&bound===attachment&&old.session===guard().session&&
+        JSON.stringify(baitState(item,bait,condition))===JSON.stringify(bound))
+    }
+    verify()
+    return submit({kind:'discardSyntheticBait',actor,...bound,sequence:n,index,type:entry.type,label:entry.label},
+      selectPacket(item,entry.type),()=>{verify();menu=attachment=null})
+  }
+  function chooseReward(item,n,index,lifetime,key){
+    const old=menu,entry=old?.offer?.entries.find(x=>x.item===index)
+    check(old?.item===item&&old.session&&old.n===n&&old.offer.target.lifetime===lifetime&&
+      entry?.enabled&&entry.notify&&!entry.parent&&[111,112,113].includes(entry.type)&&
+      typeof key==='string'&&/^[a-zA-Z0-9_]+$/.test(key)&&entry.label==='@static_item_n:'+key&&
+      old.offer.entries.filter(x=>x.label===entry.label).length===1)
+    const bag=guard().inventory,inventoryLife=readObject(bag)?.lifetime
+    function verify(){
+      const meta=itemInfo?.(item,old.life.template)
+      check(menu===old&&old.session===guard().session&&inventoryLife&&old.bag===bag&&old.bagLife===inventoryLife&&readInventory()?.id===bag&&
+        guard().inventory===bag&&readObject(bag)?.lifetime===inventoryLife&&
+        stackTarget(item)===old.life&&readObject(item)?.lifetime===lifetime&&
+        meta?.lifetime===lifetime&&meta.rewardChoices?.[entry.type]===key)
+      let parent=old.life.parent
+      while(parent!==bag){check(parent!==actor);parent=visible(parent).parent}
+    }
+    verify()
+    return submit({kind:'chooseReward',actor,item,lifetime,inventory:bag,inventoryLife,sequence:n,index,
+      type:entry.type,label:entry.label,key},selectPacket(item,entry.type),()=>{verify();menu=null})
   }
   function companionMenu(kind,item,n,index){
     const old=menu,entry=old?.offer.entries.find(x=>x.item===index)
@@ -479,14 +538,14 @@ export function interactions({actor,client,assets,itemInfo,noTradeTable,staticId
         question=unstack=null
       })
   }
-  function command(kind,target='0',params=''){
+  function command(kind,target='0',params='',revalidate){
     const life=target==='0'?null:visible(target)
     const n=sequence()
     return send({kind,actor,target,params,sequence:n},
       commandPacket(actor,n,target,params,kind.toLowerCase(),client.opcode),e=>{
         if(e?.type==='result'&&e.kind==='say'&&e.sequence===n)
           complete({kind,sequence:n,result:e.result,detail:e.detail??null,wait:e.wait??null})
-      },()=>{if(life)check(visible(target)===life)})
+      },()=>{if(life)check(visible(target)===life);revalidate?.()})
   }
   // A group-only update may arrive before or after the queue result.
   // The server uses zero sequence and CRC for that independent event.
@@ -536,6 +595,24 @@ export function interactions({actor,client,assets,itemInfo,noTradeTable,staticId
         if(e?.type==='result'&&e.kind==='say'&&e.sequence===n)
           complete({kind:'join',sequence:n,result:e.result,detail:e.detail??null,wait:e.wait??null})
       },()=>check(values.inviter===inviter))
+  }
+  function bandDanceFlourish(index,dance){
+    check(Number.isInteger(index)&&index>=1&&index<=9&&typeof dance==='string'&&
+      /^[a-z0-9_]+$/.test(dance)&&typeof performanceTable==='string')
+    const [header,,...rows]=performanceTable.split(/\r?\n/)
+    const columns=header.split('\t')
+    check(columns[0]==='performanceName'&&columns[1]==='instrumentAudioId'&&
+      columns[4]==='requiredDance'&&columns[8]==='type')
+    const matches=rows.map(r=>r.split('\t')).filter(r=>r[0]===dance&&r[1]==='0'&&r[8]==='dance')
+    check(matches.length===1&&matches[0][4]==='startDance+'+dance)
+    const session=guard().session,revision=readGrants().commandRevision
+    function verify(){
+      const grants=readGrants()
+      check(session&&guard().session===session&&revision===grants.commandRevision&&
+        Object.entries(grants.commands??{}).some(([key,n])=>key.toLowerCase()==='bandflourish+'+index&&n>0))
+    }
+    verify()
+    return command('bandFlourish','0',index+' '+dance,verify)
   }
   function perform(kind,arg){
     if(named.includes(kind))check(typeof arg==='string'&&/^[A-Za-z0-9][A-Za-z0-9 _-]{0,63}$/.test(arg))
@@ -658,6 +735,9 @@ export function interactions({actor,client,assets,itemInfo,noTradeTable,staticId
     })
   }
   function observe(packet,e){
+    if(attachment&&e&&(['object','parent'].includes(e.type)&&
+      ([attachment.item,attachment.bait].includes(e.id)||e.parent===attachment.item)||
+      e.type==='details'&&e.id===attachment.bait&&Object.hasOwn(e.fields,'count')))attachment=null
     if(lock&&e?.type==='pageClose'&&lock.page===e.page)lock=null
     if(lock&&e?.type==='page'&&!e.update&&e.commands?.some(c=>c.code===5&&
       c.narrow[2]===(lock.kind==='lockAccessors'?'onLockAccessList':lock.kind))){
@@ -777,7 +857,7 @@ export function interactions({actor,client,assets,itemInfo,noTradeTable,staticId
     cancelConversion:(item,page,order)=>answer('cancelConversion',item,page,order),
     consumeCollection:(id,n,index)=>chooseUse('consumeCollection',id,n,index),
     confirmCollection:(item,page,order)=>answer('confirmCollection',item,page,order),
-    noTradeEligibility,removeNoTrade,
+    chooseReward,requestBaitMenu,discardSyntheticBait,noTradeEligibility,removeNoTrade,
     placeController:(...args)=>dummyMenu('placeController',...args),
     reportCombatData:(...args)=>dummyMenu('reportCombatData',...args),
     convertArmor:(...args)=>chooseUse('convertArmor',...args),
@@ -794,6 +874,6 @@ export function interactions({actor,client,assets,itemInfo,noTradeTable,staticId
     gcwscore:(...a)=>noTarget('gcwscore',...a),
     gcwSkirmishCityHelp:(...a)=>noTarget('gcwSkirmishCityHelp',...a),
     remoteCityHousePackup,vendorMenu,registerVendor,vendorCategories,selectVendorCategory,planetMap,
-    invite:id=>{visible(id);return command('invite',id)},join,perform,
+    bandDanceFlourish,invite:id=>{visible(id);return command('invite',id)},join,perform,
     listen:id=>{visible(id);return command('listen',id)},watch:id=>{visible(id);return command('watch',id)}}}
 }
