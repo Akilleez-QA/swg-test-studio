@@ -1,3 +1,4 @@
+import {incubator} from './ordinary_incubator.mjs'
 import {mountedDraft} from './ordinary_drafts.mjs'
 import {recipientMail} from './ordinary_mail.mjs'
 import {records} from './ordinary_records.mjs'
@@ -177,6 +178,7 @@ export function ordinaryActions({peer,client,current,authorize,signal,catalog,it
     }catch(error){close(error);throw error}
   }
   const mail=recipientMail(actor,client,guard,onMail)
+  const incubation=incubator({actor,client,guard,owned,readObject,submit,onObservation,requestAttributes:id=>attributes.requestItemAttributes(id)})
   const work=ordinaryWork({actor,guard,objects,owned,client,onObservation,readObject})
   const companion=companions({actor,client,guard,objects,readObject,petId:()=>waypoints.facts()?.pet?.id})
   const buffs=ownerBuffs(actor,client,guard,onObservation)
@@ -651,6 +653,7 @@ export function ordinaryActions({peer,client,current,authorize,signal,catalog,it
       survey.observe(packet,event,pages.order())
       replicated.observe(packet,event)
       mail.observe(packet,pages.order())
+      incubation.observe(packet,event,pages.order())
       work.observe(packet,pages.order())
       companion.observe(packet,event,pages.order())
       buffs.observe(packet,pages.order())
@@ -743,7 +746,7 @@ export function ordinaryActions({peer,client,current,authorize,signal,catalog,it
       JSON.stringify(position())===JSON.stringify(original),'No matched rendered frame')
     return frame
   }
-  return Object.freeze({...extra.api,...replicated.api,...work.api,selectMail:mail.selectMail,readCompanion:companion.readCompanion,readBuffs:buffs.readBuffs,readProgress,readTemplate,readQuestFlags:questId=>{guard();return waypoints.flags(questId)},...seller,...survey.api,...selected.api,...pages.api,readObject,readQuest,readExperience,
+  return Object.freeze({...extra.api,...replicated.api,...work.api,...incubation.api,selectMail:mail.selectMail,readCompanion:companion.readCompanion,readBuffs:buffs.readBuffs,readProgress,readTemplate,readQuestFlags:questId=>{guard();return waypoints.flags(questId)},...seller,...survey.api,...selected.api,...pages.api,readObject,readQuest,readExperience,
     requestBioLink:(item,arrangement,{exclusive}={})=>transfer(item,actor,arrangement,{bioLink:true,exclusive:exclusive===true}),
     acceptBioLink:(item,page,order)=>answerLink(item,page,order,true),
     declineBioLink:(item,page,order)=>answerLink(item,page,order,false),

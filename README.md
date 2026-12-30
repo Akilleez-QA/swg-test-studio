@@ -2480,3 +2480,31 @@ and integer min/max rows with the supplying files and digests. Only
 SDSC 0003 fixed and range values with resolved inheritance are supported.
 Missing bytes, relative changes or unsupported layouts yield null.
 These are template bounds. Display filtering and actual output may differ.
+
+### Ordinary incubator
+
+Include ordinary_incubator.mjs. Start from an actual owner incubatorStart
+observation or readIncubator(). Keep the original order, station lifetime
+and sessionNumber. No station is opened automatically.
+
+* selectEnzyme(order,slot,id) changes only the local choice. Slots 1–4
+  require owned, visible shared enzyme templates 1, 2, 1, 3 respectively.
+  Pass null to clear one slot.
+* After selecting slot 4 call await measurePurity(order) for an actual
+  attribute request and queue reply. Missing enzyme_purity blocks commit.
+* Explicitly authorize cancelIncubator(order) or
+  commitIncubator(order,{source,palette,temperature,nutrient,totals}).
+  Supply the matching stock SwgCuiIncubator.cpp bytes as source for its
+  distribution table. Supply the actual mounted index_color_1 range as
+  palette {template,min,max} with exclusive max for the offered creature.
+  Both gauges use 0–10. Totals are the six final checkbox counts in
+  survival, beastial resilience, cunning, intelligence, aggression and
+  hunter's instinct order. Stock initial values, family points and all
+  four distinct current items are checked before commit.
+
+Keep exclusive station and UI control throughout. The authorizer must
+verify current station access and palette data. A commit may consume
+items. The native packet sends the station ID without a session number
+or correlated completion acknowledgement. Local order binds the
+submission only. Check inventory, custody and station results separately.
+For offline commit coverage set STUDIO_INCUBATOR_SOURCE to that source file.
