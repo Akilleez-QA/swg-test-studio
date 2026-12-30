@@ -41,7 +41,9 @@ function fixture(row=entry){
   return {api,sent,owner}
 }
 const {api,sent}=fixture()
+api.raw(frame(6,cat(w(1),w(12),id(74)),true))
 const promise=api.activate(entry.commandName,'self')
+assert.equal(api.read().weapon,'74')
 assert.equal(sent.length,1)
 assert.equal(sent[0].readBigInt64LE(34),BigInt(actor))
 assert.equal(sent[0].readUInt32LE(30),opcode('exampleaction'))
@@ -118,6 +120,7 @@ attack.api.raw(event(308,tag(0),id(actor),Buffer.alloc(12),id(77),Buffer.alloc(1
   tag(0),tag(0),zero,tag(0),zero,tag(0),zero,tag(0),tag(0),tag(1),u(4)))
 const data=attack.api.read()
 assert.equal(data.ability.grantCount,null)
+assert.equal(data.observations[0].weapon,'99')
 assert.equal(data.observations[0].damageAmount,27)
 assert.equal(data.observations[0].commandNameMatches,true)
 const spam=data.observations.at(-1)

@@ -23,7 +23,8 @@ export function pools(r,delta,client,base,state,withBuffs=false){
     }else if(f===8)r.u16()
     else if([0,4,9,15,19,20,29].includes(f))r.u32()
     else if([10,11,24].includes(f))r.text()
-    else if([12,13,16,17,34].includes(f))r.take(8)
+    else if(f===12)state.weapon=r.id()
+    else if([13,16,17,34].includes(f))r.take(8)
     else if(f===14){r.take(8);r.text();r.take(8)}
     else if([18,25,27,28,30,31,32].includes(f))r.byte()
     else if(f===21||f===22){

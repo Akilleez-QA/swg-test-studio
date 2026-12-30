@@ -88,7 +88,7 @@ export function ordinaryAbility({client,peer,current,authorize,catalog,signal,on
   signal.addEventListener('abort',close,{once:true})
   function snapshot(){
     const h=state[21],m=state[22]
-    return {...fields.read(),health:h?.values[0]??null,action:h?.values[2]??null,maxHealth:m?.values[0]??null,
+    return {...fields.read(),weapon:state.weapon??null,health:h?.values[0]??null,action:h?.values[2]??null,maxHealth:m?.values[0]??null,
       maxAction:m?.values[2]??null,poolRevision:h?.revision??null,maxRevision:m?.revision??null}
   }
   function selected(name,basic){
@@ -195,9 +195,9 @@ export function ordinaryAbility({client,peer,current,authorize,catalog,signal,on
     const crc=opcode(ability.name.toLowerCase()),sequence=peer.nextCommand()
     need(Number.isInteger(sequence)&&sequence>0&&sequence<=0xffffffff)
     used=true
-    const request={actor,ability,sequence,crc,target,wireTarget,method:'protocol',toolbarEvidence:null}
+    const request={actor,ability,weapon:state.weapon??null,sequence,crc,target,wireTarget,method:'protocol',toolbarEvidence:null}
     need(authorize(structuredClone(request))===true&&guard().session===s.session)
-    need(selected(name,basic).commandRevision===ability.commandRevision)
+    need(selected(name,basic).commandRevision===ability.commandRevision&&(state.weapon??null)===request.weapon)
     const packet=enqueue(controller,actor,sequence,crc,wireTarget)
     active={...request,session:s.session,before:snapshot(),started:performance.now()}
     return new Promise((resolve,reject)=>{

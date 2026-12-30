@@ -882,26 +882,29 @@ test('task counters distinguish absent row from observed same-source differences
   assert.equal(rows[2].journal.value.active,8)
 })
 
-test('weapon conversion consumes only the offered owned weapon prompt in two independent steps',async()=>{
+for(const type of ['weapon','armor'])test(type+' conversion requires its own offer and decision',async()=>{
+  const action=type==='weapon'?'convertWeapon':'convertArmor'
   const actions=[]
   const {api,event,sent}=session({authorize:r=>{actions.push(r.kind);return true}})
   seen(event,'201',actor)
   seen(event,'202','201')
   const result=api.objectMenu('202')
-  event({type:'menu',id:'202',sequence:1,entries:[{item:1,type:115,flags:3,label:'@spam:weapon_to_schem',parent:0}]})
+  event({type:'menu',id:'202',sequence:1,entries:[{item:1,type:115,flags:3,label:'@spam:'+type+'_to_schem',parent:0}]})
   await result
-  api.convertWeapon('202',1,1)
+  assert.throws(()=>api[type==='weapon'?'convertArmor':'convertWeapon']('202',1,1))
+  api[action]('202',1,1)
   assert.equal(api.conversionOffer(),null)
   const prop=(key,value)=>({code:3,wide:[value],narrow:[key,'Text']})
   event({type:'page',page:11,template:'Script.inputBox',object:'202',commands:[
-    prop('Prompt.lblPrompt','@spam:weapon_to_schem_prompt'),prop('bg.caption.lblTitle','@spam:weapon_to_schem_title'),
+    prop('Prompt.lblPrompt','@spam:'+type+'_to_schem_prompt'),prop('bg.caption.lblTitle','@spam:'+type+'_to_schem_title'),
     {code:5,wide:[],narrow:['',String.fromCharCode(9),'callback','txtInput','LocalText','cmbInput','SelectedText']}]})
   assert.equal(sent.length,2)
-  const {order}=api.conversionOffer()
+  const {order,source}=api.conversionOffer()
+  assert.equal(source,action)
   assert.throws(()=>api.confirmConversion('202',11,order-1))
   api.confirmConversion('202',11,order)
   assert.deepEqual(sent.at(-1),client.pageResponse(11,0,['deconstruct','']))
-  assert.deepEqual(actions,['objectMenu','convertWeapon','confirmConversion'])
+  assert.deepEqual(actions,['objectMenu',action,'confirmConversion'])
   assert.throws(()=>api.confirmConversion('202',11,order))
 })
 
@@ -1417,12 +1420,36 @@ test('mounted schematic bounds come from complete SDSC attributes and preserve o
   const count=chunk('PCNT',u(3)),marker=cat(Buffer.of(1),Buffer.from('ASSD'))
   const row=(name,value)=>form('DSSA',count,field('name',Buffer.of(1,1),z('obj_attr_n'),Buffer.of(1),z(name)),
     field('experiment',Buffer.of(0)),field('value',value))
-  const data=form('SDSC',form('0003',count,field('slots',Buffer.alloc(5)),field('attributes',Buffer.of(0),u(2),marker),
+  const data=form('SDSC',form('0003',count,field('slots',Buffer.of(0),u(1),Buffer.of(1),Buffer.from('SSIS')),
+    form('SISS',chunk('PCNT',u(2)),field('name',Buffer.of(1,1),z('craft'),Buffer.of(1),z('frame')),
+      field('hardpoint',Buffer.of(1),z('hp'))),chunk('XXXX'),field('attributes',Buffer.of(0),u(2),marker),
     row('one',cat(Buffer.of(3,32),u(3),u(99))),chunk('XXXX',marker),
     row('two',cat(Buffer.of(1,32),u(8))),chunk('XXXX'),field('craftedSharedTemplate',Buffer.of(0))))
   const assets={template:()=> 'object/draft_schematic/example/shared_example.iff',file:()=>data}
+  assert.deepEqual(mountedDraft(assets,8).slots,[{index:0,name:{table:'craft',key:'frame'},hardpoint:'hp'}])
   assert.deepEqual(mountedDraft(assets,8).rows.map(r=>[r.name.key,r.min,r.max]),[['one',3,99],['two',8,8]])
   assert.equal(mountedDraft({...assets,file:()=>data.subarray(0,-1)},8),null)
+  const {api,event,sent}=session({assets})
+  assert.throws(()=>api.requestDraftSlots(14,8))
+  event({type:'object',present:true,id:'111',template:'object/player/shared_player.iff'})
+  event({type:'parent',id:'111',parent:actor})
+  event({type:'baselines',id:'111'})
+  event({type:'baselines',id:actor})
+  api.raw(pack(9,cat(u(29,2),Buffer.alloc(16),u(1),u(5),Buffer.of(0),u(14),u(8),u(2),
+    Buffer.alloc(16+16+28+16+8),net(0),u(1),u(1),str('first'),Buffer.alloc(8+16+1+20)),false,'111','YALP'))
+  const query=api.requestDraftSlots(14,8)
+  assert.equal(sent[0].toString('utf16le',46),'14 8')
+  const ctrl=(code,...args)=>cat(header('ObjControllerMessage',5),u(11),u(code),net(actor),u(0),...args)
+  const label=k=>cat(str('craft'),u(0),str(k))
+  api.raw(ctrl(447,u(14),u(9)))
+  api.raw(ctrl(447,u(14),u(8),u(4),u(8),Buffer.of(1),u(2),
+    label('frame'),Buffer.of(0),u(1),label('a'),wide('part'),Buffer.of(2),u(1),str('hp'),
+    label('metal'),Buffer.of(1),u(1),label('b'),wide('iron'),Buffer.of(4),u(20)))
+  api.raw(ctrl(279,u(1),u(0),u(0),u(0)))
+  const {response,queue}=await query
+  assert.ok(response.order<queue.order)
+  assert.deepEqual(response.slots.map(r=>[r.name.key,r.optional,r.hardpoint,r.options[0].amountNeeded]),
+    [['frame',false,'hp',1],['metal',true,null,20]])
 })
 
 test('stock incubator binds four local selections, owner purity, session and one decision',async()=>{
@@ -1572,4 +1599,39 @@ test('passive owner combat keeps incoming, outgoing and spam independent',()=>{
   assert.equal(rows[3].actionId,undefined)
   assert.ok(rows[0].order<rows[1].order&&rows[1].order===rows[2].order&&rows[2].order<rows[3].order)
   assert.equal(sent.length,0)
+})
+
+test('Place and Report require different fresh notifications inside the selected cell',async()=>{
+  const calls=[]
+  const {api,event,sent}=session({authorize:r=>{calls.push(r);return true}})
+  seen(event,'303','0')
+  seen(event,'302','303')
+  api.raw(pack(3,cat(u(6,2),u(2)),false,'302','TLCS'))
+  event({type:'parent',id:actor,parent:'302'})
+  for(const [id,method,key] of [['401','placeController','place_example'],['402','reportCombatData','report_combat_data']]){
+    seen(event,id,'302')
+    const result=api.objectMenu(id),n=sent.at(-1).at(-1)
+    event({type:'menu',id,sequence:n,entries:[{item:1,type:111,flags:3,label:'@target_dummy:menu_'+key,parent:0}]})
+    await result
+    assert.throws(()=>api[method==='placeController'?'reportCombatData':'placeController'](id,n,1,'302'))
+    assert.throws(()=>api[method](id,n,1,'303'))
+    assert.equal(api[method](id,n,1,'302').submitted,true)
+    assert.equal(calls.at(-1).target.lifetime,api.readObject(id).lifetime)
+    assert.throws(()=>api[method](id,n,1,'302'))
+  }
+})
+
+test('location effects preserve receive order without inventing a caster',()=>{
+  const log=[]
+  const {api}=session({onGameEvent:x=>log.push(x)})
+  const effect=cat(header('PlayClientEffectLocMessage',9),str('example.cef'),str('example'),
+    Buffer.from(new Float32Array([2,-4,6]).buffer),net(301),u(0),str('fx'))
+  api.raw(effect)
+  api.raw(cat(effect,Buffer.of(0)))
+  api.raw(effect)
+  assert.equal(log.length,2)
+  assert.deepEqual(log[0].position,[2,-4,6])
+  assert.equal(log[0].cell,'301')
+  assert.ok(log[1].order>log[0].order)
+  assert.equal(log[1].caster,undefined)
 })

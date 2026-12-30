@@ -55,7 +55,7 @@ export function impacts(r,actor,target,passive=false){
   const actionId=r.u32()
   const attacker=r.id()
   if(!passive&&attacker!==actor)return []
-  r.id() // weapon
+  const weapon=r.id()
   r.take(3)
   const actionNameCrc=r.u32()
   if(flag(r))r.take(20)
@@ -66,7 +66,7 @@ export function impacts(r,actor,target,passive=false){
     r.byte()
     const defense=r.byte(),effect=r.byte(),hitLocation=r.byte(),damageAmount=r.u16()
     if(passive?(attacker===actor||defender===actor):defender===target)
-      rows.push({attacker,actionId,actionNameCrc,target:defender,defense,effect,hitLocation,damageAmount})
+      rows.push({attacker,weapon,actionId,actionNameCrc,target:defender,defense,effect,hitLocation,damageAmount})
   }
   return rows
 }

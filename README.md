@@ -2157,6 +2157,12 @@ Pass `onGameEvent(event)` to ordinaryActions or worldActions. Its order
 shares the incoming packet counter with onDelivery and onPrompt. Use only
 within one receiver lifetime. Keep personal payloads private.
 
+* `locationEffect` reports the received PlayClientEffectLocMessage effect,
+  planet, position, cell, terrainDelta and label. The packet lacks caster,
+  rank and impact linkage. Use onImpact for separate animation actionId,
+  weapon and actionNameCrc observations. ordinaryAbility.read().weapon
+  records CREO6 weapon at dispatch for learned and basic actions. A queue
+  response does not bind proc or tick observations to that activation.
 * `system` preserves nonbroadcast ChatSystemMessage flags, literal text and
   raw prose bytes. This includes received string IDs for refusals, fishing
   and notifications. Observe offered fishing pages via onPrompt. Server
@@ -2191,11 +2197,27 @@ Include `disposable/ordinary_selection.mjs` in the ordinary receiver.
   Missing rows and counters give no completion proof.
 * After objectMenu use `convertWeapon(item,sequence,entry.item)` only on
   the offered enabled conversion root of an unequipped inventory weapon.
-  Check `conversionOffer()` after page processing. Only an associated
+  For an owned unequipped armor piece use `convertArmor` with the same
+  arguments and its own notified armor root. Check `conversionOffer()`
+  after page processing and authorize the expected source (convertArmor
+  or convertWeapon). Use `cancelConversion(item,page,order)` to decline.
+  Only an associated
   matching input page allows a separately authorized destructive
   `confirmConversion(item,page,order)`. It submits the stock deconstruct
   text once. No automatic response, learning or retry. Observe server
   notices, item loss, attributes and schematic grants independently.
+
+### Indoor target controller
+
+Use `objectMenu(id)` separately for each selected object in the actor's
+current observed building or ship cell. On the owner's server-offered
+Place root call `placeController(id,sequence,entry.item,cellId)`. The
+controller must already be placed in that cell. On the selected NPC's
+own Report Combat Data root call `reportCombatData` with that NPC's
+arguments. Authorize the exact object, cell and lifetime for each. These
+submit once. The game checks owner and containment for placement.
+Neither the common menu number nor matching templates link an NPC to
+a controller. Observe later reports and object changes independently.
 
 ### Ordinary survey tool
 
@@ -2480,6 +2502,15 @@ and integer min/max rows with the supplying files and digests. Only
 SDSC 0003 fixed and range values with resolved inheritance are supported.
 Missing bytes, relative changes or unsupported layouts yield null.
 These are template bounds. Display filtering and actual output may differ.
+The separate slots array preserves shared ingredient names and hardpoints
+in template order. For the same learned mounted pair authorize
+`await api.requestDraftSlots(serverCRC,sharedCRC)`. Use one exclusive
+receiver with no parallel draft queries. The returned queue is matched
+by sequence. The stock response echoes only the pair on the actor.
+response.slots contains ordered name references, optional flags, options
+with ingredient, numeric type and amountNeeded, and component hardpoints.
+A rejected queue has null response. Grant references do not measure uses
+remaining.
 
 ### Ordinary incubator
 

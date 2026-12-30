@@ -86,7 +86,7 @@ export function interactions({actor,client,assets,guard,sequence,objects,readIte
         return {...entry,chain,notify:!!(entry.flags&2),outOfRange:!!(entry.flags&4),enabled:state==='enabled'}
       })
       const offer={sequence:n,target,entries,quest:questCrc===undefined?null:readQuest(questCrc)}
-      menu={item,n,life,offer,buy}
+      menu={item,n,life,offer,buy,room:objects.get(target.cell?.id),building:objects.get(target.cell?.building)}
       complete(structuredClone(offer))
     },verify)
   }
@@ -109,17 +109,19 @@ export function interactions({actor,client,assets,guard,sequence,objects,readIte
         !(quest&&title==='@collection:'+quest[1]+'_n'))return null
     return {item,lifetime:readObject(item)?.lifetime,page,order:p.order,sequence:n,prompt,title}
   }
+  const conversions={convertWeapon:'@spam:weapon_to_schem',convertArmor:'@spam:armor_to_schem'}
   function conversionOffer(){
     guard()
-    if(conversion?.kind!=='convertWeapon')return null
+    const label=conversions[conversion?.kind]
+    if(!label)return null
     const {item,life,order}=conversion
     weapon(item,life)
-    const matches=pages.api.readPrompts().filter(x=>x.view?.prompt==='@spam:weapon_to_schem_prompt')
+    const matches=pages.api.readPrompts().filter(x=>x.view?.prompt===label+'_prompt')
     if(matches.length!==1)return null
     const p=matches[0]
     if(p.page!==conversion.page||p.order<=order||p.object!==item||p.template?.toLowerCase()!=='script.inputbox'||!p.view.input||
-      p.view.disabled||p.view.title!=='@spam:weapon_to_schem_title')return null
-    return {item,lifetime:readObject(item)?.lifetime,page:p.page,order:p.order,sequence:conversion.n}
+      p.view.disabled||p.view.title!==label+'_title')return null
+    return {item,lifetime:readObject(item)?.lifetime,page:p.page,order:p.order,sequence:conversion.n,source:conversion.kind}
   }
   function answer(kind,item,page,order){
     const current=kind==='confirmCollection'?collectionOffer:conversionOffer
@@ -230,13 +232,29 @@ export function interactions({actor,client,assets,guard,sequence,objects,readIte
         menu=null
       })
   }
+  function dummyMenu(kind,item,n,index,cell){
+    const old=menu,entry=old?.offer.entries.find(x=>x.item===index)
+    check(old?.item===item&&old.n===n&&entry?.enabled&&entry.notify&&!entry.parent&&entry.type===111)
+    check(kind==='placeController'?/^@target_dummy:menu_place_[a-zA-Z0-9_]+$/.test(entry.label):
+      entry.label==='@target_dummy:menu_report_combat_data')
+    const target=old.offer.target,room=readObject(cell)
+    function verify(){
+      check(valid(cell)&&room&&old.room===objects.get(cell)&&old.building===objects.get(target.cell?.building)&&target.cell?.id===cell&&target.location.cell?.id===cell&&
+        target.cell.building&&target.cell.building===target.location.cell.building&&
+        old===menu&&visible(item)===old.life&&readObject(cell)?.lifetime===room.lifetime&&
+        JSON.stringify(readObject(item))===JSON.stringify(target))
+    }
+    verify()
+    return submit(structuredClone({kind,actor,item,sequence:n,entry,target,cell,cellLifetime:room.lifetime}),
+      selectPacket(item,entry.type),()=>{verify();menu=null})
+  }
   function chooseUse(kind,item,n,index){
-    const old=menu,offer=old?.offer
+    const old=menu,offer=old?.offer,label=conversions[kind]
     check(offer&&old.item===item&&old.n===n)
     const entry=offer.entries.find(x=>x.item===index)
     check(entry?.notify&&entry.enabled)
-    if(kind==='convertWeapon'){
-      check(!conversion&&entry.type===115&&!entry.parent&&entry.label==='@spam:weapon_to_schem')
+    if(label){
+      check(!conversion&&entry.type===115&&!entry.parent&&entry.label===label)
       weapon(item,old.life)
     }else if(kind==='consumeCollection'){
       check(!conversion&&entry.type===113&&!entry.parent&&entry.label==='@collection:consume_item')
@@ -247,9 +265,9 @@ export function interactions({actor,client,assets,guard,sequence,objects,readIte
     function confirm(){
       check(old===menu&&visible(item)===old.life)
       if(kind==='consumeCollection')check(!conversion)
-      if(kind==='convertWeapon'){
+      if(label){
         weapon(item,old.life)
-        check(!conversion&&!pages.api.readPrompts().some(x=>x.view?.prompt==='@spam:weapon_to_schem_prompt'))
+        check(!conversion&&!pages.api.readPrompts().some(x=>x.view?.prompt===label+'_prompt'))
       }
       const target=readObject(item)
       check(target&&JSON.stringify(target)===JSON.stringify(offer.target))
@@ -262,7 +280,7 @@ export function interactions({actor,client,assets,guard,sequence,objects,readIte
       selectPacket(item,entry.type),()=>{
         confirm()
         menu=null
-        if(['convertWeapon','consumeCollection'].includes(kind))conversion={kind,item,n,life:old.life,order:pages.order()}
+        if(label||kind==='consumeCollection')conversion={kind,item,n,life:old.life,order:pages.order()}
       })
   }
   function stackMenu(item){
@@ -566,7 +584,7 @@ export function interactions({actor,client,assets,guard,sequence,objects,readIte
         else conversion.page=e.page
       }
       if(conversion&&((e.type==='pageClose'&&conversion.page===e.page)||
-        (['object','parent'].includes(e.type)&&conversion.item===e.id)||conversion.kind==='convertWeapon'&&values.weapon===conversion.item))
+        (['object','parent'].includes(e.type)&&conversion.item===e.id)||conversions[conversion.kind]&&values.weapon===conversion.item))
         conversion=null
     }
     if(e.type==='menu'&&menu?.item===e.id)menu=null
@@ -611,6 +629,9 @@ export function interactions({actor,client,assets,guard,sequence,objects,readIte
     cancelConversion:(item,page,order)=>answer('cancelConversion',item,page,order),
     consumeCollection:(id,n,index)=>chooseUse('consumeCollection',id,n,index),
     confirmCollection:(item,page,order)=>answer('confirmCollection',item,page,order),
+    placeController:(...args)=>dummyMenu('placeController',...args),
+    reportCombatData:(...args)=>dummyMenu('reportCombatData',...args),
+    convertArmor:(...args)=>chooseUse('convertArmor',...args),
     convertWeapon:(id,n,index)=>chooseUse('convertWeapon',id,n,index),
     dismissStack,stackMenu,stack:(id,n)=>chooseStack(id,n,'stack'),
     unstack:(id,n)=>chooseStack(id,n,'unstack'),quantityOffer,splitQuantity,vendorInventory,purchaseListing,retrieveListing,

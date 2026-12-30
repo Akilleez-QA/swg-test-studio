@@ -1,6 +1,6 @@
 import {receivedHits} from './ordinary_impacts.mjs'
 import {incubator} from './ordinary_incubator.mjs'
-import {mountedDraft} from './ordinary_drafts.mjs'
+import {mountedDraft,draftQuery} from './ordinary_drafts.mjs'
 import {recipientMail} from './ordinary_mail.mjs'
 import {records} from './ordinary_records.mjs'
 import {ordinaryWork} from './ordinary_work.mjs'
@@ -357,6 +357,13 @@ export function ordinaryActions({peer,client,current,authorize,signal,catalog,it
     }
     place.parent=e.parent??row.parent
     place.pose={position:[...e.position],rotation:[...e.rotation],source:e.type}
+  }
+  function readDraftPreview(serverCRC,sharedCRC){
+    guard()
+    const known=waypoints.facts()?.drafts?.rows.find(d=>d.sharedCRC===sharedCRC&&d.serverCRC===serverCRC)
+    if(!known||known.references<=0)return null
+    const preview=mountedDraft(assets,sharedCRC)
+    return preview&&{actor,serverCRC,...preview}
   }
   function readQuest(crc){guard();return waypoints.query('journal',crc)}
   function readExperience(key){guard();return waypoints.query('xp',key)}
@@ -770,13 +777,9 @@ export function ordinaryActions({peer,client,current,authorize,signal,catalog,it
     requestBioLink:(item,arrangement,{exclusive}={})=>transfer(item,actor,arrangement,{bioLink:true,exclusive:exclusive===true}),
     acceptBioLink:(item,page,order)=>answerLink(item,page,order,true),
     declineBioLink:(item,page,order)=>answerLink(item,page,order,false),
-    readDraftPreview(serverCRC,sharedCRC){
-      guard()
-      const known=waypoints.facts()?.drafts?.rows.find(d=>d.sharedCRC===sharedCRC&&d.serverCRC===serverCRC)
-      if(!known||known.references<=0)return null
-      const preview=mountedDraft(assets,sharedCRC)
-      return preview&&{actor,serverCRC,...preview}
-    },
+    readDraftPreview,
+    requestDraftSlots:draftQuery({actor,client,guard,sequence,send,complete,commandPacket,
+      preview:readDraftPreview,order:pages.order}),
     readPlayer(){guard();return waypoints.facts()},
     readCollection(slot){guard();need(slot,'Missing slot');return waypoints.facts(slot)},
     requestItemAttributes:attributes.requestItemAttributes,

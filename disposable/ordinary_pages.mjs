@@ -16,6 +16,15 @@ export function ordinaryPages({actor,client,guard,submit,onPrompt,onDelivery,onG
     order++
     if(!(onDelivery||onGameEvent)||!packet||packet.length<6)return
     const op=packet.readUInt32LE(2),{opcode,Reader}=client
+    if(onGameEvent&&op===opcode('PlayClientEffectLocMessage')&&packet.readUInt16LE()===9){
+      const r=new Reader(packet)
+      r.take(6)
+      const effect=r.text(),planet=r.text(),position=[r.float(),r.float(),r.float()]
+      const cell=r.id(),terrainDelta=r.float(),label=r.text()
+      if(r.pos===packet.length)onGameEvent({kind:'locationEffect',order,recipient:actor,
+        scene:guard().scene,effect,planet,position,cell,terrainDelta,label})
+      return
+    }
     const comm=op===opcode('CommPlayerMessage')
     if(onGameEvent&&op===opcode('ObjControllerMessage')&&packet.length>=30&&packet.readUInt16LE()===5){
       const flags=packet.readUInt32LE(6),code=packet.readUInt32LE(10)
