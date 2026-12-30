@@ -1878,3 +1878,27 @@ matching tangible item metadata for subclass count fields. A new object
 can appear with null quantity before its count arrives. A null after value
 means it left the observed inventory. It does not prove a merge. No event
 identifies a guaranteed final stack or directly links a new ID to a split.
+
+### Owner containment and equipment observations
+
+Feed the ordinary receiver from the original scene start. Use
+`actions.readInventory()` to identify the unique ready inventory directly
+parented to this actor by stock character inventory template, CRC or the
+observed inventory slot. An unresolved bag returns null. Supply the
+verified ID in current().inventory for later ordinary item operations.
+`actions.readEquipment(id)` follows current owner links and reports
+the observed parent and arrangement, matched slot names and available
+arrangements for instruments and other owned items. Supply matching
+itemInfo metadata or pass the ordinary client's stock assets object to
+ordinaryActions or worldActions for ItemTemplates lookup. Missing metadata
+leaves slots unknown. A possible arrangement does not establish equipment.
+
+`actions.readLocation()` reports the received parent and source. A loaded
+cell baseline supplies the cell ID and index. Its observed parent identifies
+the building when loaded. A parent change invalidates the previous pose
+until a position is observed in the new frame. A nonzero parent ends an
+outstanding exterior step without disconnecting the observer. The stock
+client supports local movement within known rooms. It lacks an exterior
+terrain and portal crossing path and guaranteed owner motion confirmation.
+This interface neither invents a crossing nor treats a submitted step as
+evidence of entry.

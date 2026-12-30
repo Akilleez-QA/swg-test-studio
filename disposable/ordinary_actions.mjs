@@ -96,7 +96,7 @@ function quantity(packet,client){
   }
 }
 
-export function ordinaryActions({peer,client,current,authorize,signal,catalog,itemInfo,ground,readPose,renderer,onWaypoint,onObservation}){
+export function ordinaryActions({peer,client,current,authorize,signal,catalog,itemInfo,ground,readPose,renderer,onWaypoint,onObservation,assets}){
   const actor=peer.actor,fields=actorFields(actor,client),objects=new Map()
   need(valid(actor)&&typeof authorize==='function'&&signal,'Missing ordinary session')
   const waypoints=waypointList(actor,client)
@@ -252,12 +252,59 @@ export function ordinaryActions({peer,client,current,authorize,signal,catalog,it
       }else if(!after.rows.some(w=>w.id===id))complete({status:'observed',sequence:seq,id,reply,after})
     },()=>need(readWaypoints()?.revision===before.revision&&(create||!objects.has(id)),'Waypoint changed'),progress)
   }
+  const templates=assets?new client.ItemTemplates(assets):null
+  const inventoryTemplate='object/tangible/inventory/shared_character_inventory.iff'
+  const pathFor=row=>typeof row.template==='string'?row.template:assets?.template?.(row.template)
+  function arrangements(row){
+    const choices=itemInfo?.(row.id,row.template)?.arrangements??templates?.get(pathFor(row))?.arrangements
+    return Array.isArray(choices)?structuredClone(choices):null
+  }
+  function readInventory(){
+    guard()
+    let result=null
+    for(const row of objects.values()){
+      if(!row.ready||row.parent!==actor)continue
+      const byTemplate=row.template===client.opcode(inventoryTemplate)||pathFor(row)===inventoryTemplate
+      const slots=arrangements(row)?.[row.arrangement]??null
+      if(!byTemplate&&!slots?.includes('inventory'))continue
+      need(!result,'Ambiguous owner inventory')
+      result={id:row.id,parent:actor,template:row.template,arrangement:row.arrangement??null,
+        slots,source:byTemplate?'template':'slot'}
+    }
+    return result
+  }
+  function readEquipment(id){
+    guard()
+    const row=objects.get(id)
+    if(!row?.ready||!row.parent)return null
+    const seen=new Set()
+    let child=row
+    while(child.parent!==actor){
+      if(seen.has(child.id))return null
+      seen.add(child.id)
+      child=objects.get(child.parent)
+      if(!child?.ready)return null
+    }
+    const choices=arrangements(row)
+    return {id,parent:row.parent,template:pathFor(row)??row.template,arrangement:row.arrangement??null,
+      slots:choices?.[row.arrangement]??null,arrangements:choices}
+  }
+  let containment=null
+  function readLocation(){
+    guard()
+    const parent=containment?.parent??null
+    const cell=objects.get(parent)
+    const index=cell?.ready&&cell.index>0?cell.index:null
+    const building=index&&valid(cell.parent)?objects.get(cell.parent):null
+    return {actor,scene,parent,source:containment?.source??null,
+      cell:index?{id:parent,index,building:building?.ready?building.id:null}:null,
+      pose:pose&&pose.parent===parent?structuredClone(pose):null}
+  }
   function readItem(id){
     guard()
     const row=objects.get(id)
     if(!row?.ready||!row.parent||!Number.isInteger(row.arrangement))return null
-    const meta=itemInfo?.(id,row.template)
-    return {...row,slots:meta?.arrangements?.[row.arrangement]?.slice()??null}
+    return {...row,slots:arrangements(row)?.[row.arrangement]??null}
   }
   function owned(id,bag,avoid){
     const visited=new Set()
@@ -285,8 +332,8 @@ export function ordinaryActions({peer,client,current,authorize,signal,catalog,it
       !(row.parent===destination&&row.arrangement===arrangement),'Item unavailable or already placed')
     let kind='misc'
     if(equip){
-      need(uint(arrangement)&&meta.arrangements?.[arrangement]?.length>0,'Unknown equipment slots')
-      const hands=meta.arrangements[arrangement].some(s=>s==='hold_r'||s==='hold_l')
+      need(uint(arrangement)&&arrangements(row)?.[arrangement]?.length>0,'Unknown equipment slots')
+      const hands=arrangements(row)[arrangement].some(s=>s==='hold_r'||s==='hold_l')
       kind=arrangement>0&&hands?'weapon':meta.category==='armor'?'armor':'misc'
     }else{
       const dest=readItem(destination)
@@ -416,7 +463,14 @@ export function ordinaryActions({peer,client,current,authorize,signal,catalog,it
       const oldParent=objects.get(itemId)?.parent
       fields.raw(packet)
       if(event?.id===actor){
-        if(event.type==='parent'&&pose)pose.parent=event.parent
+        if(['parent','motion','transform'].includes(event.type)&&event.parent!==undefined){
+          containment={parent:event.parent,source:event.type}
+          // A parent change alone cannot convert world coordinates to cell coordinates.
+          if(pose&&pose.parent!==event.parent){
+            if(pose.parent===null&&event.parent==='0')pose.parent='0'
+            else pose=null
+          }
+        }
         if(event.type==='object'&&event.present===false)throw Error('Actor removed')
         if(['transform','motion','object'].includes(event.type)&&event.rotation){
           const [x,y,z,w]=event.rotation
@@ -434,6 +488,7 @@ export function ordinaryActions({peer,client,current,authorize,signal,catalog,it
         }
         const row=objects.get(id)
         if(row){
+          if(type==='cell')row.index=event.index
           if(type==='baselines')row.ready=true
           if(type==='parent')Object.assign(row,{parent:event.parent,arrangement:event.arrangement})
           if(type==='details'&&Number.isInteger(event.fields.count))row.quantity=event.fields.count
@@ -441,7 +496,7 @@ export function ordinaryActions({peer,client,current,authorize,signal,catalog,it
       }
       if(itemPacket&&itemInfo){
         const id=itemId,row=objects.get(id)
-        if(row&&itemInfo(id,row.template)?.tangible===true){
+        if(row&&packet.toString('ascii',14,18)!=='TLCS'&&itemInfo(id,row.template)?.tangible===true){
           const count=quantity(packet,client)
           if(Number.isInteger(count))row.quantity=count
         }
@@ -476,7 +531,12 @@ export function ordinaryActions({peer,client,current,authorize,signal,catalog,it
     lastStamp=stamp
     const packet=client.movement(actor,seq,stamp,{parent:'0',position:point,yaw},speed)
     const result=send({kind,actor,position:Object.freeze([...point]),yaw,speed,sequence:seq},packet,event=>{
-      if(event?.id===actor&&event.type==='parent'&&event.parent!=='0')throw Error('Entered interior')
+      if(event?.id===actor&&['parent','transform','motion'].includes(event.type)&&valid(event.parent)){
+        const active=pending
+        pending=null
+        active.reject(Error('Exterior movement ended on observed parent change'))
+        return
+      }
       if(event?.id===actor&&event.type==='transform')throw Error('Server correction')
       if(!readPose&&event?.id===actor&&event.type==='motion'&&event.sequence===seq){
         need(event.parent==='0','Unexpected movement parent')
@@ -499,7 +559,7 @@ export function ordinaryActions({peer,client,current,authorize,signal,catalog,it
   }
   async function view(){
     const original=position()
-    if(!renderer)return null
+    if(!renderer||!original)return null
     const frame=await renderer(structuredClone(original),signal)
     guard()
     need(frame?.rendered===true&&frame.actor===actor&&frame.scene===scene&&frame.yaw===original.yaw&&
@@ -507,15 +567,17 @@ export function ordinaryActions({peer,client,current,authorize,signal,catalog,it
       JSON.stringify(position())===JSON.stringify(original),'No matched rendered frame')
     return frame
   }
-  return Object.freeze({...extra.api,raw,close,readItem,transfer:(item,dest,slot)=>transfer(item,dest,slot),transferObserved,readWaypoints,readWaypointProgress,
+  return Object.freeze({...extra.api,raw,close,readItem,readInventory,readEquipment,readLocation,transfer:(item,dest,slot)=>transfer(item,dest,slot),transferObserved,readWaypoints,readWaypointProgress,
     createWaypoint:input=>waypoint('createWaypoint','0',input),
     deleteWaypoint:id=>waypoint('deleteWaypoint',id),equip:(item,slot)=>transfer(item,actor,slot),
     readCharacter,expertise,purchase,position,view,walk(point,speed){
-      const [x,,z]=position().position
+      const measured=position()
+      need(measured,'Missing current pose')
+      const [x,,z]=measured.position
       need(xyz(point)&&Math.hypot(point[0]-x,point[2]-z)>0,'Invalid step')
       return move('walk',point,Math.atan2(point[0]-x,point[2]-z),speed)
-    },face:yaw=>move('face',position().position,yaw,0),
-    stop:()=>move('stop',position().position,position().yaw,0)})
+    },face:yaw=>move('face',position()?.position,yaw,0),
+    stop:()=>move('stop',position()?.position,position()?.yaw,0)})
 }
 
 // Pass Peer to World.start(target, Peer). The owner supplies the shared
