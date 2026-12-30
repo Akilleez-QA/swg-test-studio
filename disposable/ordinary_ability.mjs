@@ -1,3 +1,4 @@
+import {combat,unpackProse,ref,impacts} from './ordinary_impacts.mjs'
 import {timer} from './command_timer.mjs'
 // Passive owner observations plus one explicit command. No timers or automatic followups.
 import {actorFields} from './actor_fields.mjs'
@@ -7,8 +8,6 @@ import {pools} from './ordinary_creature.mjs'
 const need=ok=>{if(!ok)throw Error('Invalid ordinary ability state')}
 const id=value=>typeof value==='string'&&/^[1-9][0-9]{0,18}$/.test(value)&&BigInt(value)<2n**63n
 const end=r=>need(r.pos===r.packet.length)
-const flag=r=>{const n=r.byte();need(n<=1);return n===1}
-const ref=r=>{const table=r.text();r.u32();return {table,key:r.text()}}
 const zero=v=>[0,false,'0',''].includes(v)
 
 // Only stock player default attacks can be selected without a skill grant.
@@ -65,73 +64,6 @@ function enqueue(controller,actor,seq,crc,target){
   p.writeUInt32LE(crc,30)
   p.writeBigInt64LE(BigInt(target),34)
   return p
-}
-
-// MessageQueueCombatSpamArchive. Never return message text or bystander identities.
-function unpackProse(bytes,Reader){
-  if(bytes.length<7)return null
-  const p=new Reader(bytes),pad=p.u16()
-  if(pad>1||p.byte()!==1||p.int()!==-1)return null
-  const message=ref(p)
-  for(let i=0;i<3;i++){p.id();ref(p);p.take(2*p.u32())}
-  const integer=p.int(),decimal=p.float()
-  p.byte();p.take(pad);end(p)
-  return {message,integer,decimal}
-}
-
-function combat(r,actor,target,Reader){
-  const type=r.byte(),attacker=r.id()
-  r.take(12)
-  const defender=r.id()
-  r.take(12)
-  if(attacker!==actor&&defender!==actor)return
-  need(type<=2)
-  let attack=null,success=null,damage=null
-  let message=null,tick=null
-  if(type===2){
-    const bytes=r.take(2*r.u32())
-    const key=/^@([a-zA-Z0-9_/]+):([a-zA-Z0-9_]+)$/.exec(bytes.toString('utf16le'))
-    if(key)message={table:key[1],key:key[2]}
-    else if(actor===attacker&&defender===target){
-      const data=unpackProse(bytes,Reader)
-      if(data?.message.table==='dot_message'&&
-        /^(bleed|poison|fire|disease|acid|energy|cold|electricity|kinetic)_dmg_atkr$/.test(data.message.key))
-        tick=data
-    }
-  }else{
-    if(type===0)r.id();else ref(r)
-    attack=ref(r)
-    success=flag(r)
-    if(success){
-      r.id() // armor
-      damage={rawDamage:r.int(),damageType:r.int(),elementalDamage:r.int(),elementalDamageType:r.int(),
-        bleedDamage:r.int(),critDamage:r.int(),blockedDamage:r.int(),finalDamage:r.int(),hitLocation:r.int()}
-      flag(r);flag(r);r.float();flag(r);r.float();flag(r);r.int()
-    }else{flag(r);flag(r)}
-  }
-  const critical=flag(r),glancing=flag(r),proc=flag(r),kind=r.int()
-  end(r)
-  return {type,damage,selectedPair:actor===attacker&&defender===target,
-    message,tick,procMessage:proc?message:null,attackerSelf:actor===attacker,defenderSelf:actor===defender,attack,success,critical,glancing,proc,spamType:kind}
-}
-
-// The animation action ID is independent of the owner's queue sequence.
-function impacts(r,actor,target){
-  const actionId=r.u32()
-  if(r.id()!==actor)return []
-  r.id() // weapon
-  r.take(3)
-  const actionNameCrc=r.u32()
-  if(flag(r))r.take(20)
-  const count=r.u16(),rows=[]
-  need(r.packet.length-r.pos===14*count)
-  for(let i=0;i<count;i++){
-    const defender=r.id()
-    r.byte()
-    const defense=r.byte(),effect=r.byte(),hitLocation=r.byte(),damageAmount=r.u16()
-    if(defender===target)rows.push({actionId,actionNameCrc,target,defense,effect,hitLocation,damageAmount})
-  }
-  return rows
 }
 
 export function ordinaryAbility({client,peer,current,authorize,catalog,signal,onObservation}){

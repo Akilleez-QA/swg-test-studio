@@ -1,3 +1,4 @@
+import {receivedHits} from './ordinary_impacts.mjs'
 import {incubator} from './ordinary_incubator.mjs'
 import {mountedDraft} from './ordinary_drafts.mjs'
 import {recipientMail} from './ordinary_mail.mjs'
@@ -109,7 +110,7 @@ function quantity(packet,client){
   }
 }
 
-export function ordinaryActions({peer,client,current,authorize,signal,catalog,itemInfo,ground,readPose,renderer,onWaypoint,onObservation,onCommandTimer,onMail,onPersonalText,onDelivery,onGameEvent,onPrompt,assets,peers=[],onPeer,collectionSlots=[]}){
+export function ordinaryActions({peer,client,current,authorize,signal,catalog,itemInfo,ground,readPose,renderer,onWaypoint,onImpact,onObservation,onCommandTimer,onMail,onPersonalText,onDelivery,onGameEvent,onPrompt,assets,peers=[],onPeer,collectionSlots=[]}){
   const actor=peer.actor,fields=actorFields(actor,client),objects=new Map()
   need(valid(actor)&&typeof authorize==='function'&&signal,'Missing ordinary session')
   const waypoints=waypointList(actor,client)
@@ -582,8 +583,17 @@ export function ordinaryActions({peer,client,current,authorize,signal,catalog,it
       }
     })
   }
+  let poseOrder=null
+  function readPeerStatus(id){
+    const observation=observers.status(id)
+    const location=readLocation()
+    return observation&&{...observation,lifetime:readObject(id)?.lifetime??null,
+      owner:{location,poseOrder:location.pose?poseOrder:null,status:extra.api.readStatus()},
+      order:pages.order()}
+  }
   function record(parent,position,yaw,speed,source){
     need(xyz(position)&&Number.isFinite(yaw),'Invalid pose')
+    poseOrder=source==='owner'?null:pages.order()
     pose={actor,scene,parent,position:[...position],yaw,speed:speed??null,source}
   }
   const replicated=records({actor,guard,client,objects,readObject,owned,waypoints,buffs,attributes})
@@ -646,7 +656,7 @@ export function ordinaryActions({peer,client,current,authorize,signal,catalog,it
         }
       }
       locate(event)
-      observers.observe(event,scene,oldParent)
+      observers.observe(event,scene,oldParent,pages.order())
       pages.observe(event)
       if(link&&(event?.type==='page'||event?.type==='pageClose'||event?.id===link.offer.item&&
         ['parent','object'].includes(event.type)))link=null
@@ -657,6 +667,16 @@ export function ordinaryActions({peer,client,current,authorize,signal,catalog,it
       work.observe(packet,pages.order())
       companion.observe(packet,event,pages.order())
       buffs.observe(packet,pages.order())
+      if(scene&&onImpact){
+        for(const hit of receivedHits(packet,actor,client)){
+          guard()
+          const {modifiers,modifierRevision}=fields.read()
+          onImpact({actor,scene,order:pages.order(),...hit,
+            attackerLifetime:readObject(hit.attacker)?.lifetime??null,
+            targetLifetime:readObject(hit.target)?.lifetime??null,
+            owner:{buffs:buffs.readBuffs(),modifiers,modifierRevision:modifierRevision??null}})
+        }
+      }
       selected.observe(packet,pages.order(),event)
       extra.observe(packet,event)
       // parseWorld drops delivery flags and out-of-band data. Only emit a
@@ -760,7 +780,7 @@ export function ordinaryActions({peer,client,current,authorize,signal,catalog,it
     readPlayer(){guard();return waypoints.facts()},
     readCollection(slot){guard();need(slot,'Missing slot');return waypoints.facts(slot)},
     requestItemAttributes:attributes.requestItemAttributes,
-    readServerTime:attributes.readServerTime,readPeer:observers.readPeer,raw,close,readItem,readInventory,readEquipment,readLocation,transfer:(item,dest,slot)=>transfer(item,dest,slot),transferObserved,readWaypoints,readWaypointProgress,equipObserved,
+    readServerTime:attributes.readServerTime,readPeer:observers.readPeer,readPeerStatus,raw,close,readItem,readInventory,readEquipment,readLocation,transfer:(item,dest,slot)=>transfer(item,dest,slot),transferObserved,readWaypoints,readWaypointProgress,equipObserved,
     createWaypoint:input=>waypoint('createWaypoint','0',input),
     deleteWaypoint:id=>waypoint('deleteWaypoint',id),equip:(item,slot)=>transfer(item,actor,slot),
     readCharacter,expertise,purchase,position,view,walk(point,speed){

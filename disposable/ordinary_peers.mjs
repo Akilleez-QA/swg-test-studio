@@ -30,7 +30,7 @@ export function peerViews({actor,peers,objects,onPeer,guard,valid,arrangements,p
     last.set(id,digest)
     onPeer?.({subject:id,observation})
   }
-  function observe(e,scene,oldParent){
+  function observe(e,scene,oldParent,order){
     if(!subjects.size||!scene||!e?.id)return
     const {type,id}=e
     if(type==='object'||type==='parent')childLinks.get(oldParent)?.delete(id)
@@ -65,6 +65,9 @@ export function peerViews({actor,peers,objects,onPeer,guard,valid,arrangements,p
     const row=seen.get(id)
     if(row){
       if(type==='details'){
+        row.status??={}
+        for(const k of ['pvpFaction','pvpType','inCombat','posture','level','lookAt','intendedTarget','group'])
+          if(Object.hasOwn(e.fields,k))row.status[k]={value:e.fields[k],order}
         for(const k of ['group','performanceStart','performanceType'])
           if(Object.hasOwn(e.fields,k))row[k]=e.fields[k]
       }
@@ -80,6 +83,7 @@ export function peerViews({actor,peers,objects,onPeer,guard,valid,arrangements,p
       }
       if(['motion','transform','object'].includes(type)&&e.rotation&&e.position){
         const [x,y,z,w]=e.rotation
+        row.poseOrder=order
         row.pose={source:type,position:[...e.position],yaw:Math.atan2(2*(w*y+x*z),1-2*(x*x+y*y)),
           speed:e.speed??null}
       }
@@ -100,5 +104,11 @@ export function peerViews({actor,peers,objects,onPeer,guard,valid,arrangements,p
     check(subjects.has(id))
     return snapshot(id,guard().scene)
   }
-  return {observe,close,readPeer}
+  function status(id){
+    const peer=readPeer(id)
+    if(!peer)return null
+    const row=seen.get(id)
+    return {peer,poseOrder:peer.pose?row.poseOrder:null,fields:structuredClone(row.status??{})}
+  }
+  return {observe,close,readPeer,status}
 }

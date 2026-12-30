@@ -392,6 +392,7 @@ test('observed peer fields are lifetime scoped and disappear on loss',()=>{
   assert.throws(()=>api.readPeer('203'))
   seen(event,'202','0')
   api.raw(pack(6,cat(u(3,2),u(13,2),net(31),u(19,2),u(76),u(20,2),u(42)),true,'202'))
+  api.raw(pack(6,cat(u(3,2),u(2,2),u(0,1),u(8,2),u(44,2),u(17,2),net(101)),true,'202'))
   assert.equal(api.readPeer('202').group,'31')
   assert.equal(api.readPeer('202').performanceType,42)
   seen(event,'303','0')
@@ -400,6 +401,11 @@ test('observed peer fields are lifetime scoped and disappear on loss',()=>{
   const move={id:'202',parent:'302',type:'motion',sequence:3,position:[2,4,6],rotation:[0,0,0,1],speed:1}
   event(move)
   event({...move,sequence:2,parent:'0'})
+  const status=api.readPeerStatus('202')
+  assert.equal(status.fields.inCombat.value,false)
+  assert.equal(status.fields.level.value,44)
+  assert.equal(status.fields.intendedTarget.value,actor)
+  assert.ok(status.poseOrder>status.fields.level.order)
   assert.equal(api.readPeer('202').cell.building,'303')
   assert.deepEqual(api.readPeer('202').pose.position,[2,4,6])
   seen(event,'204','202')
@@ -412,6 +418,7 @@ test('observed peer fields are lifetime scoped and disappear on loss',()=>{
   event({type:'object',id:'202',present:false})
   assert.equal(updates.at(-1).observation,null)
   seen(event,'202','0')
+  assert.deepEqual(api.readPeerStatus('202').fields,{})
   assert.equal(api.readPeer('202').performanceType,null)
   controller.abort()
   assert.equal(updates.at(-1).observation,null)
@@ -779,6 +786,8 @@ test('owner player views retain actual counters, draft references, pet bar and s
     event({type:'details',id:'78',fields:{posture:14}})
     const pet=api.readCompanion()
     assert.equal(pet.id,'78')
+    assert.equal(pet.level,1)
+    assert.equal(pet.firstHealth.value,60)
     assert.equal(pet.health,60)
     assert.equal(pet.dead,true)
     assert.equal(pet.buffs.rows[0].crc,55)
@@ -1536,4 +1545,31 @@ test('guild summary uses Other, member Add and held self removal require fresh s
   api.removeOwnRank(13,own.order,0,'Second')
   assert.deepEqual(sent.at(-1),client.pageResponse(13,0,['0']))
   assert.equal(api.readRanks(),null)
+})
+
+test('passive owner combat keeps incoming, outgoing and spam independent',()=>{
+  const rows=[]
+  const {api,sent}=session({onImpact:x=>rows.push(x)})
+  const frame=(id,code,...body)=>cat(header('ObjControllerMessage',5),u(27),u(code),net(id),u(0),...body)
+  const action=(id,target)=>frame(id,204,u(34),net(id),net(0),Buffer.alloc(3),u(22),u(0,1),u(2,2),
+    net(target),Buffer.from([0,3,2,1]),u(13,2),net(303),Buffer.alloc(6))
+  api.raw(action(202,303))
+  api.raw(action(202,actor))
+  api.raw(action(actor,202))
+  api.raw(frame(202,308,u(2,1),net(202),Buffer.alloc(12),net(actor),Buffer.alloc(12),
+    u(0),Buffer.from([1,0,0]),u(1)))
+  assert.deepEqual(rows.map(x=>[x.kind,x.attacker,x.target]),[
+    ['impact','202',actor],['impact',actor,'202'],['impact',actor,'303'],['combat','202',actor]])
+  assert.equal(rows[0].defense,3)
+  assert.equal(rows[0].hitLocation,1)
+  assert.equal(rows[0].damageAmount,13)
+  assert.equal(rows[0].owner.buffs,null)
+  assert.equal(rows[3].critical,true)
+  api.raw(frame(actor,308,u(0,1),net(actor),Buffer.from(new Float32Array([1,2,3]).buffer),
+    net(202),Buffer.alloc(12),net(42),str('attack'),u(0),str('name'),Buffer.from([0,0,1,0,0,0]),u(0)))
+  assert.deepEqual(rows[4].attackerPosition,[1,2,3])
+  assert.deepEqual(rows[4].defense,{dodge:false,parry:true})
+  assert.equal(rows[3].actionId,undefined)
+  assert.ok(rows[0].order<rows[1].order&&rows[1].order===rows[2].order&&rows[2].order<rows[3].order)
+  assert.equal(sent.length,0)
 })

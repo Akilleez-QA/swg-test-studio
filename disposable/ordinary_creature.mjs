@@ -96,7 +96,7 @@ export function companions({actor,client,guard,objects,readObject,petId}){
     let record=records.get(obj)
     if(!record){record={};records.set(obj,record)}
     if(e?.type==='details'&&e.id===id){
-      for(const k of ['posture','pvpFaction','pvpType'])if(Number.isInteger(e.fields[k]))record[k]=e.fields[k]
+      for(const k of ['posture','pvpFaction','pvpType','level'])if(Number.isInteger(e.fields[k]))record[k]=e.fields[k]
     }
     if(frame){
       try{
@@ -106,6 +106,8 @@ export function companions({actor,client,guard,objects,readObject,petId}){
         need(record.state)
         const revision=record.state.buffs?.revision
         pools(new client.Reader(packet.subarray(23)),d,client,base,record.state,true)
+        if(record.state[21]&&!record.firstHealth)
+          record.firstHealth={value:record.state[21].values[0],revision:record.state[21].revision,order}
         if(revision!==record.state.buffs?.revision)record.buffSample={order,at:performance.now()}
       }catch{record.state=null}
     }
@@ -118,6 +120,7 @@ export function companions({actor,client,guard,objects,readObject,petId}){
     if(!object||!r)return null
     const now=performance.now(),b=r.state?.buffs
     return {actor,id,object,source:'PLAY.petId',lifetime:object.lifetime,
+      level:r.level??null,firstHealth:r.firstHealth?{...r.firstHealth}:null,
       posture:r.posture??null,dead:r.posture==null?null:r.posture===14,
       pvpFaction:r.pvpFaction??null,pvpType:r.pvpType??null,
       health:r.state?.[21]?.values?.[0]??null,maxHealth:r.state?.[22]?.values?.[0]??null,

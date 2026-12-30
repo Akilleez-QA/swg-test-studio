@@ -2540,3 +2540,36 @@ Use zero-based original unsorted logical indices and exact unique labels.
 Inspect closures via onPrompt. Do not mix local UI changes or concurrent
 guild windows with this workflow. A submission or summary preference
 does not establish a membership change.
+
+### Passive combat and visible character observations
+
+Load `disposable/ordinary_impacts.mjs` alongside ordinary_actions and
+ordinary_ability. Supply `onImpact(row)` to ordinaryActions before scene
+entry. This sends nothing. Only rows involving the current actor are emitted.
+
+* `impact` gives the animation actionId, actionNameCrc, attacker, target,
+  defense byte, effect, hitLocation and damageAmount per defender.
+* `combat` gives the separate combat spam record, including raw world
+  attackerPosition and defenderPosition together (zero vectors may be
+  defaults), critical, glancing, proc and available damage.finalDamage
+  and defense fields. Missing hit linkage, threat, modifier attribution,
+  bypass and removal cause stay unknown. The animation ID is independent
+  of command sequence. Never join messages just by arrival order.
+* Both include scene, receiver order, visible lifetimes when known and
+  the latest owner modifiers and buffs. Use independent `onObservation`
+  buff events to track revisions. Observed modifiers need not have applied.
+
+For a configured visible peer, `readPeerStatus(id)` returns the original
+peer view and latest owner location and status together. poseOrder and
+fields such as level, posture, group, pvpFaction, pvpType, inCombat, lookAt
+and intendedTarget carry receiver order where observed. Missing fields are
+unknown. A common read does not imply simultaneous server measurements.
+Use `readObject(id)` for observed containment and lifetime only. A spawner
+relationship requires separate evidence.
+
+`readCompanion()` also reports level and firstHealth (value, revision,
+order) for this visible lifetime. Regeneration may already have occurred.
+For a verified owned device use `requestItemAttributes(id)` for raw
+beast_loyalty_title, bm_single_max_training_points, bm_points_spent and
+bm_points_available when supplied. Missing values may be omitted by
+the server. Keep the device sample separate from the called creature.
