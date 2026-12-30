@@ -1007,3 +1007,26 @@ test('template measurement uses actual loader precedence and object lifetime',as
     assert.equal(api.readTemplate('222'),null)
   }finally{rmSync(root,{recursive:true})}
 })
+
+test('mission ownership follows containment and crafting records retain native request sequence',()=>{
+  const rows=[]
+  const {api,event,sent}=session({onObservation:e=>rows.push(e)})
+  seen(event,'201',actor)
+  seen(event,'202','201')
+  api.raw(pack(3,cat(u(17,2),Buffer.alloc(24),u(4),Buffer.alloc(24),wide(''),u(100),Buffer.alloc(24+4+16),
+    u(3),u(41),str('example'),Buffer.alloc(42)),false,'202','OSIM'))
+  assert.equal(api.readMission('202').status,3)
+  api.raw(pack(3,cat(u(1,2),u(13,2),u(4)),true,'202','OSIM'))
+  assert.equal(api.readMission('202').status,4)
+  event({type:'parent',id:'202',parent:'0',arrangement:-1})
+  assert.equal(api.readMission('202'),null)
+  const msg=(flags,code,...data)=>cat(header('ObjControllerMessage',5),u(flags),u(code),net(actor),u(0),...data)
+  const request=api.readCraftSubmission(msg(35,263,net(404),u(3),u(1),Buffer.of(22)))
+  assert.equal(request.ingredient,'404')
+  assert.equal(request.slot,3)
+  api.raw(msg(11,268,u(263),u(9),Buffer.of(22)))
+  assert.equal(rows.at(-1).request,request.request)
+  assert.equal(rows.at(-1).sequence,request.sequence)
+  assert.equal(rows.at(-1).result,9)
+  assert.equal(sent.length,0)
+})

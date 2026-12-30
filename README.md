@@ -2274,3 +2274,20 @@ loader alone leaves the origin unknown. Use measuredFile on trusted matched
 localization asset names for the same resolution. Keep roots and payloads
 local. This does not establish server content, cached renderer state, region
 residency, collision, or effect visibility.
+
+### Owner missions and crafting observations
+
+Include `ordinary_work.mjs`. `readMission(id)` reads a currently contained
+MISO object with complete view 3, observed lifetime, parent, status, type,
+title and description references, locations, target fields, listed reward
+and waypoint. Containment is required. A mission listing or reward value
+does not prove acceptance, completion, payout or pet credit.
+
+`readCraftSubmission(packet)` decodes an original outgoing owner fill
+(263) or empty (264) slot packet supplied by the authorized client.
+It sends nothing. Match against `onObservation` kind `craftResponse`
+using the same receiver, request and unique outstanding byte sequence.
+Responses retain code 268 (craft), 275 (experiment) or 446 (next stage)
+and the numeric result. Do not correlate after loss or sequence reuse.
+Check inventory, attributes, XP and draft changes separately. A response
+alone cannot prove component consumption, return, reload or output uses.
