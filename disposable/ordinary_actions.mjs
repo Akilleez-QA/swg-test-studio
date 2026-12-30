@@ -183,7 +183,7 @@ export function ordinaryActions({peer,client,current,authorize,signal,catalog,it
   const companion=companions({actor,client,guard,objects,readObject,petId:()=>waypoints.facts()?.pet?.id})
   const buffs=ownerBuffs(actor,client,guard,onObservation)
   const pages=ordinaryPages({actor,client,guard,submit,onPrompt,onDelivery,onGameEvent,visiblePeer:id=>peers.includes(id)&&observers.readPeer(id)})
-  const extra=interactions({actor,client,guard,sequence,objects,readItem,owned,send,
+  const extra=interactions({actor,client,assets,guard,sequence,objects,readItem,owned,send,
     submit,complete,commandPacket,valid,onObservation,onCommandTimer,readObject,readQuest,pages,vendorAttributes:(...args)=>attributes.vendor(...args)})
   const seller=sellerActions({actor,guard,authorize,idle:()=>!pending,pages,readObject,readStatus:extra.api.readStatus})
   const survey=sampling({actor,client,guard,send,sequence,commandPacket,complete,owned,readObject,onObservation})

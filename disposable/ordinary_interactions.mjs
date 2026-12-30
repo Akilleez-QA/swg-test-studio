@@ -10,7 +10,7 @@ const named=['startDance','changeDance','startMusic','changeMusic','startBand',
 const plain=['stopDance','stopMusic','pauseMusic','stopGroupDance','stopBand','stopListening','stopWatching']
 const check=(ok,msg='Unavailable ordinary interaction')=>{if(!ok)throw Error(msg)}
 
-export function interactions({actor,client,guard,sequence,objects,readItem,owned,send,
+export function interactions({actor,client,assets,guard,sequence,objects,readItem,owned,send,
   submit,complete,commandPacket,valid,onObservation,onCommandTimer,readObject,readQuest,pages,vendorAttributes}){
   const values={cash:null,bank:null,group:null,inviter:null,weapon:null,guildId:null,pvpFaction:null,pvpType:null,inCombat:null,lookAt:null,intendedTarget:null,performanceStart:null,performanceType:null}
   const readStatus=()=>{guard();return {...values}}
@@ -29,14 +29,47 @@ export function interactions({actor,client,guard,sequence,objects,readItem,owned
     return row
   }
   function objectMenu(item,questCrc){
+    return requestMenu(item,questCrc)
+  }
+  function requestTokenMenu(item){
+    const q=quote
+    check(q&&q.prior.item===item&&q.prior.box.template==='object/tangible/container/vendor/shared_npc_only.iff')
+    const ref={table:'container_name',key:'npc_only_buy_box_use1'}
+    const label=new client.Strings(assets).lookup(ref)
+    check(label&&label.trim()&&label.length<=256&&label.isWellFormed()&&!label.includes('\0'))
+    return requestMenu(item,undefined,{q,label,ref})
+  }
+  function requestMenu(item,questCrc,buy){
     const life=visible(item)
     check(readObject(item)&&menuSequence<255)
     if(questCrc!==undefined)readQuest(questCrc)
     const n=++menuSequence
     menu=null
-    return send({kind:'objectMenu',actor,item,sequence:n,questCrc},client.menuRequest(actor,item,n),e=>{
+    let packet=client.menuRequest(actor,item,n)
+    function verify(){
+      check(visible(item)===life&&readObject(item))
+      if(buy)check(quote===buy.q&&guard().session===quote.session&&
+        JSON.stringify(stock(item,quote.prior.owner.id))===JSON.stringify(quote.prior))
+    }
+    const request={kind:'objectMenu',actor,item,sequence:n,questCrc}
+    if(buy){
+      verify()
+      const {label,ref,q}=buy
+      Object.assign(request,{kind:'requestTokenMenu',label,ref,stock:structuredClone(q.prior)})
+      // Preserve the stock controller, target, player, Examine entry and sequence.
+      check(packet.length===56&&packet.readUInt32LE(42)===1&&packet.readUInt16LE(48)===7)
+      const root=Buffer.alloc(9)
+      root[0]=1
+      root.writeUInt16LE(69,2)
+      root[4]=3
+      root.writeUInt32LE(label.length,5)
+      packet.writeUInt32LE(2,42)
+      packet[46]=2
+      packet=Buffer.concat([packet.subarray(0,46),root,Buffer.from(label,'utf16le'),packet.subarray(46)])
+    }
+    return send(request,packet,e=>{
       if(e?.type!=='menu'||e.sequence!==n||e.id!==item)return
-      check(visible(item)===life)
+      verify()
       const target=readObject(item)
       check(target)
       const entries=e.entries.map(entry=>{
@@ -52,9 +85,9 @@ export function interactions({actor,client,guard,sequence,objects,readItem,owned
         return {...entry,chain,notify:!!(entry.flags&2),outOfRange:!!(entry.flags&4),enabled:state==='enabled'}
       })
       const offer={sequence:n,target,entries,quest:questCrc===undefined?null:readQuest(questCrc)}
-      menu={item,n,life,offer}
+      menu={item,n,life,offer,buy}
       complete(structuredClone(offer))
-    },()=>check(visible(item)===life&&readObject(item)))
+    },verify)
   }
   let conversion
   function weapon(item,life){
@@ -133,6 +166,7 @@ export function interactions({actor,client,guard,sequence,objects,readItem,owned
     const old=menu,q=quote,entry=old?.offer.entries.find(x=>x.item===index)
     check(q&&q.prior.item===item&&old?.item===item&&old.n===n&&n>q.menuSequence&&
       entry?.type===69&&entry.notify&&entry.enabled&&!entry.parent)
+    if(old.buy)check(old.buy.q===q&&index===1&&entry.label===old.buy.label)
     const {prefix,tokens,credits,creditSuffix}=structuredClone(price)
     check(typeof prefix==='string'&&!/\[\d+\]/.test(prefix)&&Array.isArray(tokens)&&tokens.length>0&&
       Number.isSafeInteger(credits)&&credits>=0&&(!credits||typeof creditSuffix==='string'&&creditSuffix&&!/^[0-9]|[\r\n]/.test(creditSuffix)))
@@ -554,7 +588,7 @@ export function interactions({actor,client,guard,sequence,objects,readItem,owned
     menu=question=unstack=null
   }
   return {observe,api:{readStatus,conversionOffer,collectionOffer,
-    requestTokenQuote,discardTokenQuote,confirmTokenPurchase,
+    requestTokenMenu,requestTokenQuote,discardTokenQuote,confirmTokenPurchase,
     storeCompanion:(...args)=>companionMenu('storeCompanion',...args),
     recallCompanion:(...args)=>companionMenu('recallCompanion',...args),
     permissionList:(...args)=>guildMenu('permissionList',...args),

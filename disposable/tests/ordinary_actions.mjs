@@ -1254,7 +1254,10 @@ test('guild pages stay independent and notified terminal choices retain manageme
 })
 
 test('token quote binds the vendor chain, observed denomination text, credits and subsequent menu',async()=>{
-  const {api,event,sent}=session()
+  const key='npc_only_buy_box_use1',label='Acheter'
+  const stf=cat(u(0xabcd),Buffer.of(1),u(1),u(1),u(5),u(0),wide(label),u(5),u(key.length),Buffer.from(key))
+  const {api,event,sent}=session({assets:{file:path=>path==='string/en/container_name.stf'?stf:null}})
+  assert.throws(()=>api.requestTokenMenu('303'))
   seen(event,'301','0')
   event({type:'object',id:'302',present:true,template:'object/tangible/container/vendor/shared_npc_only.iff'})
   event({type:'parent',id:'302',parent:'301',arrangement:-1})
@@ -1269,8 +1272,10 @@ test('token quote binds the vendor chain, observed denomination text, credits an
     api.raw(answer)
     api.raw(cat(header('ObjControllerMessage',5),u(11),u(279),net(actor),u(0),u(n),u(0),u(0),u(0)))
     assert.equal((await q).cost,cost)
-    const menu=api.objectMenu('303')
-    event({type:'menu',id:'303',sequence:n,entries:[{item:1,parent:0,flags:3,type:69,label:''}]})
+    const menu=n===1?api.objectMenu('303'):api.requestTokenMenu('303')
+    if(n===2)assert.deepEqual(sent.at(-1).subarray(42),cat(u(2),Buffer.of(1,0,69,0,3),wide(label),
+      Buffer.of(2,0,7,0,1),wide(''),Buffer.of(n)))
+    event({type:'menu',id:'303',sequence:n,entries:[{item:1,parent:0,flags:3,type:69,label}]})
     await menu
     const price={prefix:'Cost\n',tokens:[{key:'coin',label:'Coin',count:2}],credits:3,creditSuffix:' credits'}
     assert.throws(()=>api.confirmTokenPurchase('303',n,1,{...price,credits:0}))

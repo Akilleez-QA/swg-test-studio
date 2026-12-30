@@ -2508,3 +2508,11 @@ items. The native packet sends the station ID without a session number
 or correlated completion acknowledgement. Local order binds the
 submission only. Check inventory, custody and station results separately.
 For offline commit coverage set STUDIO_INCUBATOR_SOURCE to that source file.
+
+For public NPC stock use requestTokenMenu(item) after requestTokenQuote.
+Supply matching assets. The verified shared_npc_only parent uses
+container_name/npc_only_buy_box_use1 from the stock localized table.
+Authorize requestTokenMenu only for the current public stock chain. Its
+request puts notified Buy before Examine. Only the actual returned
+enabled notified root with the matching label can be confirmed via
+confirmTokenPurchase. No purchase follows automatically.
