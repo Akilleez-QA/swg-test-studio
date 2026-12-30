@@ -244,6 +244,16 @@ test('registered character login only uses the selected saved identity and a liv
   await assert.rejects(login({actors:[]}))
   const first=await login({})
   const actual=verify(first,'trader_0b',1)
+  const change=(who,type,pack,field,value)=>{
+    const payload=cat(u(1,2),u(field,2),value)
+    first.observation.raw(msg('DeltasMessage',who,Buffer.from(type),Buffer.of(pack),cat(u(payload.length),payload)))
+  }
+  change(id,'OERC',6,8,u(2,2))
+  change(Buffer.alloc(8,2),'YALP',3,11,str('updated'))
+  assert.deepEqual(first.observation.current(),{characterId:profile.characterId,level:2,roadmap:'updated'})
+  assert.equal(first.observation.read().level,1)
+  first.observation.close()
+  assert.throws(()=>first.observation.current())
   assert.equal(actual.verified,true)
   const previous={...first.binding,level:actual.level,roadmap:actual.roadmap}
   await assert.rejects(login({station:38},previous))

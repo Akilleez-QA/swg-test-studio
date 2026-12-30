@@ -292,7 +292,7 @@ export function observeOrdinary(receipt,{Reader,opcode,parseWorld}) {
   const actor=receipt.characterId, players=new Map()
   const path='object/player/shared_player.iff', crc=opcode(path)
   const base=opcode('BaselinesMessage'),delta=opcode('DeltasMessage')
-  let scene=false,ready=false,owner,level,result
+  let scene=false,ready=false,owner,level,result,ended=false
   function receive(packet){
     const e=parseWorld(packet,{id:actor})
     if(e?.type==='scene'){
@@ -350,14 +350,21 @@ export function observeOrdinary(receipt,{Reader,opcode,parseWorld}) {
     return result=Object.freeze({...receipt,status:verified?'verified':'mismatch',verified,
       level,roadmap:p.roadmap})
   }
-  return {read,raw(packet){
-    if(!result){
-      try{receive(packet)}catch{result=Object.freeze({status:'invalid',verified:false})}
+  // Keep the original login receipt immutable while following owner deltas.
+  function current(){
+    need(!ended)
+    const p=players.get(owner)
+    return {characterId:actor,level:ready?level??null:null,roadmap:p?.ready?p.roadmap??null:null}
+  }
+  return Object.freeze({read,current,raw(packet){
+    if(!ended){
+      try{receive(packet)}catch{ended=true;result??=Object.freeze({status:'invalid',verified:false})}
     }
     return read()
   },close(){
+    ended=true
     return result??=Object.freeze({status:'incomplete',verified:false})
-  }}
+  }})
 }
 
 async function submit({username,name,ticket},{exchange,GamePeer,authenticate,opcode,Reader},choice,current,signal) {

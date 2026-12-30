@@ -1566,3 +1566,20 @@ apply scenario settings. Use the existing authorized shared character
 baseline, apply and reconnect verification for the bound actor. A requested
 level requires that helper. Species conversion on an existing identity
 requires the separate atomic game and login persistence provider.
+
+### Current ordinary World readback
+
+Feed each original World packet from scene start to the session's
+`observation.raw(packet)` and `actions.raw(packet)` on the same receiver.
+Keep feeding after login verification. `observation.read()` preserves the
+login result. `observation.current()` follows level and primary roadmap.
+Close both readers on disconnect or scene change.
+
+Use `actions.readCharacter(observation, characterCatalog, previous)`
+with the creation catalog and the matching expertise catalog supplied to
+`ordinaryActions`. Omit previous initially. Pass back a sample from this
+session to compare modifiers. The result lists sources and missing fields.
+Rank names are observed learned skills. Available points are calculated
+from the matching level table and learned ranks, never an independent
+server counter. A missing modifier has no numeric delta. Changes alone
+cannot establish their cause. Reading sends no commands.

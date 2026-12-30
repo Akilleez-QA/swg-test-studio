@@ -187,6 +187,46 @@ export function ordinaryActions({peer,client,current,authorize,signal,catalog,it
         }
       })
   }
+  const samples=new WeakMap()
+  function readCharacter(observation,options,previous){
+    guard()
+    const {characterId,level,roadmap}=observation.current()
+    need(characterId===actor,'Wrong World actor')
+    const matches=Object.entries(options.professions).filter(([,p])=>p.roadmap===roadmap)
+    const profession=matches.length===1?matches[0][0]:null
+    const {skills,modifiers,revision,modifierRevision}=fields.read()
+    const ranks=skills?.filter(name=>name.startsWith('expertise_'))??null
+    let learned=null,points=null,changes=null
+    if(catalog&&level!==null&&roadmap&&skills?.includes('expertise')){
+      try{
+        const result=allocation(catalog,{level,roadmap},skills)
+        learned=result.learned
+        points=result.balance
+      }catch{/* A missing catalog rule cannot establish a point balance. */}
+    }
+    if(previous!==undefined){
+      const prior=samples.get(previous)
+      need(prior&&prior.observation===observation,'Unrelated World sample')
+      if(prior.modifiers&&modifiers){
+        changes={}
+        for(const key of new Set([...Object.keys(prior.modifiers),...Object.keys(modifiers)])){
+          const before=Object.hasOwn(prior.modifiers,key)?prior.modifiers[key]:null
+          const after=Object.hasOwn(modifiers,key)?modifiers[key]:null
+          if(before?.base!==after?.base||before?.bonus!==after?.bonus)
+            Object.defineProperty(changes,key,{enumerable:true,value:{before,after,
+              base:before&&after?after.base-before.base:null,bonus:before&&after?after.bonus-before.bonus:null}})
+        }
+      }
+    }
+    const values={level,roadmap,profession,skills,ranks,learned,points,modifiers,changes}
+    const sample={characterId,...values,revision:revision??null,modifierRevision:modifierRevision??null,
+      missing:Object.keys(values).filter(k=>values[k]===null),
+      source:{level:'CREO6',roadmap:'PLAY3',profession:'roadmap catalog',skills:'CREO1',
+        ranks:'CREO1',learned:'rank catalog + CREO1',points:'derived from level table and CREO1',
+        modifiers:'CREO4',changes:'CREO4 sample comparison'}}
+    samples.set(sample,{observation,modifiers:structuredClone(modifiers)})
+    return sample
+  }
   function expertise(){
     const data=fields.read()
     return {...data,...allocation(catalog,guard(),data.skills)}
@@ -301,7 +341,7 @@ export function ordinaryActions({peer,client,current,authorize,signal,catalog,it
     return frame
   }
   return Object.freeze({raw,close,readItem,transfer,equip:(item,slot)=>transfer(item,actor,slot),
-    expertise,purchase,position,view,walk(point,speed){
+    readCharacter,expertise,purchase,position,view,walk(point,speed){
       const [x,,z]=position().position
       need(xyz(point)&&Math.hypot(point[0]-x,point[2]-z)>0,'Invalid step')
       return move('walk',point,Math.atan2(point[0]-x,point[2]-z),speed)
