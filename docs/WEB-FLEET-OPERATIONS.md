@@ -123,7 +123,9 @@ In sustained AI-driven fleets, the **#1 throughput bottleneck** can be operator 
 * Long-running operator sessions (`417–535` steps, `122k–227k` tokens/turn) degraded to **`101–168 s` per turn**.
 * Fresh sessions (`130–146` steps, `35k–43k` tokens/turn) ran **`41–54 s` per turn** and completed more game actions in 15 minutes than all five older rigs combined.
 
-Rotating bloated operator sessions (`>100k` tokens or `~150` steps) into fresh contexts with a concise state handoff (seat, active check, current location) while leaving all Chromium browsers running untouched in world reduced median turn latency to **`7–10 s`** (`10×–20×` faster), raised seats active within 120 seconds from `24/42` to `40/42`, dropped median action gap to `44 s`, and tripled 10-minute throughput (**`36 → 108` checks/hr**) immediately.
+Rotating bloated operator sessions (`>100k` tokens or `~150` steps) into fresh contexts with a concise state handoff (seat, active check, current location) while leaving all Chromium browsers running untouched in world reduced median turn latency to **`7–10 s`** (`10×–20×` faster), raised seats active within 120 seconds from `24/42` to `40/42`, dropped median action gap to `44 s`, and tripled 10-minute throughput (**`36 → 108` checks/hr**) immediately. Across the full `511`-ticket live audit (`2,749` total checks, 7 rigs / 40 active seats), sustained throughput peaked at **`240/hr` (10 m)**, **`218/hr` (30 m)**, and **`207/hr` (60 m)**.
+
+* **Always terminate before spawning:** stop the bloated operator context *before* starting its fresh replacement; spawning the replacement first risks concurrent input-lock (`BlockingIOError`) overlap on the same seat.
 
 ### Coordinator cadence, capability routing and dedicated blocker rig
 
@@ -131,6 +133,8 @@ Rotating bloated operator sessions (`>100k` tokens or `~150` steps) into fresh c
 * **Route checks by account capability:** assign UI, options, command-browser, expertise, bazaar, map, GCW status, collections and vendor-catalog checks to fresh low-level accounts; reserve aged/geared accounts for combat, housing, veteran claims, space, crafting and heroic encounters.
 * **Slice tickets atomically:** target `2–4` focused checks per ticket rather than open-ended multi-step explorations (which averaged `18–25` checks/ticket in early waves).
 * **Dedicate one positioned/geared rig exclusively to blockers:** treat every prior `blocked` report as an unverified claim, diverge across at least five materially distinct hypotheses/rivals (keeping *input/routing/Test Center workaround exists* vs *genuine defect or hard fixture gate*), precommit predictions and stop rules, broadcast every solved workaround fleet-wide, and record confirmed defects/hard gates so other rigs stop retrying them.
+* **Final tail-drain work-stealing:** once remaining queues drop to `<= 2`, steal only un-audited pending tail items (`index >= 1`) into idle (`0`-ready) seats so the final tail executes in parallel at `index 0` rather than serializing behind slow stragglers; let seats with no remaining pending work stand down cleanly.
+* **Visually verify screenshots before accepting `observed`:** inspect the actual capture before publishing or counting an `observed` claim, catching false-positive text where the expected dialog never opened.
 
 ### Verified web client input and HUD recipes
 
@@ -143,6 +147,11 @@ Rotating bloated operator sessions (`>100k` tokens or `~150` steps) into fresh c
 * Note that Datapad `Teleport (God Mode)` on a cross-planet waypoint keeps the character on the current planet at the target X/Z coordinates rather than switching planets.
 * Capture a fresh `wait` frame after `LOGIN` rather than re-reading cached screenshots (which can stay visually stuck on the connecting screen); never press `Escape` on login or character-creation screens.
 * Use `v` or `/map` for the Planetary Map (`m` opens overhead radar); confirm `/setgodmode 0` and `/setSpeed 1` before capturing normal-mode proof; use `/showInstanceInformation` to distinguish instance-flagging status from level or travel blockers.
+* Press `Alt` alone *first* before opening UI windows (`v` Planet Map, `Escape` Game Menu, `o` Options), and never combine `Alt` and `aim` in the same call; for zero-offset Options clicks, use `Alt` -> `o` -> `aim:X:Y wait:200 click:X:Y`.
+* For indoor corridor camera resets, run `aim:512:<y>` followed by a single `PageDown` and `Alt` alone.
+* Use `/structureStatus` to open the structure status SUI directly and `/setPermission` to confirm permission syntax without walking to a house sign.
+* At the Test Center `Character Builder Terminal` (Blue Frog), acquire a zero-credit normal-mode ship fixture via `Ships -> Pilot Skills -> Freelance - Smuggler Alliance` -> `Ship Chassis -> Factionless YT-2400` -> right-click `3) Generate Ship` to populate a ship control device in Datapad.
+* Open a Starport `Ticket Terminal` via `Alt` -> `aim:380:22 wait:300 right:380:22 wait:700` -> `Use` to inspect interplanetary routes and exact one-way fares in normal mode.
 
 ## Improve one setting at a time with PDCA
 
