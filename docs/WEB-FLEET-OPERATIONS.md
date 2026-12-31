@@ -137,6 +137,7 @@ Rotating bloated operator sessions (`>100k` tokens or `~150` steps) into fresh c
 * Pair `aim:x:y` immediately before `click:x:y` to prevent relative pointer drift on the game canvas.
 * Open 3D world terminal radials via Target HUD right-click (`right:380:22` at `1024×768`) when 3D mesh raycasts or mouselook intercept clicks.
 * For cascading radial submenus, use `aim:X:Y right:X:Y wait:700 aim:SUB_X:SUB_Y wait:400 double:SUB_X:SUB_Y`: a single `click` silently closes the submenu without firing, and keyboard digit keys fire the root radial item rather than the submenu entry.
+* To tilt the camera steeply upward without right-drag (for sky, fireworks, or roofline checks), press `Alt` to toggle free-look/mouselook, then `aim:512:120` (`Alt wait:300 aim:512:120`); press `Alt` again afterward to exit free-look mode so subsequent `aim` calls do not keep rotating the camera.
 * When chained `aim:x:y right:x:y` overshoots or spins the camera, split `aim` and `right` into two separate action calls so the right-click lands cleanly.
 * Never send `text:~` through the browser input harness (it raises an assertion error and clears the last saved action state); recover a stuck cached view with a passive empty-action capture (`[]`).
 * Note that Datapad `Teleport (God Mode)` on a cross-planet waypoint keeps the character on the current planet at the target X/Z coordinates rather than switching planets.
