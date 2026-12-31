@@ -48,6 +48,10 @@ The optional policy fields `min_reserve_mib` and `min_rss_per_client_mib` set a 
 
 All invocations on one host must use the same policy file. The process holds an exclusive lock on that file through the probe. Drain the host before editing or replacing it. Replacing the file while a job runs would create a new lock. The coordinator's claims and the host's resource controls still apply.
 
+### Multi-rig GPU admission thresholds
+
+Conservative default GPU queue start fractions (for example, a 60% VRAM start gate) can stall later 6-client rigs even when 6+ GiB VRAM remains free and GPU temperatures stay under 35°C. When scaling verified multi-rig hosts, raise explicit environment thresholds (such as `GPU_QUEUE_VRAM_FRAC`, `GPU_QUEUE_BAR1_FRAC` and `GPU_QUEUE_MAX_LOAD`, or your site queue's equivalents) based on measured per-rig headroom while keeping thermal limits, GPU fault latches and host memory reserves active. See [Scaling sustained live fleets to 30–42 clients](WEB-FLEET-OPERATIONS.md#scaling-sustained-live-fleets-to-3042-clients).
+
 ## Protect profile space
 
 Both login and MULTI workers measure the available blocks on the temporary profile volume before gateway verification, again before browser startup, before each client and during the hold. The worker sets aside 2,048 MiB for the host and budgets 64 MiB of startup writes per client by default. These are starting limits. Measure peak profile growth on the intended host before raising the width.

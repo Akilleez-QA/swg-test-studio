@@ -2,7 +2,9 @@
 
 **Assign the ticket and confirm In Progress before starting.** One coordinator owns each ticket. Other workers can run separate tests under that coordinator.
 
-When the team publishes for review, commit and push the complete implementation, verify the remote revision, and link it in Jira with the actual test status. **Leave the ticket In Progress**, even after every test passes. Record additional results against the same commits as testing continues.
+When the team publishes an **implementation** for review, commit and push the complete implementation, verify the remote revision, and link it in Jira with the actual test status. **Leave the ticket In Progress** during implementation publication so testers know it still requires verification. Record additional results against the same commits as testing continues.
+
+During **testing**, distinguish implementation status from test status: close a ticket to **Done** only when **100% of acceptance criteria pass** with verified in-game evidence and readback confirmation. If any required check fails, is partial, or remains blocked, leave the ticket **In Progress** so the team knows it still needs work.
 
 Teams that require a full game pass before publication can instead choose the tested workflow. Follow the policy approved for the repository. Both workflows require verified ownership, complete implementation, duplicate checks and a verified remote revision.
 

@@ -77,6 +77,68 @@ Use this failure mode and effects analysis (FMEA) to decide which change to try 
 | A dialog covers the HUD or an action targets the wrong actor | Check identity, control and overlay on two advancing samples. Verify the expected effect and a stationary comparison actor. | Stop on ambiguity. Record intent before submission. Reconcile uncertain state before retrying. |
 | Local focus or pointer capture interrupts the operator | Verify the isolated input path on selection, keypress and dialog close. | Stop input immediately on interference and isolate the worker. |
 | Cleanup fails, making actor reuse unsafe | Compare issued logouts with verified roster returns, closures and offline scans. | Quarantine unresolved actors. Reserve more exit time for the next trial. |
+| Cgroup `MemoryHigh` clamp below a rig's working set causes zram thrashing | Check per-unit `MemoryCurrent` vs `MemoryHigh`, Memory PSI, kernel `sy` CPU and swap-out rate. | Set `MemoryHigh=infinity` and neutral `CPUWeight=100` for headless rigs (`~8.6–9.2 GiB` per 6-client rig); live unclamping dropped Memory PSI from `56.4%` to `0.00%` without restarting clients. |
+| Long-lived operator sessions slow turns while browser calls stay fast | Measure browser command latency separately from operator turn gap, step count and context tokens. | Rotate bloated operator sessions (`>100k` tokens or `~150` steps) into fresh contexts with a short state handoff while leaving browsers live in world (`10×–20×` turn-latency reduction). |
+| 3D terminal raycasts miss or cascading radial submenus close on click | Compare 3D click vs Target HUD right-click, `aim` before `click`, and keyboard digit keys. | Open world terminal radials via Target HUD right-click (`right:380:22` at `1024×768`), always `aim:x:y` before `click:x:y`, and select submenu entries with keyboard digit keys. |
+
+## Scaling sustained live fleets to 30–42 clients
+
+The measurements below come from a sustained multi-rig live campaign running **7 headless browser rigs (42 clients)** against a **single dedicated game server host**. Treat these numbers as calibration baselines for similar hardware; re-measure on each machine and client build.
+
+### Separate server and client hosts
+
+* Host the single game server and database on a dedicated machine separate from the browser worker host so server simulation and PostgreSQL never compete with headless Chromium rendering.
+* Route loopback gateway UDP traffic through a relay that buffers initial pre-connect packets until the upstream socket pairs cleanly.
+* When compiling server images for a different host CPU architecture, build natively on the target CPU and include compiled template lists and data trees (`build/templates.sql`, `dsrc`, `serverdata`).
+
+### Staged ramp-up and disjoint port hygiene
+
+* Ramp clients in small waves (for example, one 6-client rig at a time, opening 2 tabs per step over ~5 minutes), checking GPU VRAM and temperature after every pair.
+* Assign disjoint non-ephemeral loopback port blocks to each 6-client rig and verify zero ephemeral socket collisions (`ss -tan`) before starting gateways.
+
+### Avoid silent cgroup `MemoryHigh` throttling
+
+* A 6-client headless Vulkan/ANGLE Chromium rig naturally holds **`~8.6–9.2 GiB` RAM**.
+* Automatic per-unit `MemoryHigh` clamps below that working set force aggressive zram/swap thrashing, driving `>50%` Memory PSI, `>30%` kernel `sy` CPU and 10-second screenshot timeouts.
+* Removing artificial `MemoryHigh` clamps (`MemoryHigh=infinity`, neutral `CPUWeight=100`) dropped Memory PSI from **`56.4%` to `0.00%` live**, kernel `sy` CPU from `34%` to `11%`, and swap-out to `0` with zero client restarts. Keep real hardware safety, thermal and fault monitors active.
+
+### Measured 42-client hardware footprint
+
+Measured on a **32-thread CPU, 124 GiB RAM, 16 GiB GPU** client host connected to a dedicated server host:
+
+| Resource | Per 6-client rig | Total at 7 rigs / 42 clients | Bottleneck status |
+| --- | ---: | ---: | --- |
+| Client host RAM (`124 GiB`) | `8.6–9.2 GiB` | `89 GiB` used (`35 GiB` avail, **`0.00%` Mem PSI**) | Ample headroom |
+| Client host VRAM (`16.4 GiB`) | `1.0–1.9 GiB` | `11.7 GiB` used (`4.5 GiB` free, `33°C`, `30–38%` GPU) | Comfortable headroom |
+| Client host CPU (`32` threads) | `~4.5–5` threads | `~95%` busy (`load 73–78`, **`45–47%` CPU PSI**) | **Primary hardware limiter** |
+| Dedicated game server | Minimal | `load 6.3–6.9`, `82–90 GiB` RAM avail | Ample headroom |
+
+**CPU threads saturate before RAM or 16 GiB VRAM.** Measure sustained qualifying checks per hour before widening past the CPU knee.
+
+### Rotate bloated operator contexts (`10×–20×` turn-latency win)
+
+In sustained AI-driven fleets, the **#1 throughput bottleneck** can be operator context growth rather than host hardware. In one live profile across 7 rigs:
+
+* Headless browser actions stayed steady at **`5.6–9.7 s`** across every rig.
+* Long-running operator sessions (`417–535` steps, `122k–227k` tokens/turn) degraded to **`101–168 s` per turn**.
+* Fresh sessions (`130–146` steps, `35k–43k` tokens/turn) ran **`41–54 s` per turn** and completed more game actions in 15 minutes than all five older rigs combined.
+
+Rotating bloated operator sessions (`>100k` tokens or `~150` steps) into fresh contexts with a concise state handoff (seat, active check, current location) while leaving all Chromium browsers running untouched in world reduced median turn latency to **`7–10 s`** (`10×–20×` faster), raised seats active within 120 seconds from `24/42` to `40/42`, dropped median action gap to `44 s`, and tripled 10-minute throughput (**`36 → 108` checks/hr**) immediately.
+
+### Coordinator cadence, capability routing and dedicated blocker rig
+
+* **One coordinator per 6-client rig on a `90 s` sweep:** wake seats idle over `90 s`, enforce a `<= 10`-action budget per check, enforce a **`<= 3`-action fast `blocked` exit** when required level/ship/unlock/fixture prerequisites are absent, refill queues before reserve drops below 2, and trigger operator context rotation near `~150` steps.
+* **Route checks by account capability:** assign UI, options, command-browser, expertise, bazaar, map, GCW status, collections and vendor-catalog checks to fresh low-level accounts; reserve aged/geared accounts for combat, housing, veteran claims, space, crafting and heroic encounters.
+* **Slice tickets atomically:** target `2–4` focused checks per ticket rather than open-ended multi-step explorations (which averaged `18–25` checks/ticket in early waves).
+* **Dedicate one positioned/geared rig exclusively to blockers:** treat every prior `blocked` report as an unverified claim, diverge across at least five materially distinct hypotheses/rivals (keeping *input/routing/Test Center workaround exists* vs *genuine defect or hard fixture gate*), precommit predictions and stop rules, broadcast every solved workaround fleet-wide, and record confirmed defects/hard gates so other rigs stop retrying them.
+
+### Verified web client input and HUD recipes
+
+* Pair `aim:x:y` immediately before `click:x:y` to prevent relative pointer drift on the game canvas.
+* Open 3D world terminal radials via Target HUD right-click (`right:380:22` at `1024×768`) when 3D mesh raycasts or mouselook intercept clicks.
+* Use keyboard digit keys (for example `6`) on radial submenus where mouse clicks clamp or close the menu silently.
+* Capture a fresh `wait` frame after `LOGIN` rather than re-reading cached screenshots (which can stay visually stuck on the connecting screen); never press `Escape` on login or character-creation screens.
+* Use `v` or `/map` for the Planetary Map (`m` opens overhead radar); confirm `/setgodmode 0` and `/setSpeed 1` before capturing normal-mode proof; use `/showInstanceInformation` to distinguish instance-flagging status from level or travel blockers.
 
 ## Improve one setting at a time with PDCA
 
