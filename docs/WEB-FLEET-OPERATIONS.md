@@ -153,6 +153,14 @@ Rotating bloated operator sessions (`>100k` tokens or `~150` steps) into fresh c
 * At the Test Center `Character Builder Terminal` (Blue Frog), acquire a zero-credit normal-mode ship fixture via `Ships -> Pilot Skills -> Freelance - Smuggler Alliance` -> `Ship Chassis -> Factionless YT-2400` -> right-click `3) Generate Ship` to populate a ship control device in Datapad.
 * Open a Starport `Ticket Terminal` via `Alt` -> `aim:380:22 wait:300 right:380:22 wait:700` -> `Use` to inspect interplanetary routes and exact one-way fares in normal mode.
 
+### Active fixture staging, normal-mode proof gate and QA server tuning
+
+* **Active fixture resolution instead of starter fast-blocking:** assign one dedicated rig to stage prerequisites on demand — seeding market categories at a local Bazaar, granting profession/level/credit/item/ship fixtures via the `Character Builder Terminal`, pairing a second player for chat/guild/combat checks, and rotating reversible seasonal event profiles — rather than recording repeated blocked results against un-staged starter characters.
+* **Strict godmode-for-setup -> normal-mode proof gate:** elevated commands and terminal builders may be used *only* to prepare prerequisites. Every verification sequence must execute `/setgodmode 0` before performing the actual test steps and capturing screenshot proof. `web-fleet fixtures` enforces this handoff via `NormalModeProofPlan`.
+* **QA server configuration defaults:** set `idleLogoutTimeSec=86400` (prevent idle disconnects during sustained multi-rig runs), `maxAuctionsPerPlayer=250` (allow seeding all Bazaar categories from a single fixture character), and `manufactureTimeOverride=1` (fast factory runs for crafting checks), keeping seasonal toggles in named reversible profiles so event-specific tests can be switched cleanly across restarts.
+* **Multi-rig relaunch preflight:** after stopping headless rigs, inspect each rig's `seats/` directory for stale `up.json` markers and orphaned `.in`, `.working` or `.tmp` queue files (`python3 swg-tests.py web-fleet fixtures --check-rigs <dir...>`) before starting the next launch.
+
+
 ## Improve one setting at a time with PDCA
 
 1. **Plan.** Pick one change and define the rollback and decision rule in advance. For each surface, measure the fraction of idle time between actions when eligible work waited while that surface was free and advancing. Count overlapping waits on that surface once.

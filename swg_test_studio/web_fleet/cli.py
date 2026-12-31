@@ -48,6 +48,10 @@ def register(commands):
     task = verbs.add_parser("recover", help="Release one quarantine after checking the worker")
     task.add_argument("--owner", required=True)
     task.add_argument("--reason", required=True, help="Record what you verified")
+    task = verbs.add_parser("fixtures", help="Inspect fixture staging recipes, rig preflight state, and QA config")
+    task.add_argument("--list-recipes", action="store_true")
+    task.add_argument("--check-rigs", nargs="+", type=Path)
+    task.add_argument("--validate-cfg", type=Path)
 
 
 def execute(args, workspace, emit):
@@ -65,6 +69,21 @@ def execute(args, workspace, emit):
         report = compare(args.reports, p95_ms=args.p95_ms, minimum_repeats=args.minimum_repeats)
         emit(report)
         return int(report["recommended_width"] is None)
+    if action == "fixtures":
+        from .fixtures import list_recipes, preflight_rig_state, validate_qa_local_options
+        selected = sum((bool(args.list_recipes), bool(args.check_rigs), bool(args.validate_cfg)))
+        if selected != 1:
+            raise ValueError("Choose exactly one of --list-recipes, --check-rigs, or --validate-cfg")
+        if args.list_recipes:
+            emit(list_recipes())
+            return 0
+        if args.check_rigs:
+            report = preflight_rig_state(args.check_rigs)
+            emit(report)
+            return int(not report["clean"])
+        report = validate_qa_local_options(args.validate_cfg)
+        emit(report)
+        return int(not report["ready"])
     if action == "drafts":
         from .drafts import read_drafts
         summary = read_drafts(args.recording, plan=args.plan, expected_sha=args.expected_sha,
