@@ -158,7 +158,37 @@ Rotating bloated operator sessions (`>100k` tokens or `~150` steps) into fresh c
 * **Active fixture resolution instead of starter fast-blocking:** assign one dedicated rig to stage prerequisites on demand — seeding market categories at a local Bazaar, granting profession/level/credit/item/ship fixtures via the `Character Builder Terminal`, pairing a second player for chat/guild/combat checks, and rotating reversible seasonal event profiles — rather than recording repeated blocked results against un-staged starter characters.
 * **Strict godmode-for-setup -> normal-mode proof gate:** elevated commands and terminal builders may be used *only* to prepare prerequisites. Every verification sequence must execute `/setgodmode 0` before performing the actual test steps and capturing screenshot proof. `web-fleet fixtures` enforces this handoff via `NormalModeProofPlan`.
 * **QA server configuration defaults:** set `idleLogoutTimeSec=86400` (prevent idle disconnects during sustained multi-rig runs), `maxAuctionsPerPlayer=250` (allow seeding all Bazaar categories from a single fixture character), and `manufactureTimeOverride=1` (fast factory runs for crafting checks), keeping seasonal toggles in named reversible profiles so event-specific tests can be switched cleanly across restarts.
-* **Multi-rig relaunch preflight:** after stopping headless rigs, inspect each rig's `seats/` directory for stale `up.json` markers and orphaned `.in`, `.working` or `.tmp` queue files (`python3 swg-tests.py web-fleet fixtures --check-rigs <dir...>`) before starting the next launch.
+* **Multi-rig relaunch preflight:** after stopping headless rigs, inspect each rig's `seats/` directory for stale `up.json` markers, orphaned `.in`, `.working` or `.tmp` queue files, and stale per-seat `manual-input.lock` files (`python3 swg-tests.py web-fleet fixtures --check-rigs <dir...>`) before starting the next launch.
+
+### Eliminate tool-wait ping-pong, separate Tier-1/Tier-2 queues, and automate two-tier recycling
+
+Profiling a live 42-client campaign (7 rigs, all seats active, `~42` screenshots/min) exposed why fast models can still stall near `13–20` resolved tickets/hr instead of `120+`/hr:
+
+* **Inference was not the bottleneck.** Fast operator models averaged **`1.3–2.8 s/turn`** (**`14–23%`** of wall time). The other **`77–86%`** was tool wait time (`8–15 s` per harness call plus `4–8 s` per screenshot read).
+* **Uncapped single-action ping-pong multiplied cost.** Individual passes ran **`7–14 min`** with **`17–29` harness calls** and **`8–21` screenshot reads** (averaging **`~200` screenshots per resolved ticket**), plus **`3–4` wasted cold-start turns** per ticket inspecting CLI help/syntax.
+* **Mixed queues blocked easy wins.** Multi-step gameplay slogs (multi-tick combat loops, guild/PvP rules, fishing, calibration) sat ahead of 1-pass item, UI, tooltip and slash-command checks.
+
+Apply this four-part architecture to keep sustained velocity high without sacrificing normal-mode proof quality:
+
+1. **Bake harness syntax into operator instructions and cap every batch:** include exact command/coordinate syntax, `/target` + `/conversationStart` NPC shortcuts, and the waypoint warp sequence directly in the operator prompt. Enforce **`<= 5` harness calls** and **`<= 3` image reads** per batch (`low` resolution for navigation, `medium` for final proof), chaining intermediate commands with short delays (`@200`) and keeping `@600` for the proof frame.
+2. **Segregate Tier-1 fast batches from Tier-2 gameplay:** partition the backlog with `web-fleet velocity --partition` so fast-lane rigs (`6` of `7` rigs) receive cohesive **`4`-ticket same-screen Tier-1 clusters** (static items/schematics, UI/expertise/tooltips/slash commands, single-NPC/vendor checks) while a dedicated specialist rig handles Tier-2 multi-step gameplay (`0` Tier-2 leaks into fast clusters). Apply a **hard 2-pass kill switch** that moves unproven tickets to a deferred tail rather than sinking `10–20` passes into one ticket.
+3. **Reuse persistent per-seat operators and recycle on two tiers:** keep one operator session per seat for consecutive batches, and enforce automatic kill-before-spawn recycling before context bloat slows turns:
+   * **Operators:** recycle after **`5` completed batches**, **`>= 35` steps**, **`>= 35k` tokens**, or **`> 3 min` stall**.
+   * **Coordinators:** run a **`15`-minute watchdog** that recycles any coordinator at **`>= 15` resolved tickets**, **`>= 160` steps**, **`>= 80k` max tokens**, **`> 6 min` stall**, or explicit `READY_FOR_RECYCLE` signal.
+4. **Monitor bottlenecks offline with `web-fleet velocity`:**
+   ```sh
+   python3 swg-tests.py web-fleet velocity --policy
+   python3 swg-tests.py web-fleet velocity --check-recycle sessions.json --role operator
+   python3 swg-tests.py web-fleet velocity --partition backlog.json --rigs a,b,c,d,e,f,g --tier2-rigs b --deferred deferred.jsonl
+   python3 swg-tests.py web-fleet velocity --profile passes.json
+   ```
+
+### Multi-rig relaunch hygiene and guard resilience
+
+* **Retry atomic status-file reads on copy-on-write filesystems:** when multiple concurrent rigs poll a shared `health.json` updated via atomic rename (e.g., on btrfs), retry reads multiple times on `st_nlink == 0` with fresh stats instead of tripping false safety exits.
+* **Verify per-seat lock files before relaunch:** `web-fleet fixtures --check-rigs <dir...>` now flags non-empty `seats/<seat>/manual-input.lock` files whose latest entry is malformed, carries `"open": true`, lacks a matching `.in.done` / `.in.out` receipt, or recorded an `"error"` in `.in.out` — back up and clear flagged locks before starting fresh controllers.
+* **Retry ephemeral port binds and sequence tab startup:** retry loopback gateway startup (up to 3 attempts) when ephemeral outbound ports collide with rig port ranges, and open all browser tabs before issuing world-entry input.
+* **Avoid shared FIFO queue starvation:** do not serialize browser rigs behind unrelated heavy jobs in a shared FIFO queue when the GPU/VRAM/thermal/RAM safety guard is healthy; launch directly under per-rig admission units while keeping all hardware and safety-guard checks intact.
 
 
 ## Improve one setting at a time with PDCA

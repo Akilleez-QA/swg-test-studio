@@ -1,6 +1,7 @@
 """Structured fixture staging, normal-mode handoff gates, and rig preflight checks."""
 from __future__ import annotations
 
+import json
 from dataclasses import dataclass
 from pathlib import Path
 import re
@@ -201,8 +202,50 @@ def list_recipes() -> dict:
     }
 
 
+def _check_seat_lock(seats_dir: Path, seat_dir: Path) -> str | None:
+    """Return a reason string if seats/<seat>/manual-input.lock is stale, else None."""
+    lock_file = seat_dir / "manual-input.lock"
+    if not lock_file.is_file():
+        return None
+    raw = lock_file.read_text(encoding="utf-8", errors="replace").strip()
+    if not raw:
+        return None
+    last_line = raw.splitlines()[-1].strip()
+    try:
+        entry = json.loads(last_line)
+    except json.JSONDecodeError:
+        return "malformed_json"
+    if not isinstance(entry, dict):
+        return "invalid_entry"
+    if entry.get("open") is True:
+        return "open_flag_set"
+    entry_id = entry.get("id")
+    if not isinstance(entry_id, str) or not entry_id:
+        return "missing_id"
+    done_candidates = (
+        seats_dir / f"{entry_id}.in.done",
+        seat_dir / f"{entry_id}.in.done",
+    )
+    out_candidates = (
+        seats_dir / f"{entry_id}.in.out",
+        seat_dir / f"{entry_id}.in.out",
+    )
+    has_done = any(p.is_file() for p in done_candidates)
+    out_file = next((p for p in out_candidates if p.is_file()), None)
+    if not has_done and out_file is None:
+        return "unresolved_entry"
+    if out_file is not None:
+        try:
+            payload = json.loads(out_file.read_text(encoding="utf-8", errors="replace"))
+        except json.JSONDecodeError:
+            return "malformed_out"
+        if isinstance(payload, dict) and payload.get("error"):
+            return "error_in_out"
+    return None
+
+
 def preflight_rig_state(rig_dirs: Iterable[Path]) -> dict:
-    """Inspect multi-rig seat directories for stale up.json and orphaned queue files."""
+    """Inspect multi-rig seat directories for stale up.json, orphaned queues, and stale seat locks."""
     findings = []
     cleanup_paths = []
     for raw in rig_dirs:
@@ -213,6 +256,7 @@ def preflight_rig_state(rig_dirs: Iterable[Path]) -> dict:
             "exists": seats_dir.is_dir(),
             "stale_up_json": False,
             "orphaned_queue_files": [],
+            "stale_seat_locks": [],
         }
         if seats_dir.is_dir():
             up_file = seats_dir / "up.json"
@@ -223,6 +267,14 @@ def preflight_rig_state(rig_dirs: Iterable[Path]) -> dict:
                 if child.name.endswith(_ALLOWED_QUEUE_EXT):
                     entry["orphaned_queue_files"].append(str(child))
                     cleanup_paths.append(str(child))
+                elif child.is_dir():
+                    reason = _check_seat_lock(seats_dir, child)
+                    if reason is not None:
+                        lock_path = str(child / "manual-input.lock")
+                        entry["stale_seat_locks"].append(
+                            {"seat": child.name, "path": lock_path, "reason": reason}
+                        )
+                        cleanup_paths.append(lock_path)
         findings.append(entry)
     return {
         "schema": "swg-rig-preflight-v1",

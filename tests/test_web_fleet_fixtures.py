@@ -84,6 +84,51 @@ class TestWebFleetFixtures(unittest.TestCase):
             self.assertTrue(clean["clean"])
             self.assertEqual(clean["cleanup_count"], 0)
 
+    def test_preflight_rig_state_checks_seat_locks(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            rig = Path(tmp) / "rig-a"
+            seats = rig / "seats"
+            for name in ("s1", "s2", "s3", "s4"):
+                (seats / name).mkdir(parents=True)
+
+            # s1: unresolved entry (no .in.done or .in.out)
+            (seats / "s1" / "manual-input.lock").write_text(
+                json.dumps({"id": "100-pending", "open": False}) + "\n", encoding="utf-8"
+            )
+            # s2: open flag set
+            (seats / "s2" / "manual-input.lock").write_text(
+                json.dumps({"id": "200-open", "open": True}) + "\n", encoding="utf-8"
+            )
+            (seats / "200-open.in.done").write_text("{}\n", encoding="utf-8")
+            # s3: .in.out contains error
+            (seats / "s3" / "manual-input.lock").write_text(
+                json.dumps({"id": "300-err", "open": False}) + "\n", encoding="utf-8"
+            )
+            (seats / "300-err.in.out").write_text(
+                json.dumps({"error": "AssertionError"}) + "\n", encoding="utf-8"
+            )
+            # s4: clean resolved lock (.in.done + clean .in.out)
+            (seats / "s4" / "manual-input.lock").write_text(
+                json.dumps({"id": "400-ok", "open": False}) + "\n", encoding="utf-8"
+            )
+            (seats / "400-ok.in.done").write_text("{}\n", encoding="utf-8")
+            (seats / "400-ok.in.out").write_text(
+                json.dumps({"ok": True}) + "\n", encoding="utf-8"
+            )
+
+            report = preflight_rig_state([rig])
+            self.assertFalse(report["clean"])
+            self.assertEqual(report["cleanup_count"], 3)
+            reasons = {x["seat"]: x["reason"] for x in report["rigs"][0]["stale_seat_locks"]}
+            self.assertEqual(
+                reasons,
+                {
+                    "s1": "unresolved_entry",
+                    "s2": "open_flag_set",
+                    "s3": "error_in_out",
+                },
+            )
+
     def test_validate_qa_local_options(self):
         with tempfile.TemporaryDirectory() as tmp:
             cfg = Path(tmp) / "localOptions.cfg"

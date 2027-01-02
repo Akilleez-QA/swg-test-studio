@@ -52,6 +52,16 @@ def register(commands):
     task.add_argument("--list-recipes", action="store_true")
     task.add_argument("--check-rigs", nargs="+", type=Path)
     task.add_argument("--validate-cfg", type=Path)
+    task = verbs.add_parser("velocity", help="Check recycle policies, partition Tier-1/Tier-2 queues, and profile passes")
+    task.add_argument("--policy", action="store_true")
+    task.add_argument("--check-recycle", type=Path)
+    task.add_argument("--role", choices=("operator", "coordinator"), default="coordinator")
+    task.add_argument("--partition", type=Path)
+    task.add_argument("--rigs", help="Comma-separated rig identifiers for --partition")
+    task.add_argument("--tier2-rigs", default="", help="Comma-separated specialist Tier-2 rig identifiers")
+    task.add_argument("--deferred", type=Path, help="Optional deferred JSONL file containing {'key': ...} rows")
+    task.add_argument("--cluster-size", type=int, default=4)
+    task.add_argument("--profile", type=Path)
 
 
 def execute(args, workspace, emit):
@@ -84,6 +94,52 @@ def execute(args, workspace, emit):
         report = validate_qa_local_options(args.validate_cfg)
         emit(report)
         return int(not report["ready"])
+    if action == "velocity":
+        import json
+        from .velocity import (
+            evaluate_recycle_policy,
+            get_recycle_policies,
+            partition_fleet_queue,
+            summarize_operator_profile,
+        )
+        selected = sum((bool(args.policy), bool(args.check_recycle), bool(args.partition), bool(args.profile)))
+        if selected != 1:
+            raise ValueError("Choose exactly one of --policy, --check-recycle, --partition, or --profile")
+        if args.policy:
+            emit(get_recycle_policies())
+            return 0
+        if args.check_recycle:
+            sessions = json.loads(args.check_recycle.read_text(encoding="utf-8"))
+            report = evaluate_recycle_policy(sessions, role=args.role)
+            emit(report)
+            return int(report["recycle_needed"])
+        if args.partition:
+            if not args.rigs:
+                raise ValueError("--partition requires --rigs")
+            items = json.loads(args.partition.read_text(encoding="utf-8"))
+            rigs = [r.strip() for r in args.rigs.split(",") if r.strip()]
+            t2_rigs = [r.strip() for r in args.tier2_rigs.split(",") if r.strip()]
+            deferred_keys = set()
+            if args.deferred is not None:
+                for line in args.deferred.read_text(encoding="utf-8").splitlines():
+                    line = line.strip()
+                    if not line:
+                        continue
+                    row = json.loads(line)
+                    if isinstance(row, dict) and row.get("key"):
+                        deferred_keys.add(str(row["key"]))
+            report = partition_fleet_queue(
+                items,
+                rigs=rigs,
+                tier2_rigs=t2_rigs,
+                deferred_keys=deferred_keys,
+                cluster_size=args.cluster_size,
+            )
+            emit(report)
+            return int(report["duplicates"] > 0)
+        passes = json.loads(args.profile.read_text(encoding="utf-8"))
+        emit(summarize_operator_profile(passes))
+        return 0
     if action == "drafts":
         from .drafts import read_drafts
         summary = read_drafts(args.recording, plan=args.plan, expected_sha=args.expected_sha,
